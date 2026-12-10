@@ -66,9 +66,15 @@ appear in that source.
   from the portal's `sharedData` session storage and uses its session cookie with
   the same-origin proxy. `waitForCondition` in the sign-in flow is a BillCraft
   extension. Installments without an archived PDF are skipped.
-- **Lidl Connect:** sign in manually with the portal's PUK or one-time-code flow.
-  Autofill is disabled to avoid treating a PUK as an ordinary account password.
-  Collection reads linked accounts and original invoice/voucher download links;
+- **Lidl Connect:** choose **PUK** (the default) or **Password** in the integration's
+  **Sign-in method** setting. For PUK, save your phone number as the username and
+  your PUK as the password; for password sign-in, save your email/phone number and
+  account password. The plugin rejects optional cookies and waits for the banner
+  to close before entering and submitting saved credentials. Background autofill
+  is disabled so it cannot race cookie handling or submit the wrong sign-in form.
+  Without saved credentials, complete sign-in manually in the browser. The portal's
+  one-time-code option remains available there. Collection waits for the signed-in
+  account marker. Collection reads linked accounts and original invoice/voucher download links;
   it does not collect itemised calls, purchase credit or change account settings.
 
 All five stop on unrecognized responses or missing required metadata. A

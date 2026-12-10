@@ -2,11 +2,28 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "lidl-connect-at",
   "name": "Lidl Connect Austria",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Collects original top-up invoices and voucher receipts from Mein Konto for all linked accounts. Experimental; authenticated validation pending.",
   "homepage": "https://www.lidl-connect.at",
   "autofill": false,
-  "configSchema": {},
+  "configSchema": {
+    "loginMethod": {
+      "type": "string",
+      "title": "Sign-in method",
+      "description": "Use the saved username for your phone number (PUK), or email/phone number (password). Store the PUK or password in the saved password field.",
+      "default": "puk",
+      "options": [
+        {
+          "label": "PUK",
+          "value": "puk"
+        },
+        {
+          "label": "Password",
+          "value": "password"
+        }
+      ]
+    }
+  },
   "checkAuth": [
     {
       "action": "navigate",
@@ -19,8 +36,46 @@
   ],
   "startAuth": [
     {
-      "action": "navigate",
-      "url": "https://selfcare.lidl-connect.at/de/customer/login#/puk"
+      "action": "if",
+      "script": "() => '{{config.loginMethod}}' === 'password'",
+      "then": [
+        {
+          "action": "navigate",
+          "url": "https://selfcare.lidl-connect.at/de/customer/login#/"
+        }
+      ],
+      "else": [
+        {
+          "action": "navigate",
+          "url": "https://selfcare.lidl-connect.at/de/customer/login#/puk"
+        }
+      ]
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => {\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  const banner = document.querySelector('#onetrust-banner-sdk');\n  if (visible(banner)) {\n    const dismiss = document.querySelector('#onetrust-reject-all-handler');\n    if (visible(dismiss) && !dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return typeof window.OneTrust?.IsAlertBoxClosed === 'function'\n    && window.OneTrust.IsAlertBoxClosed() === true\n    && !visible(document.querySelector('.onetrust-pc-dark-filter'));\n}",
+      "timeout": 30000
+    },
+    {
+      "action": "type",
+      "selector": "input#identifier",
+      "value": "{{credentials.username}}"
+    },
+    {
+      "action": "type",
+      "selector": "input#password",
+      "value": "{{credentials.password}}"
+    },
+    {
+      "action": "if",
+      "script": "() => !!document.querySelector('input#identifier')?.value && !!document.querySelector('input#password')?.value",
+      "then": [
+        {
+          "action": "click",
+          "selector": "form button[type=\"submit\"]",
+          "optional": false
+        }
+      ]
     },
     {
       "action": "waitForElement",

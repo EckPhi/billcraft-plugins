@@ -80,9 +80,26 @@ The entrypoint manifest identifies the customer bundle and its dependencies.
 Secondary corroboration, not executed or copied:
 https://github.com/Kizuren/LidlConnect.py/tree/main/src/lidlconnect
 
-Pending: verify full account response, EUR amount units, PUK/OTP login and actual
-PDF responses with a signed-in account. Do not confuse Lidl Connect Austria with
-Lidl Plus or Lidl Connect Germany.
+Public login client checked again on 2026-12-11:
+- https://selfcare.lidl-connect.at/build/1.56.0/5163.js defines `#/puk`
+  (`LoginPuk`) and `#/` (`LoginPassword`). Both use `input#identifier` and
+  `input#password`; the PUK/password token is kept as a string.
+- The shared button in `customer-login.js` renders `button[type="submit"]`.
+- The login page loads OneTrust. Its German banner configuration at
+  https://drei.my.onetrust.eu/cdn/cookies/consent/e3360265-0c2c-4771-90e5-40f1e2768807/018e0dcb-0900-7782-9094-e5ea8f47662b/de.json
+  enables `BannerShowRejectAllButton` with text `Alle ablehnen`; the banner close
+  button is disabled. The plugin uses `#onetrust-reject-all-handler` and waits for
+  `OneTrust.IsAlertBoxClosed()` plus hidden banner/overlay before typing. If the
+  consent client cannot initialize or dismiss the banner, it does not type secrets.
+- `autofill: false` is intentional: BillCraft starts its background filler before
+  `startAuth`, so credentials are entered with explicit ordered `type` steps.
+  `config.loginMethod` selects the route, defaulting to PUK for existing integrations.
+
+Pending: verify full account response, EUR amount units, both credential sign-in
+methods, OTP login and actual PDF responses with a signed-in account. Synthetic
+DOM tests exercise sign-in step ordering, saved consent, delayed consent loading,
+and blocked dismissal; no authenticated sign-in was performed. Do not confuse
+Lidl Connect Austria with Lidl Plus or Lidl Connect Germany.
 
 ### netcup — authenticated inspection on 2026-12-10
 
