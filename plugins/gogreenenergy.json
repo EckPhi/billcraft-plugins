@@ -1,0 +1,70 @@
+{
+  "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
+  "id": "gogreenenergy",
+  "name": "go green energy",
+  "version": "0.1.0",
+  "description": "Collects original invoice PDFs for all accounts in Mein go! Austria. Experimental; authenticated validation pending.",
+  "homepage": "https://www.gogreenenergy.at",
+  "autofill": true,
+  "configSchema": {},
+  "checkAuth": [
+    {
+      "action": "navigate",
+      "url": "https://portal.gogreenenergy.at/rechnungen"
+    },
+    {
+      "action": "checkElementExists",
+      "selector": "a[href=\"/rechnungen\"]"
+    }
+  ],
+  "startAuth": [
+    {
+      "action": "navigate",
+      "url": "https://portal.gogreenenergy.at/"
+    },
+    {
+      "action": "waitForElement",
+      "selector": "a[href=\"/rechnungen\"]",
+      "timeout": 120000
+    }
+  ],
+  "getDocuments": [
+    {
+      "action": "navigate",
+      "url": "https://portal.gogreenenergy.at/rechnungen"
+    },
+    {
+      "action": "extractNetworkResponse",
+      "url": "/api/v1/get-accounts",
+      "variable": "accounts",
+      "findResponse": "list => { const r = list.filter(r => r.status === 200 && Array.isArray(r.body)).at(-1); if (!r) return null; window.__billcraftGoGreen = window.__billcraftGoGreen || {}; window.__billcraftGoGreen.accounts = r.body; return r; }",
+      "timeout": 30000
+    },
+    {
+      "action": "extractNetworkResponse",
+      "url": "/api/v1/invoices/get-invoices",
+      "variable": "currentInvoices",
+      "findResponse": "list => { const r = list.filter(r => r.status === 200 && r.method === 'POST').at(-1); if (!r) return null; window.__billcraftGoGreen = window.__billcraftGoGreen || {}; const headers = {'Content-Type':'application/json'}; for (const [k,v] of Object.entries(r.requestHeaders || {})) if (['authorization','x-xsrf-token'].includes(k.toLowerCase())) headers[k] = v; window.__billcraftGoGreen.headers = headers; window.__billcraftGoGreen.request = JSON.parse(r.postData || '{}'); return r; }",
+      "timeout": 30000
+    },
+    {
+      "action": "extractAll",
+      "script": "async () => {\n  const validDate = (text) => {\n    const iso = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(text);\n    const local = /^(\\d{2})\\.(\\d{2})\\.(\\d{4})$/.exec(text);\n    if (!iso && !local) return false;\n    const [year, month, day] = iso ? iso.slice(1).map(Number) : [Number(local[3]), Number(local[2]), Number(local[1])];\n    const date = new Date(Date.UTC(year, month - 1, day));\n    return year >= 1900 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;\n  };\n  const state = window.__billcraftGoGreen;\n  if (!state?.accounts?.length || !state.headers || !state.request?.Email) throw new Error('go green energy account session was not captured. Sign in and open Rechnungen.');\n  const invoices = [], seen = new Set();\n  for (const account of state.accounts) {\n    if (!account.CustomerNo || !account.AccountId) throw new Error('Unexpected go green energy account.');\n    const response = await fetch('https://portal.gogreenenergy.at/api/v1/invoices/get-invoices', {method:'POST', credentials:'same-origin', headers:state.headers, body:JSON.stringify({Email:state.request.Email, CustomerNo:account.CustomerNo, PSAccountID:account.AccountId, firstLoading:true, loadedFromIndex:0})});\n    if (!response.ok) throw new Error('go green energy invoice list failed: HTTP ' + response.status);\n    const data = await response.json();\n    if (!data || !data.groupedInvoices || typeof data.groupedInvoices !== 'object' || !Number.isInteger(data.invoicesSum)) throw new Error('Unexpected go green energy invoice list.');\n    const groups = Object.values(data.groupedInvoices);\n    if (groups.some(group => !Array.isArray(group)) || groups.length < data.invoicesSum) throw new Error('Incomplete go green energy invoice list.');\n    for (const row of groups.flat()) {\n      if (!row.InvoiceID || !row.InvoiceDocumentAdoId) throw new Error('go green energy invoice has no document identifier.');\n      const id = account.CustomerNo + ':' + row.InvoiceID + ':' + row.InvoiceDocumentAdoId;\n      if (seen.has(id)) continue;\n      if (typeof row.InvoiceDate !== 'string' || !validDate(row.InvoiceDate)) throw new Error('go green energy invoice has no valid date.');\n      const amount = String(row.InvoiceAmount ?? '').replace(',', '.');\n      if (!/^-?\\d+(?:\\.\\d+)?$/.test(amount)) throw new Error('go green energy invoice has no valid amount.');\n      seen.add(id);\n      invoices.push({index:invoices.length, id, date:row.InvoiceDate, total:amount+' EUR', type:Number(amount)<0?'refund':'invoice', adoId:row.InvoiceDocumentAdoId, customerNo:account.CustomerNo});\n    }\n  }\n  state.invoices = invoices;\n  return invoices;\n}",
+      "variable": "invoice",
+      "timeout": 120000,
+      "forEach": [
+        {
+          "action": "extract",
+          "script": "async () => {\n  const state = window.__billcraftGoGreen;\n  const invoice = state?.invoices[{{invoice.index}}];\n  if (!invoice) throw new Error('go green energy invoice selection was lost.');\n  const response = await fetch('https://portal.gogreenenergy.at/api/v1/documents/get-document', {method:'POST',credentials:'same-origin',headers:state.headers,body:JSON.stringify({adoId:invoice.adoId,customerNo:invoice.customerNo})});\n  if (!response.ok) throw new Error('go green energy PDF download failed: HTTP ' + response.status);\n  const pdf = await response.json();\n  if (typeof pdf.FileData !== 'string' || !pdf.FileData.startsWith('JVBERi0')) throw new Error('go green energy did not return an original PDF.');\n  return pdf.FileData;\n}",
+          "variable": "pdf",
+          "timeout": 30000
+        },
+        {
+          "action": "downloadBase64Pdf",
+          "base64": "{{pdf}}",
+          "document": "{{invoice}}"
+        }
+      ]
+    }
+  ]
+}

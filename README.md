@@ -1,1 +1,98 @@
-# billcraft-plugins
+# BillCraft plugins
+
+Website invoice collectors for [BillCraft](https://github.com/EckPhi/billcraft).
+Definitions live directly in `plugins/` and use the Invoice Radar JSON format,
+with documented BillCraft extensions.
+
+## Current status
+
+These are experimental definitions based on portal evidence. Netcup and Drei have been
+checked against signed-in invoice histories and sample original PDFs. No
+definition has yet completed a full authenticated collection through BillCraft.
+Synthetic fixture tests establish extraction behavior, not end-to-end portal compatibility.
+
+| Provider | Definition | Collection scope | Status |
+| --- | --- | --- | --- |
+| go green energy | [gogreenenergy.json](plugins/gogreenenergy.json) | All linked energy accounts, including invoice revisions | Initial implementation; sign-in/download validation pending |
+| oekostrom AG | [oekostrom.json](plugins/oekostrom.json) | Accounts in the signed-in portal session; invoices and credit notes with archived PDFs | Initial implementation; sign-in/download validation pending |
+| Lidl Connect Austria | [lidl-connect-at.json](plugins/lidl-connect-at.json) | All linked accounts' top-up invoices and endpoints' voucher receipts | Initial implementation; sign-in/download validation pending |
+| netcup | [netcup.json](plugins/netcup.json) | CCP invoices across the collection date range and all pages | Live parser checked on 32 invoices; sample original PDF verified; full BillCraft run pending |
+| Hornbach Austria | Deferred | Original invoice PDFs only | Skipped at user request; inspected orders/E-Bons expose no original PDF downloads |
+| Bauhaus Austria | Deferred | Original invoice PDFs only | Skipped at user request; inspected invoice-copy action sends an email request |
+| Drei Austria | [drei-at.json](plugins/drei-at.json) | Signed-in billing account, all available years and pages | Invoice metadata, 14-page history and sample original PDF inspected; full BillCraft run pending |
+
+## Install locally
+
+In BillCraft, open **Settings → Plugins → Manage sources** (or **Add source** in
+the desktop app). Add a **Local folder** source pointing to this checkout's
+`plugins` directory, for example:
+
+```text
+/Users/eckphi/Projects-local/billcraft-plugins/plugins
+```
+
+Install a definition from that source and add its integration. For Docker, mount
+the directory into the server and use its container path. After this repository
+is published, it can also be added as a Git source using
+`https://github.com/EckPhi/billcraft-plugins.git`; unpushed local files will not
+appear in that source.
+
+## Sign-in and collection
+
+- **netcup:** enter the CCP email/customer number and password, then complete 2FA
+  in the browser. The plugin waits for the signed-in account marker before
+  collecting. It uses the German portal layout and the portal's own CSRF-aware
+  invoice loader. The collection range comes from BillCraft's start date through
+  the current date; it overrides Netcup's one-year search default. All pages are
+  followed, including paid invoices. Separately shown reminder fees are excluded
+  from the original invoice total. More than 100 pages stops with an explicit
+  error. A saved session may expire and require another interactive sign-in.
+
+- **Drei Austria:** complete sign-in, CAPTCHA, and the additional Kundenkennwort
+  verification manually. Collection uses the signed-in billing account only;
+  add separate integrations for other accounts. It searches from the collection
+  start month (clamped to the portal's earliest available year) through today,
+  follows all pages, and filters by actual invoice date. It collects only
+  **Rechnung als PDF**, excluding EVN/call details and CSV/ZIP downloads.
+  Hardware invoices without a displayed gross total stop collection for review.
+  More than 100 pages stops explicitly; narrow the collection range.
+
+- **go green energy:** sign in to Mein go!, including any second factor. The
+  plugin uses the portal's observed authenticated requests to enumerate accounts
+  and retrieve original PDF data. Tokens remain in the browser page and are not
+  stored in the definition. It needs the current portal's `get-accounts` and
+  `get-invoices` responses; missing responses produce an error.
+- **oekostrom:** sign in at `mein.oekostrom.at`. The definition reads account IDs
+  from the portal's `sharedData` session storage and uses its session cookie with
+  the same-origin proxy. `waitForCondition` in the sign-in flow is a BillCraft
+  extension. Installments without an archived PDF are skipped.
+- **Lidl Connect:** sign in manually with the portal's PUK or one-time-code flow.
+  Autofill is disabled to avoid treating a PUK as an ordinary account password.
+  Collection reads linked accounts and original invoice/voucher download links;
+  it does not collect itemised calls, purchase credit or change account settings.
+
+All five stop on unrecognized responses or missing required metadata. A
+recognized empty list is accepted. Finish authenticated validation before relying
+on scheduled collection.
+
+## Checks
+
+Use Node.js 24 or later, or another version supported by the installed jsdom:
+
+```sh
+npm ci
+npm test
+```
+
+To validate definitions with an existing BillCraft executable:
+
+```sh
+python3 scripts/validate-billcraft.py /path/to/billcraft
+```
+
+This starts a temporary server bound to localhost, imports each definition into a
+disposable data directory, and stops it. It does not collect invoices or modify an
+existing installation.
+
+Public source evidence and the remaining inspection work are recorded in
+[provider research](docs/provider-research.md).

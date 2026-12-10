@@ -1,0 +1,63 @@
+{
+  "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
+  "id": "drei-at",
+  "name": "Drei Austria",
+  "version": "0.1.0",
+  "description": "Collects original Kundenzone invoice PDFs for the signed-in billing account, across available years and pages. Interactive login and Kundenkennwort verification required.",
+  "homepage": "https://www.drei.at",
+  "autofill": false,
+  "configSchema": {},
+  "checkAuth": [
+    {
+      "action": "navigate",
+      "url": "https://www.drei.at/selfcare/restricted/toEbill.do"
+    },
+    {
+      "action": "checkElementExists",
+      "selector": "#ebillcontent #loadButton"
+    }
+  ],
+  "startAuth": [
+    {
+      "action": "navigate",
+      "url": "https://www.drei.at/rechnung"
+    },
+    {
+      "action": "waitForElement",
+      "selector": "#ebillcontent #loadButton",
+      "timeout": 120000
+    }
+  ],
+  "getDocuments": [
+    {
+      "action": "navigate",
+      "url": "https://www.drei.at/selfcare/restricted/toEbill.do"
+    },
+    {
+      "action": "waitForElement",
+      "selector": "#ebillcontent #loadButton",
+      "timeout": 30000
+    },
+    {
+      "action": "runJs",
+      "script": "async () => {\n  const root = document.querySelector('#ebillcontent');\n  if (!root?.querySelector('#loadButton') || typeof window.showInvoiceRange !== 'function') throw new Error('Drei sign-in required, including Kundenkennwort.');\n  const parse = iso => {\n    const date = new Date(iso);\n    if (!/^\\d{4}-\\d{2}-\\d{2}T00:00:00\\.000Z$/.test(iso) || !Number.isFinite(date.getTime()) || date.toISOString() !== iso) throw new Error('Invalid Drei collection range.');\n    return date;\n  };\n  const from = parse('{{startDate.iso}}'), to = parse('{{currentDate.iso}}');\n  if (from > to) throw new Error('Invalid Drei collection range.');\n  const control = id => { const el = root.querySelector('#'+id); if (!el) throw new Error('Unexpected Drei date controls.'); return el; };\n  const years = [...control('y_from').options].map(o=>Number(o.value));\n  if (!years.length || years.some(y=>!Number.isInteger(y) || y<1900)) throw new Error('Unexpected Drei available years.');\n  const earliest = Math.min(...years);\n  const year = Math.max(earliest,from.getUTCFullYear());\n  for (const [id,value] of Object.entries({y_from:year,m_from:year>from.getUTCFullYear()?'01':String(from.getUTCMonth()+1).padStart(2,'0'),y_to:to.getUTCFullYear(),m_to:String(to.getUTCMonth()+1).padStart(2,'0')})) {\n    control(id).value = String(value);\n    if (control(id).value !== String(value)) throw new Error('Drei collection date is unavailable.');\n  }\n  control('m_invoiceNumber').value = '';\n  const loadPage = page => new Promise((resolve,reject) => {\n    const content = control('invoiceContent');\n    let timer;\n    const fail = error => { observer.disconnect(); clearTimeout(timer); reject(error); };\n    const observer = new MutationObserver(() => {\n      if (!content.querySelector('.accordion-group, .sc-header')) return;\n      observer.disconnect(); clearTimeout(timer);\n      if (!root.querySelector('#loadButton')) return reject(new Error('Drei session expired.'));\n      const empty = content.textContent.trim() === 'Es sind keine Rechnungen vorhanden.';\n      const active = root.querySelector('#thePages button.active');\n      if (!empty && Number(active?.id.slice(2)) !== page) return reject(new Error('Drei did not reach the requested page.'));\n      resolve(true);\n    });\n    observer.observe(content,{childList:true,subtree:true});\n    timer = setTimeout(()=>fail(new Error('Drei invoice page did not finish loading.')),20000);\n    try { window.showInvoiceRange(page===1?'fp':'cp'+page); } catch(error) { fail(error); }\n  });\n  window.__billcraftDrei = {loadPage};\n  await loadPage(1);\n}",
+      "timeout": 30000
+    },
+    {
+      "action": "extractAll",
+      "script": "() => {\n  const root = document.querySelector('#ebillcontent');\n  if (!root?.querySelector('#dates #loadButton')) throw new Error('Drei sign-in/session required.');\n  const content = root.querySelector('#invoiceContent');\n  if (!content) throw new Error('Missing Drei invoice result.');\n  const rows = [...content.querySelectorAll(':scope > .accordion-group')];\n  if (!rows.length) {\n    if (content.textContent.trim() === 'Es sind keine Rechnungen vorhanden.') return [];\n    throw new Error('Unrecognized Drei invoice result.');\n  }\n  const seen = new Set();\n  return rows.map(row => {\n    const value = label => {\n      const labels = [...row.querySelectorAll('td > strong')].filter(s=>s.textContent.trim()===label);\n      if (labels.length !== 1) throw new Error('Missing Drei invoice metadata: '+label);\n      const cell = labels[0].parentElement.cloneNode(true);\n      cell.querySelectorAll('strong,a').forEach(el=>el.remove());\n      return cell.textContent.trim();\n    };\n    const id = value('Rechnungsnummer:');\n    if (!id || seen.has(id)) throw new Error('Missing or duplicate Drei invoice number.');\n    seen.add(id);\n    const parts = /^(\\d{2})\\.(\\d{2})\\.(\\d{4})$/.exec(value('Rechnungsdatum:'));\n    if (!parts) throw new Error('Invalid Drei invoice date.');\n    const [day,month,year] = parts.slice(1).map(Number), date = new Date(Date.UTC(year,month-1,day));\n    if (year<1900 || date.getUTCFullYear()!==year || date.getUTCMonth()!==month-1 || date.getUTCDate()!==day) throw new Error('Impossible Drei invoice date.');\n    const links = [...row.querySelectorAll('a[href]')].filter(a=>a.textContent.trim()==='Rechnung als PDF' && !a.closest('tr[style*=\"display:none\"], tr[style*=\"display: none\"]'));\n    if (links.length!==1) throw new Error('Drei invoice has no unique original PDF.');\n    const url = new URL(links[0].getAttribute('href'),document.baseURI);\n    if (url.origin!=='https://www.drei.at' || url.pathname!=='/selfcare/restricted/displayEbill.do' || url.username || url.password || !/^[a-zA-Z0-9_-]+$/.test(url.searchParams.get('id')||'')) throw new Error('Unexpected Drei PDF link.');\n    const amountText = row.querySelector('.accright')?.textContent.trim() || '';\n    const amount = /^Gesamtbetrag brutto:\\s*(-?(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)[,.]\\d{2})\\s*\u20ac$/.exec(amountText);\n    if (!amount) throw new Error('Missing or invalid Drei gross EUR amount. Hardware invoices without totals are unsupported.');\n    let total = amount[1];\n    if (total.includes(',')) total = total.replace(/\\./g,'').replace(',','.');\n    return {id,date:date.toISOString().slice(0,10),total:total+' EUR',type:total.startsWith('-')?'refund':'invoice',url:url.href};\n  }).filter(invoice=>invoice.date>='{{startDate.iso}}'.slice(0,10) && invoice.date<='{{currentDate.iso}}'.slice(0,10));\n}",
+      "variable": "invoice",
+      "timeout": 30000,
+      "pagination": {
+        "script": "async () => {\n  const root = document.querySelector('#ebillcontent');\n  if (!root?.querySelector('#dates #loadButton')) throw new Error('Drei session expired during pagination.');\n  if (root.querySelector('#invoiceContent')?.textContent.trim()==='Es sind keine Rechnungen vorhanden.') return false;\n  const pager = root.querySelector('#pagingButtons');\n  if (!pager) throw new Error('Missing Drei pagination controls.');\n  if (getComputedStyle(pager).display === 'none') return false;\n  const buttons = [...pager.querySelectorAll('#thePages button')];\n  const active = buttons.filter(b=>b.classList.contains('active'));\n  if (active.length!==1 || !/^cp\\d+$/.test(active[0].id)) throw new Error('Unexpected Drei active page.');\n  const current = Number(active[0].id.slice(2));\n  const pages = buttons.map(b=>Number(b.id.slice(2)));\n  if (pages.some(p=>!Number.isInteger(p)||p<1)) throw new Error('Unexpected Drei pagination layout.');\n  if (!pages.includes(current+1)) {\n    if (pages.some(p=>p>current)) throw new Error('Drei pagination has a gap.');\n    return false;\n  }\n  if (current>=100) throw new Error('Drei pagination exceeds 100 pages. Narrow the collection date range.');\n  if (!window.__billcraftDrei?.loadPage) throw new Error('Drei page loader was lost.');\n  await window.__billcraftDrei.loadPage(current+1);\n  return true;\n}"
+      },
+      "forEach": [
+        {
+          "action": "downloadPdf",
+          "url": "{{invoice.url}}",
+          "document": "{{invoice}}"
+        }
+      ]
+    }
+  ]
+}

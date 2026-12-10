@@ -1,0 +1,13 @@
+<!-- Synthetic records using the authenticated portal's observed HTML structure. -->
+<ul class="pagination">
+  <li class="active"><a class="paging_pages" href="#" onclick="listInvoice(1);">1</a></li>
+  <li><a class="paging_pages" onclick="listInvoice(2);">2</a></li>
+  <li><a class="paging_pages" onclick="listInvoice(2);">&gt;</a></li>
+</ul>
+<table class="table table-striped">
+  <thead><tr><td></td><td>Status</td><td>Rechnungsnummer</td><td>Datum</td><td>Betrag</td></tr></thead>
+  <tbody>
+    <tr><td><a href="rechnungen_detailed.php?rid=1001">Details</a><a href="pdf.php?id=1001" title="PDF für Rechnung herunterladen">PDF</a></td><td>bezahlt</td><td>nc-TEST-1</td><td>29.02.2024</td><td class="text-right">1.234,56&nbsp; Euro</td></tr>
+    <tr><td><a href="pdf.php?id=1002">PDF</a></td><td>Gutschrift</td><td>gs-TEST-2</td><td>02.12.2026</td><td class="text-right">-12,40 Euro</td></tr>
+  </tbody>
+</table>

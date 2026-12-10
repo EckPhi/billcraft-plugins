@@ -1,0 +1,50 @@
+{
+  "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
+  "id": "lidl-connect-at",
+  "name": "Lidl Connect Austria",
+  "version": "0.1.0",
+  "description": "Collects original top-up invoices and voucher receipts from Mein Konto for all linked accounts. Experimental; authenticated validation pending.",
+  "homepage": "https://www.lidl-connect.at",
+  "autofill": false,
+  "configSchema": {},
+  "checkAuth": [
+    {
+      "action": "navigate",
+      "url": "https://selfcare.lidl-connect.at/customer/dashboard/"
+    },
+    {
+      "action": "checkElementExists",
+      "selector": "a[href$=\"/customer/logout\"]"
+    }
+  ],
+  "startAuth": [
+    {
+      "action": "navigate",
+      "url": "https://selfcare.lidl-connect.at/de/customer/login#/puk"
+    },
+    {
+      "action": "waitForElement",
+      "selector": "a[href$=\"/customer/logout\"]",
+      "timeout": 120000
+    }
+  ],
+  "getDocuments": [
+    {
+      "action": "navigate",
+      "url": "https://selfcare.lidl-connect.at/customer/dashboard/#/invoices"
+    },
+    {
+      "action": "extractAll",
+      "script": "async () => {\n  const validDate = (text) => {\n    const iso = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(text);\n    const local = /^(\\d{2})\\.(\\d{2})\\.(\\d{4})$/.exec(text);\n    if (!iso && !local) return false;\n    const [year, month, day] = iso ? iso.slice(1).map(Number) : [Number(local[3]), Number(local[2]), Number(local[1])];\n    const date = new Date(Date.UTC(year, month - 1, day));\n    return year >= 1900 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;\n  };\n  const origin = 'https://selfcare.lidl-connect.at';\n  const csrf = document.querySelector('meta[name=\"csrf-token\"]')?.content;\n  if (!csrf) throw new Error('Lidl Connect session is missing. Sign in again.');\n  const bootstrap = window.user?.user;\n  const initialEndpoint = bootstrap?.accounts?.flatMap(a => a.endpoints || [])[0]?.id;\n  if (bootstrap?.id === undefined) throw new Error('Lidl Connect user session is missing.');\n  const post = async (path, body = {}) => {\n    body = {userId:bootstrap.id, ...(initialEndpoint !== undefined ? {endpointId:initialEndpoint} : {}), ...body};\n    const response = await fetch(origin+path, {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json;charset=UTF-8','Accept':'application/json','X-Requested-With':'XMLHttpRequest','X-CSRF-TOKEN':csrf,'X-SELF-CARE':'1'},body:JSON.stringify(body)});\n    if (!response.ok) throw new Error('Lidl Connect session/request failed: HTTP '+response.status);\n    return response.json();\n  };\n  const user = await post('/customer/dashboard/login-check');\n  if (!Array.isArray(user?.accounts) || !user.accounts.length) throw new Error('Lidl Connect session returned no accounts.');\n  const invoices = [], seen = new Set(), accountIds = new Set(), endpointIds = new Set();\n  const add = (rows, account, endpoint) => {\n    if (!Array.isArray(rows)) throw new Error('Unexpected Lidl Connect invoice list.');\n    for (const row of rows) {\n      if (row.id === undefined || row.id === null) throw new Error('Lidl Connect invoice has no identifier.');\n      const voucher = !!endpoint;\n      const id = (voucher?'voucher:':'payment:')+(voucher?endpoint.id:account.id)+':'+row.id;\n      if (seen.has(id)) continue;\n      const sourceDate = voucher?row.consumedDate:row.postingDate;\n      if (typeof sourceDate !== 'string' || (!/^\\d{4}-\\d{2}-\\d{2}(?:$|T)/.test(sourceDate) || !validDate(sourceDate.slice(0,10)))) throw new Error('Lidl Connect invoice has no valid date.');\n      const amount = voucher?row.balanceAdvice:row.amount;\n      if (typeof amount !== 'number' || !Number.isFinite(amount)) throw new Error('Lidl Connect invoice has no valid amount.');\n      const url = new URL(origin+'/customer/invoices/'+(voucher?'voucher-receipt-download':'invoice-download'));\n      url.search = new URLSearchParams(voucher?{endpointId:endpoint.id,voucherId:row.id}:{accountId:account.id,paymentId:row.id}).toString();\n      seen.add(id);\n      invoices.push({id,date:sourceDate.slice(0,10),total:amount+' '+account.currency,type:amount<0?'refund':voucher?'receipt':'invoice',url:url.href});\n    }\n  };\n  for (const account of user.accounts) {\n    if (account.id === undefined || !Array.isArray(account.endpoints) || account.currency !== 'EUR') throw new Error('Unexpected Lidl Connect account.');\n    if (!accountIds.has(String(account.id))) {\n      accountIds.add(String(account.id));\n      add(await post('/customer/invoices/invoice-list',{accountId:account.id, ...(account.endpoints[0] ? {endpointId:account.endpoints[0].id} : {})}),account,null);\n    }\n    for (const endpoint of account.endpoints) {\n      if (endpoint.id === undefined) throw new Error('Unexpected Lidl Connect endpoint.');\n      if (endpointIds.has(String(endpoint.id))) continue;\n      endpointIds.add(String(endpoint.id));\n      add(await post('/customer/invoices/consumed-vouchers',{endpointId:endpoint.id}),account,endpoint);\n    }\n  }\n  return invoices;\n}",
+      "variable": "invoice",
+      "timeout": 120000,
+      "forEach": [
+        {
+          "action": "downloadPdf",
+          "url": "{{invoice.url}}",
+          "document": "{{invoice}}"
+        }
+      ]
+    }
+  ]
+}
