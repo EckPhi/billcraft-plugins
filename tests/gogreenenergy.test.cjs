@@ -35,3 +35,33 @@ test('go green energy rejects impossible calendar dates', async()=>{
   }
   assert.equal((await collect([{groupedInvoices:{R1:[{...row,InvoiceDate:'29.02.2024'}]},invoicesSum:1},{groupedInvoices:{},invoicesSum:0}])).result.length,1);
 });
+
+// Removing cookie handling must leave the visible banner blocking each flow.
+const {JSDOM} = require('jsdom');
+for (const flow of ['checkAuth','startAuth','getDocuments']) {
+  test(`go green energy dismisses delayed cookies before ${flow} continues`, async()=>{
+    const plugin=JSON.parse(fs.readFileSync('plugins/gogreenenergy.json'));
+    const dom=new JSDOM('<div id="usercentrics-root"></div>',{runScripts:'outside-only'});
+    const {window}=dom;
+    const root=window.document.getElementById('usercentrics-root').attachShadow({mode:'open'});
+    let required=true, clicks=0, reached=false;
+    const install=()=>{
+      root.innerHTML='<button data-testid="uc-deny-all-button">Nur notwendige Cookies</button><button data-testid="uc-accept-all-button">Alle akzeptieren</button>';
+      root.querySelector('[data-testid="uc-deny-all-button"]').onclick=()=>{clicks++;required=false;root.innerHTML='';};
+      root.querySelector('[data-testid="uc-accept-all-button"]').onclick=()=>assert.fail('Must not accept optional cookies');
+      window.UC_UI={isInitialized:()=>true,isConsentRequired:()=>required};
+    };
+    for (const step of plugin[flow].slice(1)) {
+      if(step.action!=='waitForCondition') { reached=true; assert.equal(required,false,'cookie window must close before continuing'); break; }
+      const poll=window.eval(`(${step.script})`);
+      assert.equal(await poll(),false,'wait for Usercentrics to load');
+      install();
+      assert.equal(await poll(),false,'click then wait for dismissal');
+      assert.equal(await poll(),true);
+      assert.equal(clicks,1);
+      assert.equal(await poll(),true,'saved consent needs no further clicks');
+    }
+    assert.equal(reached,true);
+    dom.window.close();
+  });
+}

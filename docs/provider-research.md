@@ -11,6 +11,16 @@ Test records are synthetic examples based on field names in the public clients.
 Source: https://portal.gogreenenergy.at/main-ASJVAAP4.js, linked by the portal's
 public entry page at https://portal.gogreenenergy.at/.
 
+- Cookie handling checked against the public portal bundles on 2026-12-11.
+  The client loads `https://app.usercentrics.eu/browser-ui/latest/bundle.js`.
+  Usercentrics exposes `window.UC_UI.isInitialized()` / `isConsentRequired()`;
+  its reject button is `[data-testid="uc-deny-all-button"]` inside the open
+  shadow root of `#usercentrics-root`. Poll initialization, click the reject
+  control when visible, and wait for consent handling to finish.
+- BillCraft defaults to a fixed Chrome 131 user agent. This definition sets
+  `userAgentOverride: false` to use the installed browser's actual identity.
+  This removes a compatibility mismatch; resolution of the reported Friendly
+  Captcha browser warning still requires an authenticated retry.
 - Authenticated navigation includes `/rechnungen`.
 - Account service posts to `/api/v1/get-accounts` and treats its response as an
   array whose records contain `CustomerNo` and `AccountId`.

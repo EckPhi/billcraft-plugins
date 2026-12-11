@@ -57,8 +57,10 @@ appear in that source.
   Hardware invoices without a displayed gross total stop collection for review.
   More than 100 pages stops explicitly; narrow the collection range.
 
-- **go green energy:** sign in to Mein go!, including any second factor. The
-  plugin uses the portal's observed authenticated requests to enumerate accounts
+- **go green energy:** sign in to Mein go!, including CAPTCHA and any second
+  factor. The plugin rejects optional cookies and waits for the Usercentrics
+  window to close. It uses the installed browser's native user agent for sign-in
+  compatibility. The plugin uses the portal's observed authenticated requests to enumerate accounts
   and retrieve original PDF data. Tokens remain in the browser page and are not
   stored in the definition. It needs the current portal's `get-accounts` and
   `get-invoices` responses; missing responses produce an error.

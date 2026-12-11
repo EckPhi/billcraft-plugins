@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "gogreenenergy",
   "name": "go green energy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Collects original invoice PDFs for all accounts in Mein go! Austria. Experimental; authenticated validation pending.",
   "homepage": "https://www.gogreenenergy.at",
   "autofill": true,
@@ -11,6 +11,11 @@
     {
       "action": "navigate",
       "url": "https://portal.gogreenenergy.at/rechnungen"
+    },
+    {
+      "action": "waitForCondition",
+      "script": "async () => {\n  const uc = window.UC_UI;\n  if (!uc || !await uc.isInitialized()) return false;\n  const root = document.getElementById('usercentrics-root')?.shadowRoot;\n  const dismiss = root?.querySelector('[data-testid=\"uc-deny-all-button\"]');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(dismiss)) {\n    if (!dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return await uc.isConsentRequired() === false;\n}",
+      "timeout": 30000
     },
     {
       "action": "checkElementExists",
@@ -23,6 +28,11 @@
       "url": "https://portal.gogreenenergy.at/"
     },
     {
+      "action": "waitForCondition",
+      "script": "async () => {\n  const uc = window.UC_UI;\n  if (!uc || !await uc.isInitialized()) return false;\n  const root = document.getElementById('usercentrics-root')?.shadowRoot;\n  const dismiss = root?.querySelector('[data-testid=\"uc-deny-all-button\"]');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(dismiss)) {\n    if (!dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return await uc.isConsentRequired() === false;\n}",
+      "timeout": 30000
+    },
+    {
       "action": "waitForElement",
       "selector": "a[href=\"/rechnungen\"]",
       "timeout": 120000
@@ -32,6 +42,11 @@
     {
       "action": "navigate",
       "url": "https://portal.gogreenenergy.at/rechnungen"
+    },
+    {
+      "action": "waitForCondition",
+      "script": "async () => {\n  const uc = window.UC_UI;\n  if (!uc || !await uc.isInitialized()) return false;\n  const root = document.getElementById('usercentrics-root')?.shadowRoot;\n  const dismiss = root?.querySelector('[data-testid=\"uc-deny-all-button\"]');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(dismiss)) {\n    if (!dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return await uc.isConsentRequired() === false;\n}",
+      "timeout": 30000
     },
     {
       "action": "extractNetworkResponse",
@@ -66,5 +81,6 @@
         }
       ]
     }
-  ]
+  ],
+  "userAgentOverride": false
 }
