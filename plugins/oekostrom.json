@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "oekostrom",
   "name": "oekostrom AG",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Collects original invoice PDFs and credit notes from the Austrian oekostrom customer portal. Experimental; authenticated validation pending.",
   "homepage": "https://oekostrom.at",
   "autofill": true,
@@ -10,7 +10,7 @@
   "checkAuth": [
     {
       "action": "navigate",
-      "url": "https://mein.oekostrom.at/o-p/"
+      "url": "https://mein.oekostrom.at/"
     },
     {
       "action": "waitForCondition",
