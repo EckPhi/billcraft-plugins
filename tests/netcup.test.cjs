@@ -74,6 +74,14 @@ test('Netcup authentication waits for a signed-in marker beyond the 2FA challeng
     b.window.close();
   }
 });
+test('Netcup locates the TAN field on the second authentication page',()=>{
+  const b=browser('<input placeholder="TAN">',false);
+  try {
+    const selector=plugin().autofill.otp?.selector;
+    assert.ok(selector,'Netcup needs an explicit TAN selector');
+    assert.equal(b.window.document.querySelector(selector)?.getAttribute('placeholder'),'TAN');
+  } finally {b.window.close();}
+});
 test('Netcup keeps separately displayed reminder fees out of the invoice total',()=>{
   const html=fixture('invoices').replace('1.234,56&nbsp; Euro','1.234,56&nbsp; Euro <span class="red">+ 2,50&nbsp; Euro Mahnkosten</span>');
   assert.equal(collect(html)[0].total,'1234.56 EUR');

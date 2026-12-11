@@ -149,8 +149,14 @@ check supplied the observed page URL as its base. Pagination was exercised with
 file signature was verified. No private invoice records or session tokens were
 added to fixtures or documentation.
 
-Remaining limitation: a full authenticated run through the BillCraft runner,
-automated password/OTP entry and live credit-note retrieval have not been tested.
+Live sign-in verification on 2026-12-11: the second authentication page at
+`start.php` uses an input with placeholder `TAN`, which the default OTP selectors
+did not recognize. Added an explicit OTP selector in plugin version 0.1.1 and
+saved it in the hosted BillCraft instance. Its sign-in test then logged automatic
+username/password entry, automatic one-time-code entry, and `Sign-in works`.
+
+Remaining limitation: full document collection through the BillCraft runner and
+live credit-note retrieval have not been tested.
 
 Browser access recovered after creating real empty compatibility directories at
 this chat's old workspace paths. Both repositories remain in `Projects-local`;

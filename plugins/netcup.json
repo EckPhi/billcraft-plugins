@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "netcup",
   "name": "netcup",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Collects original invoice PDFs and credit notes from the netcup CCP, including paid invoices and all pages in the collection date range. Supports interactive two-factor sign-in.",
   "homepage": "https://www.netcup.com",
   "autofill": {
@@ -12,6 +12,9 @@
     },
     "password": {
       "selector": "input[name=\"ccp_password\"]"
+    },
+    "otp": {
+      "selector": "input[placeholder=\"TAN\"]"
     }
   },
   "configSchema": {},
