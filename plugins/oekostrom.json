@@ -2,10 +2,10 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "oekostrom",
   "name": "oekostrom AG",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Collects original invoice PDFs and credit notes from the Austrian oekostrom customer portal. Experimental; authenticated validation pending.",
   "homepage": "https://oekostrom.at",
-  "autofill": true,
+  "autofill": false,
   "configSchema": {},
   "checkAuth": [
     {
@@ -31,6 +31,27 @@
       "action": "waitForCondition",
       "script": "async () => {\n  const uc = window.UC_UI;\n  if (!uc || !await uc.isInitialized()) return false;\n  const root = document.getElementById('usercentrics-root')?.shadowRoot;\n  const dismiss = root?.querySelector('[data-testid=\"uc-deny-all-button\"]');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(dismiss)) {\n    if (!dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return await uc.isConsentRequired() === false;\n}",
       "timeout": 30000
+    },
+    {
+      "action": "type",
+      "selector": "input#username_login",
+      "value": "{{credentials.username}}"
+    },
+    {
+      "action": "type",
+      "selector": "input#password_login",
+      "value": "{{credentials.password}}"
+    },
+    {
+      "action": "if",
+      "script": "() => !!document.querySelector('input#username_login')?.value && !!document.querySelector('input#password_login')?.value",
+      "then": [
+        {
+          "action": "click",
+          "selector": "form.login_form button.login_submit[type=\"submit\"]",
+          "optional": false
+        }
+      ]
     },
     {
       "action": "waitForCondition",

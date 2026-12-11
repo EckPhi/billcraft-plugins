@@ -85,3 +85,78 @@ for (const flow of ['checkAuth', 'startAuth', 'getDocuments']) {
     }
   });
 }
+
+// Public portal controls: form.login_form, username_login, password_login,
+// and a login_submit button disabled until reactive validation completes.
+async function signIn({prefilled = false, credentials = {username: 'test-user', password: 'test-password'}} = {}) {
+  const dom = new JSDOM('<form id="newsletter"><button type="submit">Newsletter abonnieren</button></form><form class="login_form"><input id="username_login"><input id="password_login" type="password"><button class="login_submit" type="submit" disabled>Anmelden</button></form>', {url: 'https://mein.oekostrom.at/', runScripts: 'outside-only'});
+  const {window} = dom;
+  const events = [];
+  let consent = true;
+  window.UC_UI = {isInitialized: () => true, isConsentRequired: () => consent};
+  const root = window.document.createElement('div');
+  root.id = 'usercentrics-root';
+  window.document.body.append(root);
+  root.attachShadow({mode: 'open'}).innerHTML = '<button data-testid="uc-deny-all-button">Nur notwendige Cookies</button>';
+  root.shadowRoot.querySelector('button').onclick = () => {consent = false; root.shadowRoot.innerHTML = ''; events.push('cookies');};
+  const username = window.document.querySelector('#username_login');
+  const password = window.document.querySelector('#password_login');
+  const button = window.document.querySelector('.login_submit');
+  if (prefilled) {username.value = credentials.username; password.value = credentials.password;}
+  window.document.querySelector('#newsletter').onsubmit = event => {event.preventDefault(); assert.fail('Must not submit newsletter');};
+  window.document.querySelector('.login_form').onsubmit = event => {
+    event.preventDefault();
+    assert.equal(consent, false);
+    assert.equal(username.value, credentials.username);
+    assert.equal(password.value, credentials.password);
+    events.push('Anmelden');
+    window.document.cookie = 'oekp_l=test-session';
+    window.sessionStorage.setItem('sharedData', JSON.stringify({user_data: {_accIDs: ['20']}}));
+  };
+  const render = value => value.replace(/\{\{credentials\.(\w+)\}\}/g, (_, key) => credentials[key] || '');
+  const evaluate = script => window.eval(`(${render(script)})()`);
+  async function steps(list) {
+    for (const step of list) {
+      if (step.action === 'navigate') continue;
+      if (step.action === 'type') {
+        assert.equal(consent, false, 'wait for cookie dismissal before typing');
+        const field = window.document.querySelector(step.selector);
+        assert.ok(field, `Missing field ${step.selector}`);
+        field.value = render(step.value);
+        field.dispatchEvent(new window.Event('input', {bubbles: true}));
+      } else if (step.action === 'if') {
+        await steps(evaluate(step.script) ? step.then : step.else || []);
+      } else if (step.action === 'click') {
+        const target = window.document.querySelector(step.selector);
+        assert.ok(target, 'login button must exist');
+        // BillCraft click waits for actionability; Svelte validation completes later.
+        assert.equal(button.disabled, true);
+        await Promise.resolve();
+        button.disabled = !(username.value && password.value);
+        assert.equal(target.disabled, false);
+        target.click();
+      } else if (step.action === 'waitForCondition') {
+        let ready = false;
+        for (let i = 0; i < 3; i++) {
+          if (step.timeout === 120000 && !credentials.username && !credentials.password) {
+            events.push('manual sign-in');
+            window.document.cookie = 'oekp_l=manual-session';
+            window.sessionStorage.setItem('sharedData', JSON.stringify({user_data: {_accIDs: ['20']}}));
+          }
+          if (await evaluate(step.script)) {ready = true; break;}
+        }
+        assert.equal(ready, true, 'sign-in must reach an authenticated session');
+      } else assert.fail(`Unhandled action ${step.action}`);
+    }
+  }
+  try {await steps(plugin().startAuth); return events;} finally {window.close();}
+}
+for (const prefilled of [false, true]) {
+  test(`oekostrom submits Anmelden after validation (prefilled=${prefilled})`, async () => {
+    assert.deepEqual(await signIn({prefilled}), ['cookies', 'Anmelden']);
+  });
+}
+
+test('oekostrom leaves submission to the user without saved credentials', async () => {
+  assert.deepEqual(await signIn({credentials: {username: '', password: ''}}), ['cookies', 'manual sign-in']);
+});

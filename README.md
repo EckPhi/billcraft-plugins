@@ -64,7 +64,11 @@ appear in that source.
   and retrieve original PDF data. Tokens remain in the browser page and are not
   stored in the definition. It needs the current portal's `get-accounts` and
   `get-invoices` responses; missing responses produce an error.
-- **oekostrom:** sign in at `mein.oekostrom.at`. The definition reads account IDs
+- **oekostrom:** sign in at `mein.oekostrom.at`. The plugin dismisses the cookie
+  banner, fills the saved credentials, and waits for **Anmelden** to become
+  clickable before submitting the login form. Background autofill is disabled
+  to avoid selecting a newsletter submit button while login validation is pending.
+  Without saved credentials, complete sign-in manually. The definition reads account IDs
   from the portal's `sharedData` session storage and uses its session cookie with
   the same-origin proxy. `waitForCondition` in the sign-in flow is a BillCraft
   extension. Installments without an archived PDF are skipped.
