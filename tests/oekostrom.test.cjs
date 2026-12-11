@@ -53,3 +53,35 @@ test('oekostrom rejects impossible calendar dates', async () => {
   }
   assert.equal((await list([{AccId:'20',InvId:'99',AdoId:'A1',InvAmount:'48.90',PostDate:'29.02.2024'}])).result.length,1);
 });
+
+const {JSDOM} = require('jsdom');
+for (const flow of ['checkAuth', 'startAuth', 'getDocuments']) {
+  test(`oekostrom closes delayed cookie banner before ${flow}`, async () => {
+    const dom = new JSDOM('<div id="usercentrics-root"></div>', {runScripts: 'outside-only'});
+    try {
+      const {window} = dom;
+      const root = window.document.getElementById('usercentrics-root').attachShadow({mode: 'open'});
+      const steps = plugin()[flow].filter(step => step.action !== 'navigate');
+      const step = steps[0];
+      assert.equal(step.action, 'waitForCondition', 'dismiss cookies before auth or extraction');
+      const poll = window.eval(`(${step.script})`);
+      assert.equal(await poll(), false, 'wait for delayed consent manager');
+      let required = true;
+      window.UC_UI = {isInitialized: () => true, isConsentRequired: () => required};
+      root.innerHTML = '<button data-testid="uc-deny-all-button" disabled>Nur notwendige Cookies</button><button data-testid="uc-accept-all-button">Alle akzeptieren</button>';
+      const dismiss = root.querySelector('[data-testid="uc-deny-all-button"]');
+      dismiss.onclick = () => { required = false; root.innerHTML = ''; };
+      root.querySelector('[data-testid="uc-accept-all-button"]').onclick = () => assert.fail('Must not accept optional cookies');
+      assert.equal(await poll(), false, 'disabled banner remains blocking');
+      assert.equal(required, true);
+      dismiss.disabled = false;
+      assert.equal(await poll(), false, 'wait for dismissal after click');
+      assert.equal(root.children.length, 0, 'banner was closed');
+      assert.equal(required, false, 'necessary cookie choice was saved');
+      assert.equal(await poll(), true);
+      assert.equal(await poll(), true, 'saved consent needs no new click');
+    } finally {
+      dom.window.close();
+    }
+  });
+}

@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "oekostrom",
   "name": "oekostrom AG",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Collects original invoice PDFs and credit notes from the Austrian oekostrom customer portal. Experimental; authenticated validation pending.",
   "homepage": "https://oekostrom.at",
   "autofill": true,
@@ -11,6 +11,11 @@
     {
       "action": "navigate",
       "url": "https://mein.oekostrom.at/o-p/"
+    },
+    {
+      "action": "waitForCondition",
+      "script": "async () => {\n  const uc = window.UC_UI;\n  if (!uc || !await uc.isInitialized()) return false;\n  const root = document.getElementById('usercentrics-root')?.shadowRoot;\n  const dismiss = root?.querySelector('[data-testid=\"uc-deny-all-button\"]');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(dismiss)) {\n    if (!dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return await uc.isConsentRequired() === false;\n}",
+      "timeout": 30000
     },
     {
       "action": "runJs",
@@ -24,11 +29,21 @@
     },
     {
       "action": "waitForCondition",
+      "script": "async () => {\n  const uc = window.UC_UI;\n  if (!uc || !await uc.isInitialized()) return false;\n  const root = document.getElementById('usercentrics-root')?.shadowRoot;\n  const dismiss = root?.querySelector('[data-testid=\"uc-deny-all-button\"]');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(dismiss)) {\n    if (!dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return await uc.isConsentRequired() === false;\n}",
+      "timeout": 30000
+    },
+    {
+      "action": "waitForCondition",
       "script": "() => { const s = JSON.parse(sessionStorage.getItem('sharedData') || 'null'); return !!(document.cookie.split(';').some(c => c.trim().startsWith('oekp_l=')) && s?.user_data?._accIDs?.length); }",
       "timeout": 120000
     }
   ],
   "getDocuments": [
+    {
+      "action": "waitForCondition",
+      "script": "async () => {\n  const uc = window.UC_UI;\n  if (!uc || !await uc.isInitialized()) return false;\n  const root = document.getElementById('usercentrics-root')?.shadowRoot;\n  const dismiss = root?.querySelector('[data-testid=\"uc-deny-all-button\"]');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(dismiss)) {\n    if (!dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return await uc.isConsentRequired() === false;\n}",
+      "timeout": 30000
+    },
     {
       "action": "extractAll",
       "script": "async () => {\n  const validDate = (text) => {\n    const iso = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(text);\n    const local = /^(\\d{2})\\.(\\d{2})\\.(\\d{4})$/.exec(text);\n    if (!iso && !local) return false;\n    const [year, month, day] = iso ? iso.slice(1).map(Number) : [Number(local[3]), Number(local[2]), Number(local[1])];\n    const date = new Date(Date.UTC(year, month - 1, day));\n    return year >= 1900 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;\n  };\n  const state = JSON.parse(sessionStorage.getItem('sharedData') || 'null');\n  const tokenCookie = document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('oekp_l='));\n  if (!tokenCookie || !state?.user_data?._accIDs?.length || !state.user_data._cusIDs?.length) throw new Error('Sign in to mein.oekostrom.at first.');\n  const token = decodeURIComponent(tokenCookie.slice('oekp_l='.length));\n  const proxy = new URL(window.proxy_url, 'https://mein.oekostrom.at');\n  if (proxy.origin !== 'https://mein.oekostrom.at' || !window.api) throw new Error('Unexpected oekostrom API configuration.');\n  const request = async (endpoint, args) => {\n    const url = new URL(proxy.href);\n    url.search = new URLSearchParams({api: window.api, endpoint, token, get_from_cache: 'false', save_to_cache: 'false'}).toString();\n    const response = await fetch(url.href, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({SessionGUID: token, PortalName: state.user_data.PortalName, ...args})});\n    if (!response.ok) throw new Error('oekostrom request failed: HTTP ' + response.status);\n    const data = await response.json();\n    if (data?.Status === 'SESSIONTIMEOUT') throw new Error('oekostrom session expired. Sign in again.');\n    return data;\n  };\n  const rows = await request('GetInvoices', {CusIDs: state.user_data._cusIDs.join(','), AccIDs: state.user_data._accIDs.join(',')});\n  if (!Array.isArray(rows)) throw new Error('Unexpected oekostrom invoice list.');\n  const seen = new Set();\n  const invoices = [];\n  for (const row of rows) {\n    if (!row.AdoId) continue;\n    if (!row.AccId || !row.InvId) throw new Error('oekostrom invoice has no stable identifier.');\n    const id = String(row.AccId) + ':' + String(row.InvId);\n    const archiveKey = String(row.AccId) + ':' + String(row.AdoId);\n    if (seen.has(archiveKey)) continue;\n    if (typeof row.PostDate !== 'string' || !validDate(row.PostDate)) throw new Error('oekostrom invoice has no valid date.');\n    const amount = String(row.InvAmount ?? '').replace(',', '.');\n    if (!/^-?\\d+(?:\\.\\d+)?$/.test(amount)) throw new Error('oekostrom invoice has no valid gross amount.');\n    seen.add(archiveKey);\n    invoices.push({index: invoices.length, id, date: row.PostDate, total: amount + ' EUR', type: Number(amount) < 0 ? 'refund' : 'invoice', adoId: row.AdoId});\n  }\n  window.__billcraftOekostrom = {request, invoices};\n  return invoices;\n}",
