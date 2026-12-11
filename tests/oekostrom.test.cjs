@@ -160,3 +160,21 @@ for (const prefilled of [false, true]) {
 test('oekostrom leaves submission to the user without saved credentials', async () => {
   assert.deepEqual(await signIn({credentials: {username: '', password: ''}}), ['cookies', 'manual sign-in']);
 });
+
+test('oekostrom identifies archived documents with a null invoice ID', async () => {
+  const row = {AccId: 20, InvId: null, CinId: 7, AdoId: 100, PostDate: '02.12.2026', InvAmount: '-12.40'};
+  const {result} = await list([row, {...row}, {...row, AdoId: 101}, {...row, AccId: 21}]);
+  assert.equal(result.length, 3);
+  assert.equal(new Set(result.map(invoice => invoice.id)).size, 3);
+  assert.equal(result[0].type, 'refund');
+  assert.equal((await list([row])).result[0].id, result[0].id);
+  assert.equal((await list([{...row, InvId: 99}])).result[0].id, '20:99');
+});
+
+test('oekostrom sends numeric archive IDs as strings like the portal client', async () => {
+  const {context, calls, step} = await list([{AccId:20, InvId:null, AdoId:100, PostDate:'02.12.2026', InvAmount:'48.90'}]);
+  const download = step.forEach.find(step => step.action === 'extract');
+  const pdf = await vm.runInContext(`(${download.script.replace('{{invoice.index}}', '0')})()`, context);
+  assert.equal(pdf, 'JVBERi0xLjQ=');
+  assert.equal(calls[1].body.AdoId, '100');
+});

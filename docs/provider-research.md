@@ -53,6 +53,12 @@ https://mein.oekostrom.at/wp-content/plugins/oekostrom-kundenportal/assets/build
   returns an array. Session IDs are read from `user_data._cusIDs`/`_accIDs`.
 - The UI displays `PostDate`, `InvoiceNumber`, `InvId`, `AccId`, `InvAmount`.
   `InvSaldo` is the outstanding balance and must not be used as the invoice total.
+- Authenticated response checked on 2026-12-11: downloadable rows can have
+  `InvId: null` with numeric `AccId` and `AdoId`. Use the account/archive pair
+  as the document identity when `InvId` is absent.
+- The public client stringifies scalar request values for `ArchiveDownload`
+  (`Ase` calls `D3`); send numeric archive IDs as strings. `GetInvoices` is
+  explicitly exempt from that normalization.
 - `ArchiveDownload` accepts `{AdoId}` and returns `DataBase64`, `Filename`,
   `MimeType`. Rows without `AdoId` have no downloadable archive document.
 
