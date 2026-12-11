@@ -86,10 +86,10 @@ for (const flow of ['checkAuth', 'startAuth', 'getDocuments']) {
   });
 }
 
-// Public portal controls: form.login_form, username_login, password_login,
+// Rendered portal controls use generated IDs and stable login_form_* names,
 // and a login_submit button disabled until reactive validation completes.
 async function signIn({prefilled = false, credentials = {username: 'test-user', password: 'test-password'}} = {}) {
-  const dom = new JSDOM('<form id="newsletter"><button type="submit">Newsletter abonnieren</button></form><form class="login_form"><input id="username_login"><input id="password_login" type="password"><button class="login_submit" type="submit" disabled>Anmelden</button></form>', {url: 'https://mein.oekostrom.at/', runScripts: 'outside-only'});
+  const dom = new JSDOM('<form id="newsletter"><button type="submit">Newsletter abonnieren</button></form><form class="login_form"><input id="input_id-generated-user" name="login_form_username_login"><input id="input_id-generated-password" name="login_form_password_login" type="password"><button class="login_submit" type="submit" disabled>Anmelden</button></form>', {url: 'https://mein.oekostrom.at/', runScripts: 'outside-only'});
   const {window} = dom;
   const events = [];
   let consent = true;
@@ -99,8 +99,8 @@ async function signIn({prefilled = false, credentials = {username: 'test-user', 
   window.document.body.append(root);
   root.attachShadow({mode: 'open'}).innerHTML = '<button data-testid="uc-deny-all-button">Nur notwendige Cookies</button>';
   root.shadowRoot.querySelector('button').onclick = () => {consent = false; root.shadowRoot.innerHTML = ''; events.push('cookies');};
-  const username = window.document.querySelector('#username_login');
-  const password = window.document.querySelector('#password_login');
+  const username = window.document.querySelector('[name="login_form_username_login"]');
+  const password = window.document.querySelector('[name="login_form_password_login"]');
   const button = window.document.querySelector('.login_submit');
   if (prefilled) {username.value = credentials.username; password.value = credentials.password;}
   window.document.querySelector('#newsletter').onsubmit = event => {event.preventDefault(); assert.fail('Must not submit newsletter');};
