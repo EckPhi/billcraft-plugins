@@ -61,8 +61,12 @@ appear in that source.
   from the original invoice total. More than 100 pages stops with an explicit
   error. A saved session may expire and require another interactive sign-in.
 
-- **Drei Austria:** complete sign-in, CAPTCHA, and the additional Kundenkennwort
-  verification manually. Collection uses the signed-in billing account only;
+- **Drei Austria:** optional cookies are rejected automatically. Saved phone number
+  and password are filled automatically. The plugin
+  starts FriendlyCaptcha and waits for verification before submitting. Complete any
+  additional CAPTCHA interaction manually. Save the separate **Kundenkennwort** in
+  the integration’s Configuration tab to unlock invoice access automatically, or
+  leave it empty to enter it manually. Collection uses the signed-in billing account only;
   add separate integrations for other accounts. It searches from the collection
   start month (clamped to the portal's earliest available year) through today,
   follows all pages, and filters by actual invoice date. It collects only

@@ -47,5 +47,91 @@ test('Drei rejects stale AJAX responses, timeout and page overflow',async()=>{
  }finally{b.close();}
 });
 test('Drei auth requires invoice access beyond login and Kundenkennwort',()=>{
- const p=plugin();assert.equal(p.autofill,false);assert.equal(p.checkAuth.at(-1).selector,'#ebillcontent #loadButton');assert.equal(p.startAuth.at(-1).selector,p.checkAuth.at(-1).selector);
+ const p=plugin();assert.equal(p.checkAuth.at(-1).selector,'#ebillcontent #loadButton');assert.equal(p.startAuth.at(-1).selector,p.checkAuth.at(-1).selector);
 });
+
+test('Drei login targets credentials and waits for CAPTCHA readiness before submitting',()=>{
+ const p=plugin();
+ const dom=new JSDOM('<form id="ssoForm"><input id="ssoUsername"><input id="ssoPassword" type="password"><button class="frc-button" type="button">Hier klicken</button><button id="ssoSubmitButton" disabled>Einloggen</button></form>',{runScripts:'outside-only'});
+ try {
+  const doc=dom.window.document;
+  assert.equal(p.autofill,false,'generic password autofill must not reuse the login password for Kundenkennwort');
+  const login=p.startAuth.find(s=>s.action==='if');
+  const fields=login.then.filter(s=>s.action==='type');
+  assert.deepEqual(fields.map(s=>[doc.querySelector(s.selector).id,s.value]),[['ssoUsername','{{credentials.username}}'],['ssoPassword','{{credentials.password}}']]);
+  assert.equal(dom.window.eval(`(${login.script})()`),true);
+  const ready=login.then.find(s=>s.action==='waitForCondition');
+  const check=()=>dom.window.eval(`(${ready.script})()`);
+  assert.equal(check(),false);
+  doc.querySelector('#ssoUsername').value='test-phone';
+  doc.querySelector('#ssoPassword').value='test-password';
+  assert.equal(check(),false);
+  doc.querySelector('#ssoSubmitButton').disabled=false;
+  assert.equal(check(),true);
+  doc.querySelector('#ssoPassword').value='';
+  assert.equal(check(),false);
+ } finally {dom.window.close();}
+});
+
+function accountAuth(savedPassword, authenticated=false) {
+ const p=plugin();
+ const dom=new JSDOM(authenticated?'<div id="ebillcontent"><button id="loadButton"></button></div>':'<form id="authForm"><input id="password" type="password"><button type="submit">Absenden</button></form>',{runScripts:'outside-only'});
+ const {window}=dom;
+ let submitted=null;
+ window.document.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();submitted=window.document.querySelector('#password').value;});
+ const evaluate=script=>window.eval(`(${script})()`);
+ function steps(list) {
+  for(const s of list) {
+   if(s.action==='if') steps(evaluate(s.script)?s.then:s.else||[]);
+   else if(s.action==='type') window.document.querySelector(s.selector).value=s.value.replaceAll('{{config.kundenkennwort}}',()=>savedPassword);
+   else if(s.action==='click') window.document.querySelector(s.selector).click();
+   else throw new Error('Unexpected account authentication step: '+s.action);
+  }
+ }
+ try {
+  const ready=p.startAuth.find(s=>s.action==='waitForCondition' && s.script.includes('#authForm'));
+  assert.ok(ready,'must wait for account authentication or invoice access after login');
+  assert.equal(evaluate(ready.script),true);
+  const auth=p.startAuth.find(s=>s.action==='if' && s.script.includes('#authForm'));
+  assert.ok(auth,'must handle the separate Kundenkennwort form');
+  steps([auth]);
+  return submitted;
+ } finally {window.close();}
+}
+test('Drei submits the configured Kundenkennwort without treating it as JavaScript',()=>{
+ assert.equal(plugin().configSchema.kundenkennwort?.type,'password');
+ const password=`special'"\\password123`;
+ assert.equal(accountAuth(password),password);
+});
+test('Drei leaves missing Kundenkennwort for manual entry and skips an authenticated page',()=>{
+ assert.equal(accountAuth(''),null);
+ assert.equal(accountAuth('saved-account-password',true),null);
+});
+
+for (const flow of ['checkAuth','startAuth','getDocuments']) {
+ test(`Drei rejects delayed optional cookies in ${flow}`,()=>{
+  const step=plugin()[flow][1];
+  assert.equal(step.action,'waitForCondition','handle cookies immediately after navigation');
+  const dom=new JSDOM('<div id="authForm"></div>',{runScripts:'outside-only'});
+  const {window}=dom;
+  try {
+   const check=()=>window.eval(`(${step.script})()`);
+   assert.equal(check(),false,'wait for a delayed cookie manager');
+   let closed=false;
+   window.OneTrust={IsAlertBoxClosed:()=>closed};
+   window.document.body.insertAdjacentHTML('beforeend','<div id="onetrust-banner-sdk"><button id="onetrust-reject-all-handler">Nur notwendige Cookies</button><button id="onetrust-accept-btn-handler">Alle Cookies</button></div><div class="onetrust-pc-dark-filter"></div>');
+   window.document.querySelector('#onetrust-accept-btn-handler').onclick=()=>assert.fail('Must not accept optional cookies');
+   window.document.querySelector('#onetrust-reject-all-handler').onclick=()=>{
+    closed=true;
+    window.document.querySelector('#onetrust-banner-sdk').style.display='none';
+    window.document.querySelector('.onetrust-pc-dark-filter').style.display='none';
+   };
+   assert.equal(check(),false,'wait until dismissal has taken effect');
+   assert.equal(closed,true);
+   assert.equal(check(),true);
+   delete window.OneTrust;
+   window.document.body.innerHTML='<form id="ssoForm"></form>';
+   assert.equal(check(),true,'the MeinDrei login page uses essential cookies without a consent banner');
+  } finally {window.close();}
+ });
+}

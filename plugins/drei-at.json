@@ -2,15 +2,27 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "drei-at",
   "name": "Drei Austria",
-  "version": "0.1.0",
-  "description": "Collects original Kundenzone invoice PDFs for the signed-in billing account, across available years and pages. Interactive login and Kundenkennwort verification required.",
+  "version": "0.1.3",
+  "description": "Collects original Kundenzone invoice PDFs for the signed-in billing account, across available years and pages. Uses saved login credentials and starts FriendlyCaptcha. Supports a separate saved Kundenkennwort for invoice access.",
   "homepage": "https://www.drei.at",
   "autofill": false,
-  "configSchema": {},
+  "configSchema": {
+    "kundenkennwort": {
+      "type": "password",
+      "title": "Kundenkennwort",
+      "description": "Separate Drei customer password used to unlock invoices after MeinDrei login. This may differ from your login password. Leave empty to enter it manually.",
+      "default": ""
+    }
+  },
   "checkAuth": [
     {
       "action": "navigate",
       "url": "https://www.drei.at/selfcare/restricted/toEbill.do"
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => {\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(document.querySelector('#onetrust-banner-sdk'))) {\n    const reject = document.querySelector('#onetrust-reject-all-handler');\n    if (visible(reject) && !reject.disabled) reject.click();\n    return false;\n  }\n  if (visible(document.querySelector('.onetrust-pc-dark-filter'))) return false;\n  if (typeof window.OneTrust?.IsAlertBoxClosed === 'function') return window.OneTrust.IsAlertBoxClosed() === true;\n  return !!document.querySelector('#ssoForm');\n}",
+      "timeout": 30000
     },
     {
       "action": "checkElementExists",
@@ -21,6 +33,82 @@
     {
       "action": "navigate",
       "url": "https://www.drei.at/rechnung"
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => {\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(document.querySelector('#onetrust-banner-sdk'))) {\n    const reject = document.querySelector('#onetrust-reject-all-handler');\n    if (visible(reject) && !reject.disabled) reject.click();\n    return false;\n  }\n  if (visible(document.querySelector('.onetrust-pc-dark-filter'))) return false;\n  if (typeof window.OneTrust?.IsAlertBoxClosed === 'function') return window.OneTrust.IsAlertBoxClosed() === true;\n  return !!document.querySelector('#ssoForm');\n}",
+      "timeout": 30000
+    },
+    {
+      "action": "if",
+      "then": [
+        {
+          "action": "type",
+          "selector": "#ssoUsername",
+          "value": "{{credentials.username}}"
+        },
+        {
+          "action": "type",
+          "selector": "#ssoPassword",
+          "value": "{{credentials.password}}"
+        },
+        {
+          "action": "click",
+          "selector": ".frc-captcha .frc-button",
+          "optional": true,
+          "timeout": 5000
+        },
+        {
+          "action": "waitForCondition",
+          "script": "() => !!(document.querySelector('#ssoUsername')?.value.trim() && document.querySelector('#ssoPassword')?.value && document.querySelector('#ssoSubmitButton') && !document.querySelector('#ssoSubmitButton').disabled)",
+          "timeout": 120000
+        },
+        {
+          "action": "click",
+          "selector": "#ssoSubmitButton",
+          "optional": false,
+          "timeout": 10000
+        }
+      ],
+      "script": "() => !!document.querySelector('#ssoForm')"
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => !!document.querySelector('#authForm #password, #ebillcontent #loadButton')",
+      "timeout": 120000
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => {\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(document.querySelector('#onetrust-banner-sdk'))) {\n    const reject = document.querySelector('#onetrust-reject-all-handler');\n    if (visible(reject) && !reject.disabled) reject.click();\n    return false;\n  }\n  if (visible(document.querySelector('.onetrust-pc-dark-filter'))) return false;\n  if (typeof window.OneTrust?.IsAlertBoxClosed === 'function') return window.OneTrust.IsAlertBoxClosed() === true;\n  return !!document.querySelector('#ssoForm');\n}",
+      "timeout": 30000
+    },
+    {
+      "action": "if",
+      "script": "() => !!document.querySelector('#authForm #password')",
+      "then": [
+        {
+          "action": "if",
+          "script": "() => !document.querySelector('#authForm #password').value",
+          "then": [
+            {
+              "action": "type",
+              "selector": "#authForm #password",
+              "value": "{{config.kundenkennwort}}"
+            }
+          ]
+        },
+        {
+          "action": "if",
+          "script": "() => !!document.querySelector('#authForm #password')?.value",
+          "then": [
+            {
+              "action": "click",
+              "selector": "#authForm button[type=submit]",
+              "optional": false
+            }
+          ]
+        }
+      ]
     },
     {
       "action": "waitForElement",
@@ -34,6 +122,11 @@
       "url": "https://www.drei.at/selfcare/restricted/toEbill.do"
     },
     {
+      "action": "waitForCondition",
+      "script": "() => {\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(document.querySelector('#onetrust-banner-sdk'))) {\n    const reject = document.querySelector('#onetrust-reject-all-handler');\n    if (visible(reject) && !reject.disabled) reject.click();\n    return false;\n  }\n  if (visible(document.querySelector('.onetrust-pc-dark-filter'))) return false;\n  if (typeof window.OneTrust?.IsAlertBoxClosed === 'function') return window.OneTrust.IsAlertBoxClosed() === true;\n  return !!document.querySelector('#ssoForm');\n}",
+      "timeout": 30000
+    },
+    {
       "action": "waitForElement",
       "selector": "#ebillcontent #loadButton",
       "timeout": 30000
@@ -45,7 +138,7 @@
     },
     {
       "action": "extractAll",
-      "script": "() => {\n  const root = document.querySelector('#ebillcontent');\n  if (!root?.querySelector('#dates #loadButton')) throw new Error('Drei sign-in/session required.');\n  const content = root.querySelector('#invoiceContent');\n  if (!content) throw new Error('Missing Drei invoice result.');\n  const rows = [...content.querySelectorAll(':scope > .accordion-group')];\n  if (!rows.length) {\n    if (content.textContent.trim() === 'Es sind keine Rechnungen vorhanden.') return [];\n    throw new Error('Unrecognized Drei invoice result.');\n  }\n  const seen = new Set();\n  return rows.map(row => {\n    const value = label => {\n      const labels = [...row.querySelectorAll('td > strong')].filter(s=>s.textContent.trim()===label);\n      if (labels.length !== 1) throw new Error('Missing Drei invoice metadata: '+label);\n      const cell = labels[0].parentElement.cloneNode(true);\n      cell.querySelectorAll('strong,a').forEach(el=>el.remove());\n      return cell.textContent.trim();\n    };\n    const id = value('Rechnungsnummer:');\n    if (!id || seen.has(id)) throw new Error('Missing or duplicate Drei invoice number.');\n    seen.add(id);\n    const parts = /^(\\d{2})\\.(\\d{2})\\.(\\d{4})$/.exec(value('Rechnungsdatum:'));\n    if (!parts) throw new Error('Invalid Drei invoice date.');\n    const [day,month,year] = parts.slice(1).map(Number), date = new Date(Date.UTC(year,month-1,day));\n    if (year<1900 || date.getUTCFullYear()!==year || date.getUTCMonth()!==month-1 || date.getUTCDate()!==day) throw new Error('Impossible Drei invoice date.');\n    const links = [...row.querySelectorAll('a[href]')].filter(a=>a.textContent.trim()==='Rechnung als PDF' && !a.closest('tr[style*=\"display:none\"], tr[style*=\"display: none\"]'));\n    if (links.length!==1) throw new Error('Drei invoice has no unique original PDF.');\n    const url = new URL(links[0].getAttribute('href'),document.baseURI);\n    if (url.origin!=='https://www.drei.at' || url.pathname!=='/selfcare/restricted/displayEbill.do' || url.username || url.password || !/^[a-zA-Z0-9_-]+$/.test(url.searchParams.get('id')||'')) throw new Error('Unexpected Drei PDF link.');\n    const amountText = row.querySelector('.accright')?.textContent.trim() || '';\n    const amount = /^Gesamtbetrag brutto:\\s*(-?(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)[,.]\\d{2})\\s*\u20ac$/.exec(amountText);\n    if (!amount) throw new Error('Missing or invalid Drei gross EUR amount. Hardware invoices without totals are unsupported.');\n    let total = amount[1];\n    if (total.includes(',')) total = total.replace(/\\./g,'').replace(',','.');\n    return {id,date:date.toISOString().slice(0,10),total:total+' EUR',type:total.startsWith('-')?'refund':'invoice',url:url.href};\n  }).filter(invoice=>invoice.date>='{{startDate.iso}}'.slice(0,10) && invoice.date<='{{currentDate.iso}}'.slice(0,10));\n}",
+      "script": "() => {\n  const root = document.querySelector('#ebillcontent');\n  if (!root?.querySelector('#dates #loadButton')) throw new Error('Drei sign-in/session required.');\n  const content = root.querySelector('#invoiceContent');\n  if (!content) throw new Error('Missing Drei invoice result.');\n  const rows = [...content.querySelectorAll(':scope > .accordion-group')];\n  if (!rows.length) {\n    if (content.textContent.trim() === 'Es sind keine Rechnungen vorhanden.') return [];\n    throw new Error('Unrecognized Drei invoice result.');\n  }\n  const seen = new Set();\n  return rows.map(row => {\n    const value = label => {\n      const labels = [...row.querySelectorAll('td > strong')].filter(s=>s.textContent.trim()===label);\n      if (labels.length !== 1) throw new Error('Missing Drei invoice metadata: '+label);\n      const cell = labels[0].parentElement.cloneNode(true);\n      cell.querySelectorAll('strong,a').forEach(el=>el.remove());\n      return cell.textContent.trim();\n    };\n    const id = value('Rechnungsnummer:');\n    if (!id || seen.has(id)) throw new Error('Missing or duplicate Drei invoice number.');\n    seen.add(id);\n    const parts = /^(\\d{2})\\.(\\d{2})\\.(\\d{4})$/.exec(value('Rechnungsdatum:'));\n    if (!parts) throw new Error('Invalid Drei invoice date.');\n    const [day,month,year] = parts.slice(1).map(Number), date = new Date(Date.UTC(year,month-1,day));\n    if (year<1900 || date.getUTCFullYear()!==year || date.getUTCMonth()!==month-1 || date.getUTCDate()!==day) throw new Error('Impossible Drei invoice date.');\n    const links = [...row.querySelectorAll('a[href]')].filter(a=>a.textContent.trim()==='Rechnung als PDF' && !a.closest('tr[style*=\"display:none\"], tr[style*=\"display: none\"]'));\n    if (links.length!==1) throw new Error('Drei invoice has no unique original PDF.');\n    const url = new URL(links[0].getAttribute('href'),document.baseURI);\n    if (url.origin!=='https://www.drei.at' || url.pathname!=='/selfcare/restricted/displayEbill.do' || url.username || url.password || !/^[a-zA-Z0-9_-]+$/.test(url.searchParams.get('id')||'')) throw new Error('Unexpected Drei PDF link.');\n    const amountText = row.querySelector('.accright')?.textContent.trim() || '';\n    const amount = /^Gesamtbetrag brutto:\\s*(-?(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)[,.]\\d{2})\\s*€$/.exec(amountText);\n    if (!amount) throw new Error('Missing or invalid Drei gross EUR amount. Hardware invoices without totals are unsupported.');\n    let total = amount[1];\n    if (total.includes(',')) total = total.replace(/\\./g,'').replace(',','.');\n    return {id,date:date.toISOString().slice(0,10),total:total+' EUR',type:total.startsWith('-')?'refund':'invoice',url:url.href};\n  }).filter(invoice=>invoice.date>='{{startDate.iso}}'.slice(0,10) && invoice.date<='{{currentDate.iso}}'.slice(0,10));\n}",
       "variable": "invoice",
       "timeout": 30000,
       "pagination": {
