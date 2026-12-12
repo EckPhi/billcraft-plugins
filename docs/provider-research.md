@@ -26,6 +26,12 @@ public entry page at https://portal.gogreenenergy.at/.
   array whose records contain `CustomerNo` and `AccountId`.
 - Invoice service posts to `/api/v1/invoices/get-invoices`, passing `Email`,
   `CustomerNo`, `PSAccountID`, `firstLoading: true`, `loadedFromIndex: 0`.
+- Public bundle rechecked on 2026-12-12: the tenant interceptor adds
+  `Portal-Realm` from `setupService.getTenant().keycloakConfig.realm` to requests.
+  Version 0.1.2 preserves this captured header alongside Authorization and XSRF
+  for invoice-list and PDF requests. Earlier versions dropped the realm header.
+  Live collection on 2026-12-12 with version 0.1.2 completed successfully:
+  four invoices found, zero new, with no HTTP 500 or PDF download errors.
 - Invoice component groups `groupedInvoices`; it initially shows six groups and
   reveals additional groups from the same in-memory response, rather than issuing
   another invoice-list request. `invoicesSum` is used by this UI.

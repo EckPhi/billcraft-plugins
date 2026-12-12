@@ -14,6 +14,28 @@ async function collect(responses) {
   return {result:JSON.parse(JSON.stringify(result)),calls};
 }
 const row = {InvoiceID:'R1',InvoiceDocumentAdoId:'A1',InvoiceDate:'02.12.2026',InvoiceAmount:'12.34'};
+for (const realmHeader of ['Portal-Realm', 'portal-realm']) {
+  test(`go green energy preserves ${realmHeader} for invoice lists and PDFs`, async()=>{
+    const plugin = JSON.parse(fs.readFileSync('plugins/gogreenenergy.json'));
+    const context = vm.createContext({window:{__billcraftGoGreen:{accounts:[{CustomerNo:'10',AccountId:'20'}]}},fetch:async(url, opts)=>{
+      const realm = Object.entries(opts.headers).find(([key])=>key.toLowerCase()==='portal-realm')?.[1];
+      if (realm !== 'synthetic-energy-realm') return {ok:false,status:500};
+      return {ok:true,json:async()=>url.endsWith('get-document') ? {FileData:'JVBERi0test'} : {groupedInvoices:{R1:[row]},invoicesSum:1}};
+    }});
+    const capture = plugin.getDocuments.find(s=>s.variable==='currentInvoices');
+    context.responses = [{status:200,method:'POST',postData:'{"Email":"test@example.invalid"}',requestHeaders:{[realmHeader]:'synthetic-energy-realm',Authorization:'Bearer test','X-XSRF-TOKEN':'synthetic-xsrf',Cookie:'must-not-copy'}}];
+    vm.runInContext(`(${capture.findResponse})(responses)`, context);
+    const extraction = plugin.getDocuments.find(s=>s.action==='extractAll');
+    const invoices = await vm.runInContext(`(${extraction.script})()`, context);
+    assert.equal(invoices.length,1);
+    const pdf = await vm.runInContext(`(${extraction.forEach[0].script.replace('{{invoice.index}}','0')})()`, context);
+    assert.equal(pdf,'JVBERi0test');
+    const headers = context.window.__billcraftGoGreen.headers;
+    assert.equal(headers.Authorization,'Bearer test');
+    assert.equal(headers['X-XSRF-TOKEN'],'synthetic-xsrf');
+    assert.equal(headers.Cookie,undefined);
+  });
+}
 test('go green energy collects all accounts and grouped invoice revisions', async()=>{
   const {result,calls} = await collect([{groupedInvoices:{R1:[row,{...row,InvoiceDocumentAdoId:'A2',InvoiceAmount:'-2.00'}]},invoicesSum:1},{groupedInvoices:{},invoicesSum:0}]);
   assert.equal(result.length,2);

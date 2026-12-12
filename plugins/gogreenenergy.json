@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "gogreenenergy",
   "name": "go green energy",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Collects original invoice PDFs for all accounts in Mein go! Austria. Experimental; authenticated validation pending.",
   "homepage": "https://www.gogreenenergy.at",
   "autofill": true,
@@ -59,7 +59,7 @@
       "action": "extractNetworkResponse",
       "url": "/api/v1/invoices/get-invoices",
       "variable": "currentInvoices",
-      "findResponse": "list => { const r = list.filter(r => r.status === 200 && r.method === 'POST').at(-1); if (!r) return null; window.__billcraftGoGreen = window.__billcraftGoGreen || {}; const headers = {'Content-Type':'application/json'}; for (const [k,v] of Object.entries(r.requestHeaders || {})) if (['authorization','x-xsrf-token'].includes(k.toLowerCase())) headers[k] = v; window.__billcraftGoGreen.headers = headers; window.__billcraftGoGreen.request = JSON.parse(r.postData || '{}'); return r; }",
+      "findResponse": "list => { const r = list.filter(r => r.status === 200 && r.method === 'POST').at(-1); if (!r) return null; window.__billcraftGoGreen = window.__billcraftGoGreen || {}; const headers = {'Content-Type':'application/json'}; for (const [k,v] of Object.entries(r.requestHeaders || {})) if (['authorization','x-xsrf-token','portal-realm'].includes(k.toLowerCase())) headers[k] = v; window.__billcraftGoGreen.headers = headers; window.__billcraftGoGreen.request = JSON.parse(r.postData || '{}'); return r; }",
       "timeout": 30000
     },
     {
