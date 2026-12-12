@@ -29,6 +29,10 @@ test('Netcup distinguishes an explicit empty history from failure and expired si
   assert.throws(()=>collect('<div class="alert alert-danger">Session expired</div>'),/result|session|sign.in/i);
   assert.throws(()=>collect(fixture('invoices'),false),/sign.in|session/i);
 });
+test('Netcup accepts the portal empty date-range response',()=>{
+  assert.deepEqual(collect(fixture('empty-date-range')),[]);
+  assert.throws(()=>collect(fixture('empty-date-range').replace('Im ausgewählten Zeitraum haben Sie keine Rechnungen.','Ihre Sitzung ist abgelaufen.')),/result|session|sign.in/i);
+});
 test('Netcup rejects impossible dates, malformed amounts, and external download links',()=>{
   assert.throws(()=>collect(fixture('invoices').replace('29.02.2024','31.02.2026')),/date/i);
   assert.throws(()=>collect(fixture('invoices').replace('1.234,56','unknown')),/amount/i);
