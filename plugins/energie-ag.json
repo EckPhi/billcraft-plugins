@@ -1,0 +1,122 @@
+{
+  "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
+  "id": "energie-ag",
+  "name": "Energie AG",
+  "version": "0.1.0",
+  "description": "Collects original invoice PDFs across contract accounts in the Energie AG E-Portal. Experimental; full BillCraft authentication and collection validation pending.",
+  "homepage": "https://www.energieag.at",
+  "autofill": false,
+  "userAgentOverride": false,
+  "configSchema": {},
+  "checkAuth": [
+    {
+      "action": "navigate",
+      "url": "https://e-portal.energieag.at/app/portal/invoice"
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => {\n  const banner = document.getElementById('ppms_cm_popup');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0;\n  if (!visible(banner)) return true;\n  const reject = document.getElementById('ppms_cm_reject-all');\n  if (visible(reject) && !reject.disabled) reject.click();\n  return false;\n}",
+      "timeout": 15000
+    },
+    {
+      "action": "waitForElement",
+      "selector": "article.app-invoices #global-filter",
+      "timeout": 15000
+    }
+  ],
+  "startAuth": [
+    {
+      "action": "navigate",
+      "url": "https://e-portal.energieag.at/app/portal/invoice"
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => (location.origin === 'https://login.energieag.at' && !!document.querySelector('input#username')) || (location.origin === 'https://e-portal.energieag.at' && (!!document.querySelector('article.app-invoices #global-filter') || Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === 'Alle Rechnungen anzeigen')))",
+      "timeout": 30000
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => {\n  const banner = document.getElementById('ppms_cm_popup');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0;\n  if (!visible(banner)) return true;\n  const reject = document.getElementById('ppms_cm_reject-all');\n  if (visible(reject) && !reject.disabled) reject.click();\n  return false;\n}",
+      "timeout": 15000
+    },
+    {
+      "action": "if",
+      "script": "() => location.origin === 'https://login.energieag.at' && !!document.querySelector('input#username')",
+      "then": [
+        {
+          "action": "type",
+          "selector": "input#username",
+          "value": "{{credentials.username}}"
+        },
+        {
+          "action": "type",
+          "selector": "input#password",
+          "value": "{{credentials.password}}"
+        },
+        {
+          "action": "runJs",
+          "script": "() => {\n  const username = document.querySelector('input#username');\n  const password = document.querySelector('input#password');\n  if (username?.value && password?.value && password.form) password.form.requestSubmit();\n}"
+        }
+      ]
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => location.origin === 'https://e-portal.energieag.at' && (!!document.querySelector('article.app-invoices #global-filter') || Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === 'Alle Rechnungen anzeigen'))",
+      "timeout": 180000
+    },
+    {
+      "action": "navigate",
+      "url": "https://e-portal.energieag.at/app/portal/invoice"
+    },
+    {
+      "action": "waitForElement",
+      "selector": "article.app-invoices #global-filter",
+      "timeout": 30000
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => {\n  const banner = document.getElementById('ppms_cm_popup');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0;\n  if (!visible(banner)) return true;\n  const reject = document.getElementById('ppms_cm_reject-all');\n  if (visible(reject) && !reject.disabled) reject.click();\n  return false;\n}",
+      "timeout": 15000
+    }
+  ],
+  "getDocuments": [
+    {
+      "action": "runJs",
+      "script": "() => { delete window.__billcraftEnergieAG; }"
+    },
+    {
+      "action": "navigate",
+      "url": "https://e-portal.energieag.at/app/portal/invoice"
+    },
+    {
+      "action": "waitForCondition",
+      "script": "() => {\n  const banner = document.getElementById('ppms_cm_popup');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0;\n  if (!visible(banner)) return true;\n  const reject = document.getElementById('ppms_cm_reject-all');\n  if (visible(reject) && !reject.disabled) reject.click();\n  return false;\n}",
+      "timeout": 15000
+    },
+    {
+      "action": "extractNetworkResponse",
+      "url": "https://e-portal.energieag.at/service/invoice",
+      "variable": "invoiceResponse",
+      "findResponse": "list => {\n  const response = list.filter(r => {\n    const url = new URL(r.url);\n    if (url.origin !== 'https://e-portal.energieag.at' || url.pathname !== '/service/invoice' || url.search || r.method !== 'POST') return false;\n    try { const body = JSON.parse(r.postData || 'null'); return body && !Array.isArray(body) && typeof body === 'object' && Object.keys(body).length === 0; } catch { return false; }\n  }).at(-1);\n  if (!response) return null;\n  if (response.status !== 200) throw new Error('Energie AG invoice list failed: HTTP ' + response.status + '. Sign in again.');\n  if (!response.body || !Array.isArray(response.body.invoices)) throw new Error('Unexpected Energie AG invoice list.');\n  const headers = {};\n  for (const [key,value] of Object.entries(response.requestHeaders || {})) {\n    if (['authorization','x-xsrf-token','x-csrf-token'].includes(key.toLowerCase())) headers[key] = value;\n  }\n  window.__billcraftEnergieAG = {rows:response.body.invoices, headers};\n  return response;\n}",
+      "timeout": 30000
+    },
+    {
+      "action": "extractAll",
+      "script": "() => {\n  const state = window.__billcraftEnergieAG;\n  if (!state || !Array.isArray(state.rows)) throw new Error('Energie AG invoice session was not captured.');\n  const invoices = [], seen = new Map();\n  for (const row of state.rows) {\n    if (!row || typeof row !== 'object') throw new Error('Invalid Energie AG invoice metadata.');\n    if (row.invoiceTypes !== undefined && (!Array.isArray(row.invoiceTypes) || row.invoiceTypes.some(t => typeof t !== 'string'))) throw new Error('Invalid Energie AG invoice types.');\n    if (row.invoiceTypes?.length && !row.invoiceTypes.includes('INVOICE')) continue;\n    const parts = [row.businessPartnerNumber, row.contractAccountNumber, row.invoiceNumber].map(value => {\n      if ((typeof value !== 'string' && typeof value !== 'number') || !/^[A-Za-z0-9_-]+$/.test(String(value)) || (typeof value === 'number' && !Number.isSafeInteger(value))) throw new Error('Invalid Energie AG invoice identifier.');\n      return String(value);\n    });\n    if (typeof row.invoiceDate !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(row.invoiceDate)) throw new Error('Invalid Energie AG invoice date.');\n    const date = new Date(row.invoiceDate + 'T00:00:00.000Z');\n    if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() < 1900 || date.toISOString().slice(0,10) !== row.invoiceDate) throw new Error('Invalid Energie AG invoice date.');\n    if ((typeof row.total !== 'number' && typeof row.total !== 'string') || !/^-?\\d+(?:\\.\\d{1,2})?$/.test(String(row.total)) || !Number.isFinite(Number(row.total))) throw new Error('Invalid Energie AG gross amount.');\n    const invoice = {id:parts.join(':'), date:row.invoiceDate, total:Number(row.total).toFixed(2) + ' EUR', type:Number(row.total)<0?'refund':'invoice', url:'https://e-portal.energieag.at/service/invoice/' + parts.map(encodeURIComponent).join('/') + '?invoiceType=INVOICE'};\n    const signature = JSON.stringify(invoice);\n    if (seen.has(invoice.id)) {\n      if (seen.get(invoice.id) !== signature) throw new Error('Conflicting Energie AG duplicate invoice metadata.');\n      continue;\n    }\n    seen.set(invoice.id,signature);\n    invoices.push({index:invoices.length,...invoice});\n  }\n  state.invoices = invoices;\n  return invoices;\n}",
+      "variable": "invoice",
+      "forEach": [
+        {
+          "action": "extract",
+          "script": "async () => {\n  const state = window.__billcraftEnergieAG;\n  const invoice = state?.invoices[{{invoice.index}}];\n  if (!invoice) throw new Error('Energie AG invoice selection was lost.');\n  const response = await fetch(invoice.url, {credentials:'same-origin', headers:state.headers});\n  if (!response.ok) throw new Error('Energie AG PDF download failed: HTTP ' + response.status);\n  const bytes = new Uint8Array(await response.arrayBuffer());\n  if (bytes.length < 5 || String.fromCharCode(...bytes.slice(0,5)) !== '%PDF-') throw new Error('Energie AG did not return an original PDF.');\n  let binary = '';\n  for (let offset=0; offset<bytes.length; offset+=32768) binary += String.fromCharCode(...bytes.subarray(offset,offset+32768));\n  return btoa(binary);\n}",
+          "variable": "pdf",
+          "timeout": 30000
+        },
+        {
+          "action": "downloadBase64Pdf",
+          "base64": "{{pdf}}",
+          "document": "{{invoice}}"
+        }
+      ]
+    }
+  ]
+}

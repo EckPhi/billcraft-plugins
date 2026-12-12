@@ -6,6 +6,43 @@ Test records are synthetic examples based on field names in the public clients.
 
 ## Implemented definitions awaiting authenticated validation
 
+### Energie AG — 2026-12-12
+
+Official portal: https://e-portal.energieag.at/; current email-based sign-in is
+documented at https://www.energieag.at/login-info. The user completed sign-in in
+the browser. Optional Piwik consent was rejected on both the login and portal
+origins. Login fields observed: `input#username` (email), `input#password`.
+
+The dashboard's **Alle Rechnungen anzeigen** opens
+`/app/portal/invoice`. The authenticated invoice screen contains
+`article.app-invoices #global-filter` and a PrimeReact table. The inspected
+history contained 14 invoices across three pages and several contract accounts;
+the last page had four rows. A sample original Download returned a file with a
+verified `%PDF-` signature. No private records were copied into the repository.
+
+Public sources:
+- https://e-portal.energieag.at/app/assets/index-DZO9qT-1.js
+- https://e-portal.energieag.at/app/assets/app-base-DxlsTwVx.js
+
+The invoice page calls `filteredInvoices({})`, which performs an unfiltered
+`POST /service/invoice` and uses the response's `invoices` array. The UI formats
+`invoiceDate` and `total`, shows `contractAccountNumber` and `invoiceNumber`,
+and paginates locally (5, 10, 25 or 50 rows). Each invoice also carries
+`businessPartnerNumber`. Original PDFs use
+`GET /service/invoice/{businessPartnerNumber}/{contractAccountNumber}/{invoiceNumber}?invoiceType=INVOICE`.
+`invoiceTypes` may include `SPOT`, a separate detail-information attachment.
+The authenticated Axios interceptor adds a Bearer access token. The definition
+captures permitted auth headers from the observed unfiltered request, keeps
+them only in page memory, and fetches each PDF in that browser session.
+
+Synthetic tests cover list selection, cross-account identity, gross/zero/negative
+amounts, real calendar dates, empty/error responses, duplicates, attachment
+exclusion, authentication headers, original PDF bytes and dashboard redirects.
+BillCraft's MCP validator accepts the definition. Private API response contents
+and a full BillCraft sign-in/collection run remain unverified. Scope is the
+currently selected business partner; automatic business-partner switching has
+not been inspected. No collection run or exports were triggered.
+
 ### go green energy
 
 Source: https://portal.gogreenenergy.at/main-ASJVAAP4.js, linked by the portal's

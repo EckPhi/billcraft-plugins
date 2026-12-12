@@ -13,6 +13,7 @@ Synthetic fixture tests establish extraction behavior, not end-to-end portal com
 
 | Provider | Definition | Collection scope | Status |
 | --- | --- | --- | --- |
+| Energie AG | [energie-ag.json](plugins/energie-ag.json) | Original invoices across contract accounts in the signed-in E-Portal | 14-row history and sample original PDF inspected; full BillCraft run pending |
 | go green energy | [gogreenenergy.json](plugins/gogreenenergy.json) | All linked energy accounts, including invoice revisions | Initial implementation; sign-in/download validation pending |
 | oekostrom AG | [oekostrom.json](plugins/oekostrom.json) | Accounts in the signed-in portal session; invoices and credit notes with archived PDFs | Initial implementation; sign-in/download validation pending |
 | Lidl Connect Austria | [lidl-connect-at.json](plugins/lidl-connect-at.json) | All linked accounts' top-up invoices and endpoints' voucher receipts | Initial implementation; sign-in/download validation pending |
@@ -38,6 +39,18 @@ is published, it can also be added as a Git source using
 appear in that source.
 
 ## Sign-in and collection
+
+- **Energie AG:** save the E-Portal email address and password, or sign in
+  interactively, including any second factor or social sign-in. Optional Piwik
+  cookies are rejected. The plugin recognizes both the dashboard and invoice
+  landing page after login, then captures the portal's unfiltered invoice list.
+  This includes the full history across contract accounts returned for the
+  selected business partner, beyond the five-row UI pages. Only original
+  `INVOICE` PDFs are collected; `SPOT` detail attachments are excluded. Invoice
+  dates and gross EUR amounts come from that list. Bearer/CSRF headers remain in
+  the browser session. Missing metadata, invalid dates, conflicting duplicates,
+  expired sessions and non-PDF responses stop collection. Full authentication
+  and collection through BillCraft still require a configured integration.
 
 - **netcup:** enter the CCP email/customer number and password, then complete 2FA
   in the browser. The plugin waits for the signed-in account marker before
@@ -83,7 +96,7 @@ appear in that source.
   account marker. Collection reads linked accounts and original invoice/voucher download links;
   it does not collect itemised calls, purchase credit or change account settings.
 
-All five stop on unrecognized responses or missing required metadata. A
+All definitions stop on unrecognized responses or missing required metadata. A
 recognized empty list is accepted. Finish authenticated validation before relying
 on scheduled collection.
 
