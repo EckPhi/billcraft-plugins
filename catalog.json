@@ -1,43 +1,20 @@
 {
   "schemaVersion": 1,
-  "generation": 1,
+  "generation": 2,
   "plugins": [
-    {
-      "id": "billcraft-email",
-      "kind": "exporter",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "minBillCraftVersion": "2.8.0",
-          "packageSchemaVersion": 1,
-          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-email-v1.0.0/billcraft-email.zip",
-          "sha256": "3e3adff1934dae32c5765977a8feea534f4f5963712c841cb4ee621bffee7ff1",
-          "contractVersion": 1,
-          "wasmAbiVersion": 1
-        }
-      ],
-      "name": "Email"
-    },
-    {
-      "id": "billcraft-folder",
-      "kind": "exporter",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "minBillCraftVersion": "2.8.0",
-          "packageSchemaVersion": 1,
-          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-folder-v1.0.0/billcraft-folder.zip",
-          "sha256": "1091081645b13696c7b97e5148fca1505ee86181278e7630041eefa73a101ad6",
-          "contractVersion": 1,
-          "wasmAbiVersion": 1
-        }
-      ],
-      "name": "Folder"
-    },
     {
       "id": "billcraft-lexware",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.0.1",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-lexware-v1.0.1/billcraft-lexware.zip",
+          "sha256": "64be73d81cd01a00ca64c4c4b755a101e664e1a610d75e76337066701b55af5e",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.0.0",
           "minBillCraftVersion": "2.8.0",
@@ -55,6 +32,15 @@
       "kind": "exporter",
       "releases": [
         {
+          "version": "1.0.1",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-paperless-v1.0.1/billcraft-paperless.zip",
+          "sha256": "fe9ce6bbfe1f23053865326679e1e1ca73079a0bb6b1f63ce8b360982abab0cc",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "1.0.0",
           "minBillCraftVersion": "2.8.0",
           "packageSchemaVersion": 1,
@@ -71,6 +57,15 @@
       "kind": "exporter",
       "releases": [
         {
+          "version": "1.0.1",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-sevdesk-v1.0.1/billcraft-sevdesk.zip",
+          "sha256": "4916db8711a3d8b3994000285fc942915b3eca913f2a582285029df5475ed47b",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "1.0.0",
           "minBillCraftVersion": "2.8.0",
           "packageSchemaVersion": 1,
@@ -81,22 +76,6 @@
         }
       ],
       "name": "sevdesk"
-    },
-    {
-      "id": "billcraft-webhook",
-      "kind": "exporter",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "minBillCraftVersion": "2.8.0",
-          "packageSchemaVersion": 1,
-          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-webhook-v1.0.0/billcraft-webhook.zip",
-          "sha256": "573fbd00ed4980376b82908d3541859e811b588a5d2e0ee7657bcb7da595abff",
-          "contractVersion": 1,
-          "wasmAbiVersion": 1
-        }
-      ],
-      "name": "Webhook"
     },
     {
       "id": "drei-at",
