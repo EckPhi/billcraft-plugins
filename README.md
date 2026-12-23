@@ -110,11 +110,11 @@ on scheduled collection.
 
 ## Exporters
 
-BillCraft uses this repository as the catalog for Folder, Webhook, Paperless-ngx, sevdesk,
-Lexware Office, and Email. Use **Settings → Exporter Plugins** to install or check for
-updates for individual exporters. Use **Settings → Export** to configure destinations for your
-organization. If you upgraded from built-in destinations, install the matching exporters to
-resume delivery with the saved settings.
+BillCraft includes Email, Folder, and Webhook for offline setup. Install Paperless-ngx, sevdesk,
+and Lexware Office individually from **Settings → Exporter Plugins**. The store also provides
+updates for the three included exporters. Use **Settings → Export** to configure destinations
+for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office destinations
+keep their saved settings while waiting for the matching exporter to be installed.
 
 The shared guest source and exporter manifest templates live in `exporters/`. Pull request CI
 builds the Wasm packages and uploads them for review. After a merge to `main`, CI publishes
