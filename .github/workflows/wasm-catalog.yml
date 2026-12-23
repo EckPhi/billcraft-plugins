@@ -5,10 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-
-concurrency:
-  group: wasm-catalog-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,13 +25,14 @@ jobs:
           previous=$(mktemp -d)
           if git ls-remote --exit-code origin refs/heads/catalog > /dev/null; then
             git fetch --depth=1 origin refs/heads/catalog
-            git archive FETCH_HEAD plugins-v2 | tar -x -C "$previous"
+            git archive FETCH_HEAD plugins plugins-v2 | tar -x -C "$previous"
           else
             code=$?
             test "$code" -eq 2
           fi
           python3 scripts/build-wasm-packages.py --previous "$previous/plugins-v2"
           cp -R plugins dist/plugins
+          python3 scripts/build-catalog-index.py --dist dist --previous "$previous" --output dist/catalog.json
       - uses: actions/upload-artifact@v7
         with:
           name: billcraft-wasm-catalog
@@ -42,33 +40,62 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    concurrency:
+      group: billcraft-catalog-publication
+      cancel-in-progress: false
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
           name: billcraft-wasm-catalog
           path: ${{ runner.temp }}/billcraft-wasm-catalog
-      - name: Publish the generated catalog branch
+      - uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: 'v3.1.6'
+      - name: Publish releases and the signed index
         env:
+          GH_TOKEN: ${{ github.token }}
           OUTPUT: ${{ runner.temp }}/billcraft-wasm-catalog
         run: |
           set -eu
+          current=$(git ls-remote --exit-code origin refs/heads/main | cut -f 1)
+          if [ "$current" != "$GITHUB_SHA" ]; then
+            echo "A newer main commit will publish the catalog."
+            exit 0
+          fi
+          previous=$(mktemp -d)
+          catalog_head=
           if git ls-remote --exit-code origin refs/heads/catalog > /dev/null; then
             git fetch --depth=1 origin refs/heads/catalog
-            git switch --detach FETCH_HEAD
+            catalog_head=$(git rev-parse FETCH_HEAD)
+            git archive "$catalog_head" | tar -x -C "$previous"
           else
             code=$?
             test "$code" -eq 2
+          fi
+          if [ -f "$previous/catalog.json" ]; then
+            cosign verify-blob --bundle "$previous/catalog.json.sigstore.json" \
+              --certificate-identity 'https://github.com/EckPhi/billcraft-plugins/.github/workflows/wasm-catalog.yml@refs/heads/main' \
+              --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+              --certificate-github-workflow-repository 'EckPhi/billcraft-plugins' "$previous/catalog.json"
+          fi
+          python3 scripts/build-catalog-index.py --dist "$OUTPUT" --previous "$previous" --output "$OUTPUT/catalog.json"
+          python3 scripts/publish-catalog-releases.py --dist "$OUTPUT" --previous "$previous" --index "$OUTPUT/catalog.json"
+          if [ -n "$catalog_head" ]; then
+            git switch --detach "$catalog_head"
+          else
             git switch --orphan catalog
           fi
           git rm -rf --ignore-unmatch plugins plugins-v2
           cp -R "$OUTPUT/plugins" "$OUTPUT/plugins-v2" .
-          git add -- plugins plugins-v2
+          cp "$OUTPUT/catalog.json" "$OUTPUT/catalog.json.sigstore.json" .
+          git add -- plugins plugins-v2 catalog.json catalog.json.sigstore.json
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Publish catalog from $GITHUB_SHA"
             git push origin HEAD:refs/heads/catalog
