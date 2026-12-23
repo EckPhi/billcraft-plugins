@@ -5,7 +5,8 @@ Definitions live directly in `plugins/` and use the Invoice Radar JSON format,
 with documented BillCraft extensions.
 
 [Austrian supplier evidence providers](SUPPLIER-PROVIDERS.md) and [exporters](#exporters)
-are distributed as versioned packages in `plugins-v2/`.
+are distributed as versioned ZIP packages in `plugins-v2/` on the generated `catalog` branch.
+Each package contains a JSON manifest and the compiled Wasm module.
 
 ## Current status
 
@@ -112,12 +113,15 @@ on scheduled collection.
 BillCraft uses this repository as the catalog for Folder, Webhook, Paperless-ngx, sevdesk,
 Lexware Office, and Email. Use **Settings → Exporter Plugins** to install or check for
 updates and **Settings → Export** to configure destinations for your organization.
-BillCraft releases embed the initial manifests for offline upgrades.
+BillCraft releases embed the initial packages for offline upgrades.
 
-The shared guest source lives in `exporters/`. Install the Rust
-`wasm32-unknown-unknown` target and run `./exporters/build.sh` to rebuild the six modules
-and update their artifacts and SHA-256 digests in `plugins-v2/`. Bump a package's version
-when publishing changed code, fields, or capabilities. See the
+The shared guest source and exporter manifest templates live in `exporters/`. Pull request CI
+builds the Wasm packages and uploads them for review. After a merge to `main`, CI publishes
+the archives and collector definitions to the `catalog` branch. To reproduce the packages
+locally, install Rust 1.93.0 with `wasm32-unknown-unknown` and run
+`python3 scripts/build-wasm-packages.py`. The generated packages appear under
+`dist/plugins-v2/`. Bump a package's version when publishing changed code, fields, or capabilities.
+See the
 [exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
 for manifest and ABI details.
 

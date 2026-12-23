@@ -1,0 +1,49 @@
+{
+  "id": "billcraft-sevdesk",
+  "name": "sevdesk",
+  "version": "1.0.0",
+  "kind": "exporter",
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "wasmAbiVersion": 1,
+  "description": "Upload invoices to sevdesk",
+  "fields": [
+    {
+      "key": "apiKey",
+      "label": "API token",
+      "type": "password",
+      "hint": "sevdesk settings → Users → API token",
+      "required": true
+    },
+    {
+      "key": "defaultTaxRate",
+      "label": "Default tax rate (%)",
+      "type": "number",
+      "hint": "Used for vouchers when no tax amount is known.",
+      "required": false
+    }
+  ],
+  "hostCapability": {
+    "kind": "http",
+    "endpoints": {
+      "upload": {
+        "method": "POST",
+        "body": "multipart",
+        "url": "https://my.sevdesk.de/api/v1/Voucher/Factory/uploadTempFile",
+        "credentialField": "apiKey",
+        "headers": {
+          "User-Agent": "BillCraft"
+        }
+      },
+      "save": {
+        "method": "POST",
+        "body": "json",
+        "url": "https://my.sevdesk.de/api/v1/Voucher/Factory/saveVoucher",
+        "credentialField": "apiKey",
+        "headers": {
+          "User-Agent": "BillCraft"
+        }
+      }
+    }
+  }
+}
