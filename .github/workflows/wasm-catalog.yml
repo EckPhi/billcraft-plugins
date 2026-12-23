@@ -1,0 +1,75 @@
+name: Wasm catalog
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: wasm-catalog-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install 1.93.0 --profile minimal --target wasm32-unknown-unknown
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Build and verify Wasm packages
+        env:
+          RUSTUP_TOOLCHAIN: 1.93.0
+        run: |
+          set -eu
+          previous=$(mktemp -d)
+          if git ls-remote --exit-code origin refs/heads/catalog > /dev/null; then
+            git fetch --depth=1 origin refs/heads/catalog
+            git archive FETCH_HEAD plugins-v2 | tar -x -C "$previous"
+          else
+            code=$?
+            test "$code" -eq 2
+          fi
+          python3 scripts/build-wasm-packages.py --previous "$previous/plugins-v2"
+          cp -R plugins dist/plugins
+      - uses: actions/upload-artifact@v7
+        with:
+          name: billcraft-wasm-catalog
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: billcraft-wasm-catalog
+          path: ${{ runner.temp }}/billcraft-wasm-catalog
+      - name: Publish the generated catalog branch
+        env:
+          OUTPUT: ${{ runner.temp }}/billcraft-wasm-catalog
+        run: |
+          set -eu
+          if git ls-remote --exit-code origin refs/heads/catalog > /dev/null; then
+            git fetch --depth=1 origin refs/heads/catalog
+            git switch --detach FETCH_HEAD
+          else
+            code=$?
+            test "$code" -eq 2
+            git switch --orphan catalog
+          fi
+          git rm -rf --ignore-unmatch plugins plugins-v2
+          cp -R "$OUTPUT/plugins" "$OUTPUT/plugins-v2" .
+          git add -- plugins plugins-v2
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Publish catalog from $GITHUB_SHA"
+            git push origin HEAD:refs/heads/catalog
+          fi

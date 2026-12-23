@@ -1,0 +1,53 @@
+{
+  "id": "billcraft-paperless",
+  "name": "Paperless-ngx",
+  "version": "1.0.0",
+  "kind": "exporter",
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "wasmAbiVersion": 1,
+  "description": "Upload invoices to your Paperless-ngx instance",
+  "fields": [
+    {
+      "key": "url",
+      "label": "Paperless address",
+      "type": "url",
+      "hint": "For example https://paperless.example.com",
+      "required": true
+    },
+    {
+      "key": "apiToken",
+      "label": "API token",
+      "type": "password",
+      "hint": "Paperless settings → API token",
+      "required": true
+    }
+  ],
+  "hostCapability": {
+    "kind": "http",
+    "endpoints": {
+      "probe": {
+        "method": "GET",
+        "body": "none",
+        "suffix": "/api/",
+        "urlField": "url",
+        "credentialField": "apiToken",
+        "credentialPrefix": "Token ",
+        "headers": {
+          "Accept": "application/json; version=9"
+        }
+      },
+      "send": {
+        "method": "POST",
+        "body": "multipart",
+        "suffix": "/api/documents/post_document/",
+        "urlField": "url",
+        "credentialField": "apiToken",
+        "credentialPrefix": "Token ",
+        "headers": {
+          "Accept": "application/json; version=9"
+        }
+      }
+    }
+  }
+}

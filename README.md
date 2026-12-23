@@ -4,7 +4,9 @@ Website invoice collectors for [BillCraft](https://github.com/EckPhi/billcraft).
 Definitions live directly in `plugins/` and use the Invoice Radar JSON format,
 with documented BillCraft extensions.
 
-[Austrian supplier evidence providers](SUPPLIER-PROVIDERS.md) are distributed separately in `plugins-v2/`.
+[Austrian supplier evidence providers](SUPPLIER-PROVIDERS.md) and [exporters](#exporters)
+are distributed as versioned ZIP packages in `plugins-v2/` on the generated `catalog` branch.
+Each package contains a JSON manifest and the compiled Wasm module.
 
 ## Current status
 
@@ -105,6 +107,27 @@ appear in that source.
 All definitions stop on unrecognized responses or missing required metadata. A
 recognized empty list is accepted. Finish authenticated validation before relying
 on scheduled collection.
+
+## Exporters
+
+BillCraft includes Email, Folder, and Webhook for offline setup. Install Paperless-ngx, sevdesk,
+and Lexware Office individually from **Settings → Exporter Plugins**. The store also provides
+updates for the three included exporters. Use **Settings → Export** to configure destinations
+for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office destinations
+keep their saved settings while waiting for the matching exporter to be installed.
+
+The shared guest source and exporter manifest templates live in `exporters/`. Pull request CI
+builds the Wasm packages and uploads them for review. After a merge to `main`, CI publishes
+the archives and collector definitions to the `catalog` branch. To reproduce the packages
+locally, install Rust 1.93.0 with `wasm32-unknown-unknown` and run
+`python3 scripts/build-wasm-packages.py`. The generated packages appear under
+`dist/plugins-v2/`. Modules contain no paths from the build machine, but the
+compiler orders code differently on macOS and Linux, so compare digests with a Linux x86-64 build.
+Take the copies bundled with BillCraft from the published packages. Bump a package's `1.2.3` version when publishing changed code, fields, or capabilities. CI rejects
+changed content under a published version and versions older than the published one.
+See the
+[exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
+for manifest and ABI details.
 
 ## Checks
 

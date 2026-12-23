@@ -1,0 +1,46 @@
+{
+  "id": "billcraft-lexware",
+  "name": "Lexware Office",
+  "version": "1.0.0",
+  "kind": "exporter",
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "wasmAbiVersion": 1,
+  "description": "Upload invoices to Lexware",
+  "fields": [
+    {
+      "key": "apiKey",
+      "label": "API key",
+      "type": "password",
+      "hint": "Create a key at app.lexware.de/addons/public-api",
+      "required": true
+    }
+  ],
+  "hostCapability": {
+    "kind": "http",
+    "endpoints": {
+      "create": {
+        "method": "POST",
+        "body": "json",
+        "url": "https://api.lexware.io/v1/vouchers",
+        "credentialField": "apiKey",
+        "credentialPrefix": "Bearer ",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "attach": {
+        "method": "POST",
+        "body": "multipart",
+        "responseIdFrom": "create",
+        "suffix": "/files",
+        "url": "https://api.lexware.io/v1/vouchers",
+        "credentialField": "apiKey",
+        "credentialPrefix": "Bearer ",
+        "headers": {
+          "Accept": "application/json"
+        }
+      }
+    }
+  }
+}
