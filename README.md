@@ -5,7 +5,7 @@ Definitions live directly in `plugins/` and use the Invoice Radar JSON format,
 with documented BillCraft extensions.
 
 [Austrian supplier evidence providers](SUPPLIER-PROVIDERS.md) and [exporters](#exporters)
-are distributed as versioned ZIP packages in `plugins-v2/` on the generated `catalog` branch.
+are distributed as versioned ZIP assets on GitHub Releases.
 Each package contains a JSON manifest and the compiled Wasm module.
 
 ## Current status
@@ -117,36 +117,12 @@ for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office desti
 keep their saved settings while waiting for the matching exporter to be installed.
 
 The shared guest source and exporter manifest templates live in `exporters/`. Pull request CI
-builds the Wasm packages and uploads them for review. After a merge to `main`, CI publishes
-the archives and collector definitions to the `catalog` branch. To reproduce the packages
-locally, install Rust 1.93.0 with `wasm32-unknown-unknown` and run
-`python3 scripts/build-wasm-packages.py`. The generated packages appear under
-`dist/plugins-v2/`. Modules contain no paths from the build machine, but the
-compiler orders code differently on macOS and Linux, so compare digests with a Linux x86-64 build.
-Take the copies bundled with BillCraft from the published packages. Bump a package's `1.2.3` version when publishing changed code, fields, or capabilities. CI rejects
-changed content under a published version and versions older than the published one.
-See the
-[exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
+builds the Wasm packages and the index for review. After a merge to `main`, CI publishes the
+versioned packages and a signed index. See the [catalog and release contract](CATALOG.md).
+
+To reproduce the packages locally, install Rust 1.93.0 with `wasm32-unknown-unknown` and
+run `python3 scripts/build-wasm-packages.py`. The output is under `dist/plugins-v2/`.
+Modules contain no paths from the build machine, but the compiler orders code differently
+on macOS and Linux, so compare digests with a Linux x86-64 build. Take the copies bundled with
+BillCraft from the verified release assets. See the [exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
 for manifest and ABI details.
-
-## Checks
-
-Use Node.js 24 or later, or another version supported by the installed jsdom:
-
-```sh
-npm ci
-npm test
-```
-
-To validate definitions with an existing BillCraft executable:
-
-```sh
-python3 scripts/validate-billcraft.py /path/to/billcraft
-```
-
-This starts a temporary server bound to localhost, imports each definition into a
-disposable data directory, and stops it. It does not collect invoices or modify an
-existing installation.
-
-Public source evidence and the remaining inspection work are recorded in
-[provider research](docs/provider-research.md).
