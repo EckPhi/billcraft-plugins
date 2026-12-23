@@ -9,9 +9,9 @@ carries the existing directory layout for clients that predate the signed index.
 | Field | Meaning |
 | --- | --- |
 | `schemaVersion` | Index structure version, currently `1`. |
-| `generation` | Positive integer that increases when this index changes. |
+| `generation` | Positive integer that increases with every change to the index. |
 | `plugins` | Array of entries with a unique, stable manifest `id`, a display `name`, a `kind`, and `releases`. |
-| `kind` | `invoice-collector`, `supplier-data-provider`, or `exporter`. |
+| `kind` | Currently `invoice-collector`, `supplier-data-provider`, or `exporter`. Later kinds can be added, see [Index compatibility](#index-compatibility). |
 | `releases[].version` | Stable SemVer, unique within a plugin. |
 | `releases[].minBillCraftVersion` | Minimum compatible BillCraft version. The bootstrap floors are in `catalog-compatibility.json`. New packages may declare the same field in their manifest. |
 | `releases[].packageSchemaVersion` | Plugin manifest schema version. Legacy collectors default to `1`. |
@@ -23,6 +23,47 @@ Release metadata and asset bytes are immutable once published. Bump the plugin v
 changes to the package or release compatibility. Each Wasm ZIP contains exactly
 `manifest.json` and raw `plugin.wasm`. Collector assets remain JSON definitions. The
 signature bundle URL is the exact asset URL with `.sigstore.json` appended.
+
+## Index compatibility
+
+Released BillCraft versions keep reading this index, so it must stay readable for them. These
+rules match the reader introduced in
+[EckPhi/billcraft#67](https://github.com/EckPhi/billcraft/pull/67). It skips entries that it does
+not understand:
+
+- A plugin of an unknown `kind` is listed as incompatible and cannot be installed.
+- A release in an unknown format, or with an unexpected `downloadUrl` or an invalid `sha256`, is
+  not offered. The plugin's other releases stay available.
+- If two releases of a plugin have the same `version`, neither is offered.
+
+It rejects the whole index if:
+
+- the signature is invalid or the `schemaVersion` is unsupported
+- `generation` is invalid, goes backwards, or stays the same after a change
+- a plugin has an invalid or duplicate `id`, or lacks `name`, `kind`, or `releases`
+
+BillCraft then keeps using its last verified index. A new installation has none, so its official
+store does not load.
+
+| Index change | What to publish |
+| --- | --- |
+| Add an optional field to the index, a plugin, or a release | Nothing else. Older versions ignore it. |
+| Add a plugin kind | Set `minBillCraftVersion` on its releases to the first BillCraft release that supports the kind. |
+| Add a release with a new package schema, contract, or ABI version, other release fields, or a different asset | Set `minBillCraftVersion` to the first BillCraft release that supports it. |
+| Remove or rename `generation`, `plugins`, a plugin's `id`, `name`, `kind`, or `releases`, or a release's `version` or `minBillCraftVersion`, or change its type | A new index `schemaVersion`. |
+| Change the meaning of an existing field | A new index `schemaVersion`. |
+
+Every release needs a stable `version` and `minBillCraftVersion`, whatever its kind or format.
+Older versions read them to show "Requires BillCraft X or later". They ignore new fields, so do
+not rely on one to restrict a release that they can already install.
+
+Increase `generation` with every change, including additive ones. `scripts/build-catalog-index.py`
+does this only when the `plugins` array changes, so extend it before adding a top-level field. It
+also accepts only the current kinds and needs an update before a new one can be published.
+
+Publish an index with a new `schemaVersion` at a new URL, and keep the current one available for
+released versions. They also depend on the current index URL and the publisher identity below, and
+reject an index larger than 2 MiB.
 
 ## Publishing and verifying
 
