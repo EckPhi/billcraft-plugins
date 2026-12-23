@@ -1,7 +1,7 @@
 {
   "id": "billcraft-sevdesk",
   "name": "sevdesk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "exporter",
   "schemaVersion": 1,
   "contractVersion": 1,

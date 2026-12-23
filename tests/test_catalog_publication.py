@@ -39,13 +39,14 @@ def run(cwd, *args, env=None, check=True):
     return result
 
 
-def plugin(directory, version, floor="2.8.0"):
+def plugin(directory, version, floor="2.8.0", plugin_id="vendor"):
     (directory / "plugins").mkdir(parents=True, exist_ok=True)
     (directory / "plugins-v2").mkdir(exist_ok=True)
     (directory / "plugins-v2/.keep").touch()
-    (directory / "plugins/vendor.json").write_text(json.dumps({
-        "id": "vendor", "name": "Vendor", "version": version, "minBillCraftVersion": floor,
-    }))
+    manifest = {"id": plugin_id, "name": plugin_id, "version": version}
+    if floor:
+        manifest["minBillCraftVersion"] = floor
+    (directory / f"plugins/{plugin_id}.json").write_text(json.dumps(manifest))
 
 
 class PublicationRecoveryTests(unittest.TestCase):
@@ -53,7 +54,11 @@ class PublicationRecoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             self.exercise_recovery(Path(directory))
 
-    def exercise_recovery(self, root):
+    def test_next_run_completes_the_interrupted_candidate_before_a_removal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.exercise_removal_after_interruption(Path(directory))
+
+    def publish_baseline(self, root, *plugin_ids):
         remote = root / "remote.git"
         repo = root / "repo"
         env = {
@@ -74,16 +79,18 @@ class PublicationRecoveryTests(unittest.TestCase):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
         (scripts / "publish-catalog-releases.py").write_text(PUBLISHER)
         (repo / "catalog-compatibility.json").write_text('{"vendor":"2.8.0"}')
+        (repo / "catalog-removed.json").write_text("[]")
         (root / "bin").mkdir()
         cosign = root / "bin/cosign"
         cosign.write_text("#!/bin/sh\nexit 0\n")
         cosign.chmod(0o755)
-        run(repo, "git", "add", "scripts", "catalog-compatibility.json")
+        run(repo, "git", "add", "scripts", "catalog-compatibility.json", "catalog-removed.json")
         run(repo, "git", "commit", "-m", "Publisher source", env=env)
         env["GITHUB_SHA"] = run(repo, "git", "rev-parse", "HEAD").stdout.strip()
 
         baseline = root / "baseline"
-        plugin(baseline, "1.0.0")
+        for plugin_id in plugin_ids:
+            plugin(baseline, "1.0.0", plugin_id=plugin_id)
         empty = root / "empty"
         empty.mkdir()
         run(repo, "python3", "scripts/build-catalog-index.py", "--dist", str(baseline),
@@ -93,6 +100,36 @@ class PublicationRecoveryTests(unittest.TestCase):
         run(baseline, "git", "add", ".")
         run(baseline, "git", "commit", "-m", "Published baseline", env=env)
         run(baseline, "git", "push", str(remote), "HEAD:refs/heads/catalog")
+        return remote, repo, env
+
+    def exercise_removal_after_interruption(self, root):
+        remote, repo, env = self.publish_baseline(root, "other", "vendor")
+
+        def listed(ref):
+            raw = run(root, "git", f"--git-dir={remote}", "show", f"{ref}:catalog.json").stdout
+            return {p["id"]: [r["version"] for r in p["releases"]] for p in json.loads(raw)["plugins"]}
+
+        output = root / "dist"
+        plugin(output, "1.0.0", plugin_id="other")
+        # The floor comes from catalog-compatibility.json, as for most plugins.
+        plugin(output, "1.1.0", floor=None)
+        failed = run(repo, "bash", "scripts/publish-catalog.sh", str(output),
+                     env={**env, "INTERRUPT_PUBLICATION": "1"}, check=False)
+        self.assertIn("test interruption after asset publication", failed.stderr)
+        staged = run(root, "git", f"--git-dir={remote}", "rev-parse", "catalog-pending").stdout
+
+        (output / "plugins/vendor.json").unlink()
+        (repo / "catalog-compatibility.json").write_text("{}")
+        (repo / "catalog-removed.json").write_text('["vendor"]')
+        run(repo, "bash", "scripts/publish-catalog.sh", str(output), env=env)
+        self.assertEqual(listed("catalog"), {"other": ["1.0.0"]})
+        # The interrupted release was completed first, then the removal was published.
+        self.assertEqual(run(root, "git", f"--git-dir={remote}", "rev-parse", "catalog^").stdout, staged)
+        self.assertEqual(listed("catalog^"), {"other": ["1.0.0"], "vendor": ["1.1.0", "1.0.0"]})
+        self.assertEqual(listed("catalog-pending"), listed("catalog"))
+
+    def exercise_recovery(self, root):
+        remote, repo, env = self.publish_baseline(root, "vendor")
 
         def versions(ref):
             raw = run(root, "git", f"--git-dir={remote}", "show", f"{ref}:catalog.json").stdout

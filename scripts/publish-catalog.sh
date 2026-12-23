@@ -30,7 +30,9 @@ if [[ -n "$pending_head" && "$pending_head" != "$catalog_head" ]]; then
     pending="$scratch/pending"
     mkdir "$pending"
     git archive "$pending_head" | tar -x -C "$pending"
-    python3 scripts/build-catalog-index.py --dist "$pending" --previous "$previous" --output "$scratch/rebuilt.json"
+    # Use the settings the candidate was built with. The current ones may have changed since.
+    python3 scripts/build-catalog-index.py --dist "$pending" --previous "$previous" --config "$pending" \
+      --output "$scratch/rebuilt.json"
     if ! cmp -s "$scratch/rebuilt.json" "$pending/catalog.json"; then
         echo "The pending catalog does not match the published history and staged packages." >&2
         exit 1
@@ -48,10 +50,11 @@ if cmp -s "$output/catalog.json" "$previous/catalog.json" \
 fi
 python3 scripts/publish-catalog-releases.py --prepare --dist "$output" --previous "$previous" --index "$output/catalog.json"
 
+cp catalog-compatibility.json catalog-removed.json "$output/"
 git_dir=$(git rev-parse --absolute-git-dir)
 # Build the generated tree without replacing the workflow checkout or its index.
 GIT_INDEX_FILE="$scratch/index" git -C "$output" --git-dir="$git_dir" --work-tree="$output" add -f -- \
-  plugins plugins-v2 catalog.json catalog.json.sigstore.json
+  plugins plugins-v2 catalog.json catalog.json.sigstore.json catalog-compatibility.json catalog-removed.json
 tree=$(GIT_INDEX_FILE="$scratch/index" git write-tree)
 candidate=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
   commit-tree "$tree" -p "$catalog_head" -m "Publish catalog from $GITHUB_SHA")

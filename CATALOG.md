@@ -65,6 +65,15 @@ Publish an index with a new `schemaVersion` at a new URL, and keep the current o
 released versions. They also depend on the current index URL and the publisher identity below, and
 reject an index larger than 2 MiB.
 
+## Removing a plugin
+
+The index keeps every plugin that it has listed, even if its source is missing from a build. To
+remove one, delete its source and its entry in `catalog-compatibility.json`, and add its ID to
+`catalog-removed.json`. The build fails if a listed ID still has a package.
+
+Keep the ID in the list and do not reuse it. Its GitHub releases stay available for existing
+links.
+
 ## Publishing and verifying
 
 The `.github/workflows/wasm-catalog.yml` workflow on `refs/heads/main` signs both release
@@ -78,7 +87,9 @@ immutability. The publisher signs and stages each complete candidate on the `cat
 before making any releases public. It creates draft releases, attaches the asset and bundle,
 and verifies the anonymously downloadable bytes after publishing. Only then does it advance
 the `catalog` branch to the staged commit. If a run stops, the next run finishes publishing
-the staged candidate before preparing a new one. It verifies and reuses matching assets and
+the staged candidate before preparing a new one. The candidate includes the
+`catalog-compatibility.json` and `catalog-removed.json` it was built with, so later changes to
+these files do not affect its recovery. The run verifies and reuses matching assets and
 keeps all previously indexed releases.
 
 The first index starts from the reviewed legacy snapshot pinned in
