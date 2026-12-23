@@ -36,5 +36,6 @@ Enable immutable releases in the repository settings to have GitHub enforce asse
 immutability. The publisher creates draft releases, attaches the asset and bundle, and
 verifies the anonymously downloadable bytes after publishing. It retains prior index entries
 and releases. A rerun verifies and reuses an existing release with matching assets before
-advancing the index. The first index starts from the legacy branch snapshot and the current
-build. Update `catalog-compatibility.json` for newly added packages without a manifest floor.
+advancing the index. The first index starts from the reviewed legacy snapshot pinned in
+`scripts/read-catalog-history.sh` and the current build. Later jobs verify the prior signed
+index before using its release history. Update `catalog-compatibility.json` for newly added packages without a manifest floor.

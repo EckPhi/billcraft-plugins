@@ -65,6 +65,11 @@ def get_public(url, path, limit):
             time.sleep(2 ** attempt)
 
 
+def download_asset(tag, path):
+    command("gh", "release", "download", tag, "--repo", REPO, "--pattern", path.name,
+            "--dir", str(path.parent))
+
+
 def publish_asset(source, release, tag, scratch):
     name = source.name
     bundle_name = f"{name}.sigstore.json"
@@ -77,13 +82,18 @@ def publish_asset(source, release, tag, scratch):
         existing = release_info(tag)
         if existing is None:
             raise ValueError(f"Could not read the draft release {tag}")
-    assets = {asset["name"] for asset in existing["assets"]}
-    if not existing["isDraft"] and not {name, bundle_name} <= assets:
+    assets = {asset["name"]: asset["state"] for asset in existing["assets"]}
+    for path in (artifact, bundle):
+        if assets.get(path.name) == "starter" and existing["isDraft"]:
+            command("gh", "release", "delete-asset", tag, path.name, "--yes", "--repo", REPO)
+            del assets[path.name]
+    if not existing["isDraft"] and not all(assets.get(path) == "uploaded" for path in (name, bundle_name)):
         raise ValueError(f"Published release {tag} is missing required assets")
     for path in (artifact, bundle):
         if path.name in assets:
-            command("gh", "release", "download", tag, "--repo", REPO, "--pattern", path.name,
-                    "--dir", str(scratch))
+            if assets[path.name] != "uploaded":
+                raise ValueError(f"Unexpected upload state for {path.name} in {tag}")
+            download_asset(tag, path)
     if artifact.is_file() and digest(artifact) != release["sha256"]:
         raise ValueError(f"Existing release {tag} differs from the indexed digest")
     if bundle.is_file():
@@ -94,6 +104,13 @@ def publish_asset(source, release, tag, scratch):
         if path.name not in assets:
             command("gh", "release", "upload", tag, str(path), "--repo", REPO)
     if existing["isDraft"]:
+        draft = scratch / "draft"
+        draft.mkdir()
+        download_asset(tag, draft / name)
+        download_asset(tag, draft / bundle_name)
+        if digest(draft / name) != release["sha256"]:
+            raise ValueError(f"Draft release {tag} differs from the indexed digest")
+        verify(draft / name, draft / bundle_name)
         command("gh", "release", "edit", tag, "--draft=false", "--latest=false", "--repo", REPO)
 
     get_public(release["downloadUrl"], artifact, 2 * 1024 * 1024)

@@ -17,19 +17,16 @@ jobs:
       - uses: actions/checkout@v6
       - run: rustup toolchain install 1.93.0 --profile minimal --target wasm32-unknown-unknown
       - run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.6'
       - name: Build and verify Wasm packages
         env:
           RUSTUP_TOOLCHAIN: 1.93.0
         run: |
           set -eu
           previous=$(mktemp -d)
-          if git ls-remote --exit-code origin refs/heads/catalog > /dev/null; then
-            git fetch --depth=1 origin refs/heads/catalog
-            git archive FETCH_HEAD plugins plugins-v2 | tar -x -C "$previous"
-          else
-            code=$?
-            test "$code" -eq 2
-          fi
+          bash scripts/read-catalog-history.sh "$previous"
           python3 scripts/build-wasm-packages.py --previous "$previous/plugins-v2"
           cp -R plugins dist/plugins
           python3 scripts/build-catalog-index.py --dist dist --previous "$previous" --output dist/catalog.json
@@ -55,7 +52,7 @@ jobs:
         with:
           name: billcraft-wasm-catalog
           path: ${{ runner.temp }}/billcraft-wasm-catalog
-      - uses: sigstore/cosign-installer@v4.1.4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: 'v3.1.6'
       - name: Publish releases and the signed index
@@ -70,28 +67,10 @@ jobs:
             exit 0
           fi
           previous=$(mktemp -d)
-          catalog_head=
-          if git ls-remote --exit-code origin refs/heads/catalog > /dev/null; then
-            git fetch --depth=1 origin refs/heads/catalog
-            catalog_head=$(git rev-parse FETCH_HEAD)
-            git archive "$catalog_head" | tar -x -C "$previous"
-          else
-            code=$?
-            test "$code" -eq 2
-          fi
-          if [ -f "$previous/catalog.json" ]; then
-            cosign verify-blob --bundle "$previous/catalog.json.sigstore.json" \
-              --certificate-identity 'https://github.com/EckPhi/billcraft-plugins/.github/workflows/wasm-catalog.yml@refs/heads/main' \
-              --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
-              --certificate-github-workflow-repository 'EckPhi/billcraft-plugins' "$previous/catalog.json"
-          fi
+          catalog_head=$(bash scripts/read-catalog-history.sh "$previous")
           python3 scripts/build-catalog-index.py --dist "$OUTPUT" --previous "$previous" --output "$OUTPUT/catalog.json"
           python3 scripts/publish-catalog-releases.py --dist "$OUTPUT" --previous "$previous" --index "$OUTPUT/catalog.json"
-          if [ -n "$catalog_head" ]; then
-            git switch --detach "$catalog_head"
-          else
-            git switch --orphan catalog
-          fi
+          git switch --detach "$catalog_head"
           git rm -rf --ignore-unmatch plugins plugins-v2
           cp -R "$OUTPUT/plugins" "$OUTPUT/plugins-v2" .
           cp "$OUTPUT/catalog.json" "$OUTPUT/catalog.json.sigstore.json" .

@@ -90,7 +90,8 @@ class PublicationTests(unittest.TestCase):
                 operation = args[2]
                 events.append(operation)
                 if operation == "download":
-                    (scratch / artifact.name).write_bytes(artifact.read_bytes())
+                    name, output = args[7], Path(args[9])
+                    (output / name).write_bytes(b"bundle" if name.endswith(".sigstore.json") else artifact.read_bytes())
                 elif operation == "upload":
                     self.assertTrue(args[4].endswith(".sigstore.json"))
 
@@ -108,11 +109,17 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(signature.read_bytes(), b"bundle")
 
             with (
-                patch.object(publisher, "release_info", return_value={"isDraft": True, "assets": [{"name": "vendor.json"}]}),
+                patch.object(publisher, "release_info", return_value={"isDraft": True, "assets": [
+                    {"name": "vendor.json", "state": "uploaded"},
+                    {"name": "vendor.json.sigstore.json", "state": "starter"},
+                ]}),
                 patch.object(publisher, "command", side_effect=command),
                 patch.object(publisher, "sign", side_effect=sign),
                 patch.object(publisher, "get_public", side_effect=download),
                 patch.object(publisher, "verify", side_effect=verify),
             ):
                 publisher.publish_asset(artifact, release, "vendor-v1.0.0", scratch)
-            self.assertEqual(events, ["download", "sign", "upload", "edit", "public", "public", "verify"])
+            self.assertEqual(events, [
+                "delete-asset", "download", "sign", "upload", "download", "download",
+                "verify", "edit", "public", "public", "verify",
+            ])
