@@ -1,0 +1,39 @@
+{
+  "id": "firmenbuch-hvd",
+  "name": "Austrian Firmenbuch HVD",
+  "version": "0.1.1",
+  "kind": "supplier-data-provider",
+  "schemaVersion": 2,
+  "contractVersion": 1,
+  "wasmAbiVersion": 1,
+  "capabilities": {
+    "jurisdiction": "AT",
+    "identifiers": [
+      {
+        "namespace": "firmenbuch",
+        "requires_holder": false
+      }
+    ],
+    "name_and_locality": false,
+    "policy": {
+      "timeout_ms": 2000,
+      "requests_per_minute": 6,
+      "retention": "transient",
+      "charge": null,
+      "requires_credential": true
+    }
+  },
+  "hostCapability": {
+    "kind": "https_endpoints",
+    "endpoints": [
+      {
+        "name": "extract",
+        "url": "https://justizonline.gv.at/jop/api/at.gv.justiz.fbw/ws",
+        "method": "POST",
+        "content_type": "application/soap+xml"
+      }
+    ]
+  },
+  "description": "Official Austrian company name and registered business address by Firmenbuch number.",
+  "homepage": "https://justizonline.gv.at/jop/web/iwg"
+}
