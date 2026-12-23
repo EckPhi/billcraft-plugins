@@ -125,6 +125,7 @@ def main():
     parser.add_argument("--dist", type=Path, required=True)
     parser.add_argument("--previous", type=Path, required=True)
     parser.add_argument("--index", type=Path, required=True)
+    parser.add_argument("--prepare", action="store_true", help="sign the index before staging the candidate")
     args = parser.parse_args()
 
     previous = args.previous / "catalog.json"
@@ -133,6 +134,14 @@ def main():
         verify(previous, previous.with_suffix(".json.sigstore.json"))
         for plugin in json.loads(previous.read_bytes())["plugins"]:
             old.update(release["downloadUrl"] for release in plugin["releases"])
+    bundle = args.index.with_suffix(".json.sigstore.json")
+    if args.prepare:
+        if previous.is_file() and previous.read_bytes() == args.index.read_bytes():
+            bundle.write_bytes(previous.with_suffix(".json.sigstore.json").read_bytes())
+        else:
+            sign(args.index, bundle)
+        return
+    verify(args.index, bundle)
     for plugin in json.loads(args.index.read_bytes())["plugins"]:
         directory, suffix = ("plugins", ".json") if plugin["kind"] == "invoice-collector" else ("plugins-v2", ".zip")
         name = f'{plugin["id"]}{suffix}'
@@ -146,11 +155,6 @@ def main():
             tag = f'{plugin["id"]}-v{release["version"]}'
             with tempfile.TemporaryDirectory() as scratch:
                 publish_asset(source, release, tag, Path(scratch))
-    bundle = args.index.with_suffix(".json.sigstore.json")
-    if previous.is_file() and previous.read_bytes() == args.index.read_bytes():
-        bundle.write_bytes(previous.with_suffix(".json.sigstore.json").read_bytes())
-    else:
-        sign(args.index, bundle)
 
 
 if __name__ == "__main__":

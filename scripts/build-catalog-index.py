@@ -55,7 +55,7 @@ def build_index(directory, floors, previous=None, legacy=None):
     for path, manifest in assets(directory):
         plugin_id, release_version = manifest["id"], manifest["version"]
         kind = manifest.get("kind", "invoice-collector")
-        floor = manifest.get("minBillCraftVersion") or floors.get(plugin_id)
+        floor = manifest.get("minBillCraftVersion", floors.get(plugin_id))
         version(floor)
         blob = path.read_bytes()
         release = {

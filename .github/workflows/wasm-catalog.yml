@@ -66,16 +66,4 @@ jobs:
             echo "A newer main commit will publish the catalog."
             exit 0
           fi
-          previous=$(mktemp -d)
-          catalog_head=$(bash scripts/read-catalog-history.sh "$previous")
-          python3 scripts/build-catalog-index.py --dist "$OUTPUT" --previous "$previous" --output "$OUTPUT/catalog.json"
-          python3 scripts/publish-catalog-releases.py --dist "$OUTPUT" --previous "$previous" --index "$OUTPUT/catalog.json"
-          git switch --detach "$catalog_head"
-          git rm -rf --ignore-unmatch plugins plugins-v2
-          cp -R "$OUTPUT/plugins" "$OUTPUT/plugins-v2" .
-          cp "$OUTPUT/catalog.json" "$OUTPUT/catalog.json.sigstore.json" .
-          git add -- plugins plugins-v2 catalog.json catalog.json.sigstore.json
-          if ! git diff --cached --quiet; then
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Publish catalog from $GITHUB_SHA"
-            git push origin HEAD:refs/heads/catalog
-          fi
+          bash scripts/publish-catalog.sh "$OUTPUT"

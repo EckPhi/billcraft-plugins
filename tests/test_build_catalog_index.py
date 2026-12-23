@@ -53,6 +53,16 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "version bump"):
             catalog.build_index(self.root, {"vendor": "2.9.0"}, previous)
 
+    def test_rejects_an_explicit_null_or_empty_compatibility_floor(self):
+        path = self.plugin("1.0.0")
+        for floor in (None, ""):
+            with self.subTest(floor=floor):
+                manifest = json.loads(path.read_text())
+                manifest["minBillCraftVersion"] = floor
+                path.write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "Expected a stable version"):
+                    catalog.build_index(self.root, self.floors)
+
     def test_legacy_same_version_bytes_are_immutable(self):
         import shutil
 

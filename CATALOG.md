@@ -33,9 +33,13 @@ issuer `https://token.actions.githubusercontent.com` and the certificate identit
 They verify the Sigstore bundles before trusting the index or running an artifact.
 
 Enable immutable releases in the repository settings to have GitHub enforce asset and tag
-immutability. The publisher creates draft releases, attaches the asset and bundle, and
-verifies the anonymously downloadable bytes after publishing. It retains prior index entries
-and releases. A rerun verifies and reuses an existing release with matching assets before
-advancing the index. The first index starts from the reviewed legacy snapshot pinned in
+immutability. The publisher signs and stages each complete candidate on the `catalog-pending` branch
+before making any releases public. It creates draft releases, attaches the asset and bundle,
+and verifies the anonymously downloadable bytes after publishing. Only then does it advance
+the `catalog` branch to the staged commit. If a run stops, the next run finishes publishing
+the staged candidate before preparing a new one. It verifies and reuses matching assets and
+keeps all previously indexed releases.
+
+The first index starts from the reviewed legacy snapshot pinned in
 `scripts/read-catalog-history.sh` and the current build. Later jobs verify the prior signed
-index before using its release history. Update `catalog-compatibility.json` for newly added packages without a manifest floor.
+index before using its release history.
