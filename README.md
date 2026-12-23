@@ -4,7 +4,8 @@ Website invoice collectors for [BillCraft](https://github.com/EckPhi/billcraft).
 Definitions live directly in `plugins/` and use the Invoice Radar JSON format,
 with documented BillCraft extensions.
 
-[Austrian supplier evidence providers](SUPPLIER-PROVIDERS.md) are distributed separately in `plugins-v2/`.
+[Austrian supplier evidence providers](SUPPLIER-PROVIDERS.md) and [exporters](#exporters)
+are distributed as versioned packages in `plugins-v2/`.
 
 ## Current status
 
@@ -105,6 +106,20 @@ appear in that source.
 All definitions stop on unrecognized responses or missing required metadata. A
 recognized empty list is accepted. Finish authenticated validation before relying
 on scheduled collection.
+
+## Exporters
+
+BillCraft uses this repository as the catalog for Folder, Webhook, Paperless-ngx, sevdesk,
+Lexware Office, and Email. Use **Settings → Exporter Plugins** to install or check for
+updates and **Settings → Export** to configure destinations for your organization.
+BillCraft releases embed the initial manifests for offline upgrades.
+
+The shared guest source lives in `exporters/`. Install the Rust
+`wasm32-unknown-unknown` target and run `./exporters/build.sh` to rebuild the six modules
+and update their artifacts and SHA-256 digests in `plugins-v2/`. Bump a package's version
+when publishing changed code, fields, or capabilities. See the
+[exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
+for manifest and ABI details.
 
 ## Checks
 
