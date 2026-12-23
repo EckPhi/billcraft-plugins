@@ -74,11 +74,12 @@ class PublicationRecoveryTests(unittest.TestCase):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
         (scripts / "publish-catalog-releases.py").write_text(PUBLISHER)
         (repo / "catalog-compatibility.json").write_text('{"vendor":"2.8.0"}')
+        (repo / "catalog-removed.json").write_text("[]")
         (root / "bin").mkdir()
         cosign = root / "bin/cosign"
         cosign.write_text("#!/bin/sh\nexit 0\n")
         cosign.chmod(0o755)
-        run(repo, "git", "add", "scripts", "catalog-compatibility.json")
+        run(repo, "git", "add", "scripts", "catalog-compatibility.json", "catalog-removed.json")
         run(repo, "git", "commit", "-m", "Publisher source", env=env)
         env["GITHUB_SHA"] = run(repo, "git", "rev-parse", "HEAD").stdout.strip()
 

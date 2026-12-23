@@ -40,14 +40,11 @@ fn run(operation: i32, input: &Value) -> Reply {
     }
     if operation == 1 {
         return match kind {
-            "folder" => reference(exchange(json!({"op":"folder_probe"}))?),
-            "email" => reference(exchange(json!({"op":"mail_probe"}))?),
             "paperless" => match status(&http("probe", Value::Null, Value::Null)?) {
                 401 | 403 => Err("Invalid API token".into()),
                 200..=299 => Ok("Connected".into()),
                 code => Err(format!("Connection failed with status {code}")),
             },
-            "webhook" => Ok("Address looks right; it is checked on the first export".into()),
             _ => Ok("API key saved; it is checked on the first export".into()),
         };
     }
@@ -57,25 +54,6 @@ fn run(operation: i32, input: &Value) -> Reply {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| text(&doc["id"]));
     match kind {
-        "folder" => reference(exchange(json!({"op":"folder_write"}))?),
-        "email" => email(input),
-        "webhook" => {
-            let response = http(
-                "send",
-                json!({
-                    "id": doc["id"], "documentId": id, "type": doc["type"],
-                    "amount": doc["amount"], "currency": doc["currency"], "vendor": doc["vendor"],
-                    "date": doc["date"], "classification": doc["classification"],
-                }),
-                Value::Null,
-            )?;
-            let body = text(&response["text"]);
-            let code = status(&response);
-            if !(200..300).contains(&code) {
-                return Err(format!("Webhook answered {code}: {}", shortened(body, 200)));
-            }
-            Ok(shortened(body, 500))
-        }
         "paperless" => {
             let clean = |value: &str| {
                 value
@@ -108,42 +86,6 @@ fn run(operation: i32, input: &Value) -> Reply {
     }
 }
 
-fn email(input: &Value) -> Reply {
-    let docs = input["documents"]
-        .as_array()
-        .ok_or("Missing email documents")?;
-    let count = docs.len();
-    let subject = text(&input["settings"]["subject"]).trim();
-    let subject = if !subject.is_empty() {
-        subject
-    } else if count > 1 {
-        "BillCraft export ({{documentCount}} documents)"
-    } else {
-        "Invoice {{invoiceId}} from {{vendor}}"
-    };
-    let rows = docs
-        .iter()
-        .map(|doc| {
-            let amount = doc["amount"]
-                .as_f64()
-                .map(|a| format!("{a:.2}"))
-                .unwrap_or_default();
-            format!(
-                "- {} {} {} {}",
-                text(&doc["date"]),
-                text(&doc["vendor"]),
-                text(&doc["invoiceId"]),
-                amount
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    reference(exchange(json!({
-        "op":"mail_send", "subject": subject,
-        "body": format!("{count} document(s) from BillCraft.\n\n{rows}"),
-    }))?)
-}
-
 fn exchange(request: Value) -> Result<Value, String> {
     let input = serde_json::to_vec(&request).unwrap();
     let mut output = vec![0u8; 2 * 1024 * 1024];
@@ -164,13 +106,6 @@ fn exchange(request: Value) -> Result<Value, String> {
         return Err(error.into());
     }
     Ok(result)
-}
-
-fn reference(response: Value) -> Reply {
-    response["reference"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| "Missing export reference".into())
 }
 
 fn http(endpoint: &str, body: Value, multipart: Value) -> Result<Value, String> {

@@ -110,11 +110,10 @@ on scheduled collection.
 
 ## Exporters
 
-BillCraft includes Email, Folder, and Webhook for offline setup. Install Paperless-ngx, sevdesk,
-and Lexware Office individually from **Settings → Exporter Plugins**. The store also provides
-updates for the three included exporters. Use **Settings → Export** to configure destinations
-for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office destinations
-keep their saved settings while waiting for the matching exporter to be installed.
+Install Paperless-ngx, sevdesk, and Lexware Office individually from **Settings → Exporter
+Plugins**. Other exporters are part of BillCraft itself. Use **Settings → Export** to configure
+destinations for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office
+destinations keep their saved settings while waiting for the matching exporter to be installed.
 
 The shared guest source and exporter manifest templates live in `exporters/`. Pull request CI
 builds the Wasm packages and the index for review. After a merge to `main`, CI publishes the
@@ -123,6 +122,5 @@ versioned packages and a signed index. See the [catalog and release contract](CA
 To reproduce the packages locally, install Rust 1.93.0 with `wasm32-unknown-unknown` and
 run `python3 scripts/build-wasm-packages.py`. The output is under `dist/plugins-v2/`.
 Modules contain no paths from the build machine, but the compiler orders code differently
-on macOS and Linux, so compare digests with a Linux x86-64 build. Take the copies bundled with
-BillCraft from the verified release assets. See the [exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
+on macOS and Linux, so compare digests with a Linux x86-64 build. See the [exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
 for manifest and ABI details.

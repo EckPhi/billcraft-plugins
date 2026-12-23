@@ -65,6 +65,16 @@ Publish an index with a new `schemaVersion` at a new URL, and keep the current o
 released versions. They also depend on the current index URL and the publisher identity below, and
 reject an index larger than 2 MiB.
 
+## Removing a plugin
+
+The index keeps every plugin that it has listed, even if its source is missing from a build. To
+remove one, delete its source and its entry in `catalog-compatibility.json`, and add its ID to
+`catalog-removed.json`. The build fails if a listed ID still has a package.
+
+Keep the ID in the list and do not reuse it. Its GitHub releases stay available for existing
+links. If a publication was interrupted, let it finish before you change the list, because the
+next run checks the staged index against the current list.
+
 ## Publishing and verifying
 
 The `.github/workflows/wasm-catalog.yml` workflow on `refs/heads/main` signs both release

@@ -40,6 +40,32 @@ class CatalogTests(unittest.TestCase):
         path.unlink()
         self.assertEqual(catalog.build_index(self.root, self.floors, two), two)
 
+    def test_only_an_explicit_removal_drops_a_listed_plugin(self):
+        path = self.plugin("1.0.0")
+        other = self.root / "plugins" / "other.json"
+        other.write_text(json.dumps({"id": "other", "name": "Other", "version": "1.0.0"}))
+        floors = {**self.floors, "other": "2.8.0"}
+        one = catalog.build_index(self.root, floors)
+        removed = frozenset({"vendor"})
+        with self.assertRaisesRegex(ValueError, "still has a package"):
+            catalog.build_index(self.root, floors, one, removed=removed)
+        path.unlink()
+        # A package that is missing by accident stays listed.
+        self.assertEqual(catalog.build_index(self.root, floors, one), one)
+        two = catalog.build_index(self.root, floors, one, removed=removed)
+        self.assertEqual(two["generation"], 2)
+        self.assertEqual(two["plugins"], [p for p in one["plugins"] if p["id"] == "other"])
+        self.assertEqual(catalog.build_index(self.root, floors, two, removed=removed), two)
+
+    def test_the_removal_list_must_contain_plugin_ids(self):
+        path = self.root / "removed.json"
+        path.write_text('["vendor"]')
+        self.assertEqual(catalog.read_removed(path), {"vendor"})
+        for value in ('"vendor"', '{"vendor": true}', "[1]"):
+            path.write_text(value)
+            with self.assertRaisesRegex(ValueError, "list of plugin IDs"):
+                catalog.read_removed(path)
+
     def test_rejects_reuse_downgrade_and_changed_compatibility(self):
         self.plugin("1.1.0")
         previous = catalog.build_index(self.root, self.floors)

@@ -46,14 +46,24 @@ def assets(directory):
         yield path, manifest
 
 
-def build_index(directory, floors, previous=None, legacy=None):
+def read_removed(path):
+    removed = json.loads(path.read_bytes())
+    if not isinstance(removed, list) or not all(isinstance(plugin_id, str) for plugin_id in removed):
+        raise ValueError(f"{path.name} must be a list of plugin IDs")
+    return frozenset(removed)
+
+
+def build_index(directory, floors, previous=None, legacy=None, removed=frozenset()):
     if previous and previous["schemaVersion"] != 1:
         raise ValueError("Unsupported previous index schema")
     previous_plugins = [] if previous is None else previous["plugins"]
-    plugins = {p["id"]: {**p, "releases": p["releases"].copy()} for p in previous_plugins}
+    plugins = {p["id"]: {**p, "releases": p["releases"].copy()} for p in previous_plugins
+               if p["id"] not in removed}
     latest = {} if legacy is None else {m["id"]: (p, m) for p, m in assets(legacy)}
     for path, manifest in assets(directory):
         plugin_id, release_version = manifest["id"], manifest["version"]
+        if plugin_id in removed:
+            raise ValueError(f"{plugin_id} is listed in catalog-removed.json but still has a package")
         kind = manifest.get("kind", "invoice-collector")
         floor = manifest.get("minBillCraftVersion", floors.get(plugin_id))
         version(floor)
@@ -102,13 +112,14 @@ def main():
     prior = args.previous / "catalog.json"
     previous = json.loads(prior.read_bytes()) if prior.is_file() else None
     floors = json.loads((ROOT / "catalog-compatibility.json").read_bytes())
+    removed = read_removed(ROOT / "catalog-removed.json")
     # Include the branch snapshot during the first publication so an artifact
     # removed since that snapshot still gets a versioned baseline release.
     if previous is None:
         baseline = build_index(args.previous, floors)
     else:
         baseline = previous
-    index = build_index(args.dist, floors, baseline, args.previous if prior.is_file() else None)
+    index = build_index(args.dist, floors, baseline, args.previous if prior.is_file() else None, removed)
     if previous is None:
         index["generation"] = 1
     args.output.write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n")
