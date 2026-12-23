@@ -32,7 +32,9 @@ individual trade and its holder. Missing or inactive records are inconclusive fo
 identity. Both providers retain evidence only for the current review response.
 
 Use Rust 1.93.0 and its `wasm32-unknown-unknown` target to regenerate the store manifests with embedded Wasm and module digests with `python3 scripts/build-supplier-packages.py`. Guest sources and
-synthetic tests live in `providers/`.
+synthetic tests live in `providers/`. When changing a previously packaged provider, bump
+`version` in its source manifest before rebuilding. BillCraft uses that version to detect updates.
+The build rejects package changes that reuse the version of the checked-in artifact.
 
 Sources are the [GISA public interface](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html)
 and the [BMJ HVD dataset and reuse terms](https://justizonline.gv.at/jop/web/iwg/terms).

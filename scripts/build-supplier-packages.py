@@ -12,7 +12,16 @@ TARGET = "wasm32-unknown-unknown"
 PROVIDERS = {"gisa-v1": "local_gisa_v1", "firmenbuch-hvd": "firmenbuch_hvd"}
 
 
+def check_version(destination, manifest):
+    if not destination.exists():
+        return
+    previous = json.loads(destination.read_text())
+    if previous["version"] == manifest["version"] and previous != manifest:
+        raise ValueError(f"{destination.name} changed. Bump version in its source manifest before rebuilding.")
+
+
 def main():
+    packages = []
     with tempfile.TemporaryDirectory(prefix="billcraft-supplier-build-") as target:
         for name, crate in PROVIDERS.items():
             source = ROOT / "providers" / name
@@ -33,9 +42,11 @@ def main():
                 "sha256": hashlib.sha256(artifact).hexdigest(),
                 "base64": base64.b64encode(artifact).decode("ascii"),
             }
-            (ROOT / "plugins-v2" / f"{name}.json").write_text(
-                json.dumps(manifest, indent=2) + "\n"
-            )
+            destination = ROOT / "plugins-v2" / f"{name}.json"
+            check_version(destination, manifest)
+            packages.append((destination, manifest))
+    for destination, manifest in packages:
+        destination.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 if __name__ == "__main__":

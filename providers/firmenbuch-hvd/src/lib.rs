@@ -194,9 +194,19 @@ fn extract_response(
                     " ",
                 );
             }
-            let locality = join(&[fields(node, "PLZ"), fields(node, "ORT")], " ");
-            let address = join(&[street, locality, fields(node, "STAAT")], ", ");
-            (!address.is_empty()).then_some(address)
+            let postal_code = fields(node, "PLZ");
+            let locality = fields(node, "ORT");
+            if street.is_empty() || locality.is_empty() {
+                return None;
+            }
+            Some(join(
+                &[
+                    street,
+                    join(&[postal_code, locality], " "),
+                    fields(node, "STAAT"),
+                ],
+                ", ",
+            ))
         })
         .collect();
     let record = json!({"source":"Austrian Firmenbuch (BMJ HVD)","jurisdiction":"AT",
@@ -250,6 +260,27 @@ mod tests {
             "Example Lane 12, 1010 Wien"
         );
         assert!(result["vat"].is_null());
+    }
+
+    #[test]
+    fn country_only_entry_is_not_a_registered_address() {
+        let reply = format!(
+            r#"<s:Envelope xmlns:s="{SOAP}" xmlns:f="{RES}"><s:Body>
+            <f:AUSZUG_V2_RESPONSE f:FNR="12345a" f:STICHTAG="2026-12-23"><f:FIRMA>
+            <f:FI_DKZ03 f:AUFRECHT="true"><f:STAAT>AUT</f:STAAT></f:FI_DKZ03>
+            </f:FIRMA></f:AUSZUG_V2_RESPONSE></s:Body></s:Envelope>"#
+        );
+        let data = extract_response(
+            &reply,
+            "12345a",
+            "12345a",
+            "2026-12-23T12:00:00Z",
+            "2026-12-23",
+        )
+        .unwrap();
+        let fields = data["candidates"][0]["observations"].as_array().unwrap();
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0]["field"], "identifier");
     }
 
     #[test]

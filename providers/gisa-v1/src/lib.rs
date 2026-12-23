@@ -177,8 +177,10 @@ fn evidence(xml: &str, number: &str, date: &Value) -> Option<Value> {
         "source":SOURCE,"jurisdiction":"AT","namespace":"firmenbuch","id":fn_number,"kind":"legal_entity"
     }));
     let mut observations = Vec::new();
+    // The returned number is equivalent. Keep its registry spelling in the
+    // record and its confirmed input spelling for BillCraft's field comparison.
     for (field, field_value) in [
-        ("identifier", returned),
+        ("identifier", number),
         ("legal_name", &name),
         ("trade_location", &location),
     ] {
@@ -201,13 +203,18 @@ mod tests {
 
     #[test]
     fn exact_query_escapes_xml_and_maps_explicit_holder_link() {
-        let input = br#"{"query":{"kind":"identifier","namespace":"gisa","jurisdiction":"AT","value":"123","holder":"Example & Co"},"retrieved_at":"2026-12-23T12:00:00Z"}"#;
+        let input = br#"{"query":{"kind":"identifier","namespace":"gisa","jurisdiction":"AT","value":"000123","holder":"Example & Co"},"retrieved_at":"2026-12-23T12:00:00Z"}"#;
         let result = lookup(input, |body| {
             assert!(std::str::from_utf8(body)
                 .unwrap()
                 .contains("<Name>Example &amp; Co</Name>"));
             Some(r#"<GewerbeResponse xmlns="urn:example"><Status><Code>0</Code></Status><Gewerbe><GISAZahl>123</GISAZahl><Inhaber><JurPerson><Firmenname>Example &amp; Co</Firmenname><FBNummer>123a</FBNummer></JurPerson></Inhaber><Standort><Ort>Linz</Ort></Standort></Gewerbe></GewerbeResponse>"#.to_owned())
         });
+        assert_eq!(result["candidates"][0]["record"]["id"], "123");
+        assert_eq!(
+            result["candidates"][0]["observations"][0]["value"],
+            "000123"
+        );
         assert_eq!(result["candidates"][0]["registered_holder"]["id"], "123a");
         assert_eq!(
             result["candidates"][0]["observations"][1]["value"],
