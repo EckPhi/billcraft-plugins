@@ -72,8 +72,7 @@ remove one, delete its source and its entry in `catalog-compatibility.json`, and
 `catalog-removed.json`. The build fails if a listed ID still has a package.
 
 Keep the ID in the list and do not reuse it. Its GitHub releases stay available for existing
-links. If a publication was interrupted, let it finish before you change the list, because the
-next run checks the staged index against the current list.
+links.
 
 ## Publishing and verifying
 
@@ -88,7 +87,9 @@ immutability. The publisher signs and stages each complete candidate on the `cat
 before making any releases public. It creates draft releases, attaches the asset and bundle,
 and verifies the anonymously downloadable bytes after publishing. Only then does it advance
 the `catalog` branch to the staged commit. If a run stops, the next run finishes publishing
-the staged candidate before preparing a new one. It verifies and reuses matching assets and
+the staged candidate before preparing a new one. The candidate includes the
+`catalog-compatibility.json` and `catalog-removed.json` it was built with, so later changes to
+these files do not affect its recovery. The run verifies and reuses matching assets and
 keeps all previously indexed releases.
 
 The first index starts from the reviewed legacy snapshot pinned in

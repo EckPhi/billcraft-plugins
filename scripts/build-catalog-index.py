@@ -108,11 +108,13 @@ def main():
     parser.add_argument("--dist", type=Path, required=True)
     parser.add_argument("--previous", type=Path, required=True, help="directory with the verified prior index or the legacy snapshot")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--config", type=Path, default=ROOT,
+                        help="directory with catalog-compatibility.json and catalog-removed.json")
     args = parser.parse_args()
     prior = args.previous / "catalog.json"
     previous = json.loads(prior.read_bytes()) if prior.is_file() else None
-    floors = json.loads((ROOT / "catalog-compatibility.json").read_bytes())
-    removed = read_removed(ROOT / "catalog-removed.json")
+    floors = json.loads((args.config / "catalog-compatibility.json").read_bytes())
+    removed = read_removed(args.config / "catalog-removed.json")
     # Include the branch snapshot during the first publication so an artifact
     # removed since that snapshot still gets a versioned baseline release.
     if previous is None:
