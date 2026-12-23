@@ -62,3 +62,57 @@ class CatalogTests(unittest.TestCase):
         self.plugin("1.1.0", "A different name")
         with self.assertRaisesRegex(ValueError, "version bump"):
             catalog.build_index(self.root, self.floors, legacy=legacy)
+
+
+class PublicationTests(unittest.TestCase):
+    def test_publication_reuses_a_partial_draft_and_checks_public_bytes(self):
+        from unittest.mock import patch
+
+        publisher_spec = importlib.util.spec_from_file_location(
+            "publisher", Path(__file__).resolve().parents[1] / "scripts" / "publish-catalog-releases.py"
+        )
+        publisher = importlib.util.module_from_spec(publisher_spec)
+        publisher_spec.loader.exec_module(publisher)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact = root / "vendor.json"
+            artifact.write_bytes(b"released plugin")
+            scratch = root / "scratch"
+            scratch.mkdir()
+            release = {
+                "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/vendor-v1.0.0/vendor.json",
+                "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+            }
+            events = []
+
+            def command(*args):
+                operation = args[2]
+                events.append(operation)
+                if operation == "download":
+                    (scratch / artifact.name).write_bytes(artifact.read_bytes())
+                elif operation == "upload":
+                    self.assertTrue(args[4].endswith(".sigstore.json"))
+
+            def sign(_, path):
+                events.append("sign")
+                path.write_bytes(b"bundle")
+
+            def download(url, path, _):
+                events.append("public")
+                path.write_bytes(b"bundle" if url.endswith(".sigstore.json") else artifact.read_bytes())
+
+            def verify(path, signature):
+                events.append("verify")
+                self.assertEqual(path.read_bytes(), artifact.read_bytes())
+                self.assertEqual(signature.read_bytes(), b"bundle")
+
+            with (
+                patch.object(publisher, "release_info", return_value={"isDraft": True, "assets": [{"name": "vendor.json"}]}),
+                patch.object(publisher, "command", side_effect=command),
+                patch.object(publisher, "sign", side_effect=sign),
+                patch.object(publisher, "get_public", side_effect=download),
+                patch.object(publisher, "verify", side_effect=verify),
+            ):
+                publisher.publish_asset(artifact, release, "vendor-v1.0.0", scratch)
+            self.assertEqual(events, ["download", "sign", "upload", "edit", "public", "public", "verify"])
