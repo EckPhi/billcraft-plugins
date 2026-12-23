@@ -54,7 +54,7 @@ def check_version(previous, candidate):
 
 
 def rust_flags():
-    """Keep machine-specific paths out of the modules so every host builds the same bytes."""
+    """Keep machine-specific paths out of the modules, so moving the checkout or Cargo home changes nothing."""
     cargo_home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
     return "\x1f".join(f"--remap-path-prefix={path}={name}"
                        for path, name in [(ROOT, "/src"), (cargo_home, "/cargo")])
