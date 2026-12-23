@@ -1,0 +1,37 @@
+{
+  "id": "gisa-v1",
+  "name": "GISA v1",
+  "version": "0.1.0",
+  "kind": "supplier-data-provider",
+  "schemaVersion": 2,
+  "contractVersion": 1,
+  "wasmAbiVersion": 1,
+  "capabilities": {
+    "jurisdiction": "AT",
+    "identifiers": [
+      {
+        "namespace": "gisa",
+        "requires_holder": true
+      }
+    ],
+    "name_and_locality": false,
+    "policy": {
+      "timeout_ms": 2000,
+      "requests_per_minute": 6,
+      "retention": "transient",
+      "charge": null,
+      "requires_credential": false
+    }
+  },
+  "hostCapability": {
+    "kind": "https_endpoints",
+    "endpoints": [
+      {
+        "name": "trade",
+        "url": "https://www.gisa.gv.at/gisa-svc-public/GisaPublicV1.svc/xml/Gewerbe",
+        "method": "POST",
+        "content_type": "application/xml"
+      }
+    ]
+  }
+}

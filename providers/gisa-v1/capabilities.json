@@ -1,0 +1,17 @@
+{
+  "jurisdiction": "AT",
+  "identifiers": [
+    {
+      "namespace": "gisa",
+      "requires_holder": true
+    }
+  ],
+  "name_and_locality": false,
+  "policy": {
+    "timeout_ms": 2000,
+    "requests_per_minute": 6,
+    "retention": "transient",
+    "charge": null,
+    "requires_credential": false
+  }
+}

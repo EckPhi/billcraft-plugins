@@ -4,6 +4,8 @@ Website invoice collectors for [BillCraft](https://github.com/EckPhi/billcraft).
 Definitions live directly in `plugins/` and use the Invoice Radar JSON format,
 with documented BillCraft extensions.
 
+[Austrian supplier evidence providers](SUPPLIER-PROVIDERS.md) are distributed separately in `plugins-v2/`.
+
 ## Current status
 
 These are experimental definitions based on portal evidence. Netcup and Drei have been

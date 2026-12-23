@@ -1,0 +1,38 @@
+# Austrian supplier evidence providers
+
+Add this repository as a Git source under **Settings → Provider Plugins → Manage sources**.
+Install the desired package, then activate its revision for the selected organization and
+review the requested endpoint. Run lookups from **Supplier evidence** in invoice review.
+
+| Package | Lookup input | Returned evidence |
+| --- | --- | --- |
+| [GISA v1](plugins-v2/gisa-v1.json) | GISA trade number and registered company name or holder surname | Trade number, holder name, trade location and a Firmenbuch holder reference when supplied |
+| [Austrian Firmenbuch HVD](plugins-v2/firmenbuch-hvd.json) | Firmenbuch number, including the check letter | Official legal name and registered business address from the current short extract |
+
+Both interfaces are free. GISA v1 requires BillCraft with named HTTPS endpoint support.
+Firmenbuch HVD also requires SOAP and host API-key support and a [JustizOnline IWG grant](https://justizonline.gv.at/jop/web/iwg) for the intended use.
+Configure the following entry in BillCraft's host-only `BILLCRAFT_SUPPLIER_HTTPS_GRANTS`
+environment variable. Use the actual organization ID and supply the key through deployment
+secrets.
+
+```json
+[
+  {
+    "organization": "<BillCraft organization ID>",
+    "package": "firmenbuch-hvd",
+    "lookup": "https://justizonline.gv.at/jop/api/at.gv.justiz.fbw/ws",
+    "reconcile": null,
+    "api_key": "<approved JustizOnline HVD key>"
+  }
+]
+```
+
+HVD provides company-register evidence. Check VAT UID separately. GISA results describe an
+individual trade and its holder. Missing or inactive records are inconclusive for supplier
+identity. Both providers retain evidence only for the current review response.
+
+Use Rust 1.93.0 and its `wasm32-unknown-unknown` target to regenerate the store manifests with embedded Wasm and module digests with `python3 scripts/build-supplier-packages.py`. Guest sources and
+synthetic tests live in `providers/`.
+
+Sources are the [GISA public interface](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html)
+and the [BMJ HVD dataset and reuse terms](https://justizonline.gv.at/jop/web/iwg/terms).
