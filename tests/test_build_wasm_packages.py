@@ -37,3 +37,22 @@ class PackageTests(unittest.TestCase):
                     BUILDER["check_version"](previous, candidate)
                 BUILDER["write_package"](candidate, {**changed, "version": "1.0.1"}, module)
                 BUILDER["check_version"](previous, candidate)
+
+    def test_published_version_cannot_go_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path(directory) / "previous.zip"
+            candidate = Path(directory) / "candidate.zip"
+            BUILDER["write_package"](previous, {"version": "1.10.0"}, EMPTY_WASM)
+            for version in ["1.9.0", "1.9.11", "0.11.0"]:
+                BUILDER["write_package"](candidate, {"version": version}, EMPTY_WASM)
+                with self.assertRaisesRegex(ValueError, "would go back"):
+                    BUILDER["check_version"](previous, candidate)
+            BUILDER["write_package"](candidate, {"version": "1.10.1"}, EMPTY_WASM)
+            BUILDER["check_version"](previous, candidate)
+            for version in ["1.0", "v1.0.0", "01.0.0", "1.0.0-beta"]:
+                with self.assertRaisesRegex(ValueError, "must look like"):
+                    BUILDER["write_package"](candidate, {"version": version}, EMPTY_WASM)
+
+    def test_build_paths_are_remapped(self):
+        flags = BUILDER["rust_flags"]().split("\x1f")
+        self.assertEqual([flag.rsplit("=", 1)[1] for flag in flags], ["/src", "/cargo"])

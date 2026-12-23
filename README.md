@@ -121,7 +121,8 @@ builds the Wasm packages and uploads them for review. After a merge to `main`, C
 the archives and collector definitions to the `catalog` branch. To reproduce the packages
 locally, install Rust 1.93.0 with `wasm32-unknown-unknown` and run
 `python3 scripts/build-wasm-packages.py`. The generated packages appear under
-`dist/plugins-v2/`. Bump a package's version when publishing changed code, fields, or capabilities.
+`dist/plugins-v2/`. Bump a package's `1.2.3` version when publishing changed code, fields, or capabilities. CI rejects
+changed content under a published version and versions older than the published one.
 See the
 [exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
 for manifest and ABI details.

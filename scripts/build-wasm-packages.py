@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from zipfile import ZipFile, ZipInfo
@@ -15,7 +16,15 @@ PROVIDERS = {"gisa-v1": "local_gisa_v1", "firmenbuch-hvd": "firmenbuch_hvd"}
 MAX_MODULE = 1024 * 1024
 
 
+def parse_version(version):
+    match = re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version, re.ASCII)
+    if not match:
+        raise ValueError(f"Package version {version!r} must look like 1.2.3")
+    return tuple(int(part) for part in match.groups())
+
+
 def write_package(destination, manifest, module):
+    parse_version(manifest["version"])
     if not module.startswith(b"\0asm\x01\0\0\0") or len(module) > MAX_MODULE:
         raise ValueError(f"{destination.name} has an invalid or oversized Wasm module")
     manifest = {**manifest, "wasm": {"sha256": hashlib.sha256(module).hexdigest()}}
@@ -36,15 +45,27 @@ def check_version(previous, candidate):
     with ZipFile(previous) as old_archive, ZipFile(candidate) as new_archive:
         old_manifest = json.loads(old_archive.read("manifest.json"))
         new_manifest = json.loads(new_archive.read("manifest.json"))
-        if old_manifest["version"] == new_manifest["version"] and old_manifest != new_manifest:
+        old_version, new_version = old_manifest["version"], new_manifest["version"]
+        if parse_version(new_version) < parse_version(old_version):
+            raise ValueError(f"{candidate.name} would go back from {old_version} to {new_version}. "
+                             "Publish the change under a newer version.")
+        if old_version == new_version and old_manifest != new_manifest:
             raise ValueError(f"{candidate.name} changed. Bump version in its source manifest before rebuilding.")
+
+
+def rust_flags():
+    """Keep machine-specific paths out of the modules so every host builds the same bytes."""
+    cargo_home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
+    return "\x1f".join(f"--remap-path-prefix={path}={name}"
+                       for path, name in [(ROOT, "/src"), (cargo_home, "/cargo")])
 
 
 def build(target, source, crate, builder_env=None):
     subprocess.run(
         [os.environ.get("CARGO", "cargo"), "build", "--locked", "--release",
          "--target", TARGET, "--manifest-path", str(source / "Cargo.toml")],
-        env={**os.environ, "CARGO_TARGET_DIR": str(target), **(builder_env or {})},
+        env={**os.environ, "CARGO_TARGET_DIR": str(target),
+             "CARGO_ENCODED_RUSTFLAGS": rust_flags(), **(builder_env or {})},
         check=True,
     )
     return (target / TARGET / "release" / f"{crate}.wasm").read_bytes()
