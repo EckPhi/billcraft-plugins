@@ -7,6 +7,7 @@ minimum version is tagged, main stands in for it, but only while main still has 
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,10 @@ from zipfile import ZipFile
 REPOSITORY = "https://github.com/EckPhi/billcraft.git"
 
 
+def version_key(version):
+    return [int(part) for part in version.split(".")]
+
+
 def minimum_versions(packages):
     versions = set()
     for path in packages.glob("*.zip"):
@@ -23,7 +28,7 @@ def minimum_versions(packages):
             versions.add(json.loads(archive.read("manifest.json"))["minBillCraftVersion"])
     if not versions:
         raise ValueError(f"No packages found in {packages}")
-    return sorted(versions, key=lambda version: [int(part) for part in version.split(".")])
+    return sorted(versions, key=version_key)
 
 
 def select(minimums, tags, main_commit, main_version):
@@ -36,7 +41,12 @@ def select(minimums, tags, main_commit, main_version):
         elif version != main_version:
             raise ValueError(f"BillCraft has no tag {tag}, and its main branch has version {main_version}")
         # Otherwise the run with main, which tests every package, also covers the minimum version.
-    return [*entries, {"name": "main", "ref": main_commit, "release_tag": "", "minimum": ""}]
+    # Releases take their version from the tag and may leave Cargo.toml on main behind. Without the tag,
+    # main would then reject packages that need the newest release, although it contains that release.
+    stable = [tag for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
+    newest = max(stable, key=lambda tag: version_key(tag[1:]), default="")
+    release_tag = newest if newest and version_key(newest[1:]) > version_key(main_version) else ""
+    return [*entries, {"name": "main", "ref": main_commit, "release_tag": release_tag, "minimum": ""}]
 
 
 def git(*args):

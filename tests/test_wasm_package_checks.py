@@ -49,6 +49,17 @@ class VersionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no tag v2.8.0"):
             versions.select(["2.8.0"], {"v2.7.1"}, "abc", "2.9.0")
 
+    def test_main_is_built_as_the_newest_stable_release_that_is_newer_than_its_own_version(self):
+        def main_tag(tags, main_version):
+            return versions.select(["2.8.1"], {"v2.8.1", *tags}, "abc", main_version)[-1]["release_tag"]
+
+        self.assertEqual(main_tag([], "2.8.0"), "v2.8.1")
+        self.assertEqual(main_tag(["v2.9.0", "v2.10.0", "v2.11.0-rc.1", "nightly"], "2.8.0"), "v2.10.0")
+        for main_version in ["2.8.1", "2.9.0"]:
+            self.assertEqual(main_tag([], main_version), "")
+        with self.assertRaisesRegex(ValueError, "no tag v2.8.2"):
+            versions.select(["2.8.2"], {"v2.8.1"}, "abc", "2.8.0")
+
 
 class ScenarioTests(unittest.TestCase):
     def test_every_plugin_has_a_scenario(self):

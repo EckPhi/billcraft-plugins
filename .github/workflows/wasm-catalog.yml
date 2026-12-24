@@ -82,7 +82,7 @@ jobs:
       - name: Build BillCraft for package tests
         working-directory: billcraft
         env:
-          # Release tags take their version from this variable instead of Cargo.toml.
+          # BillCraft takes its version from this variable, or from Cargo.toml if it is empty.
           BILLCRAFT_RELEASE_TAG: ${{ matrix.billcraft.release_tag }}
         run: cargo build --locked --release --no-default-features --features package-test
       - name: Test the packages that will be published
