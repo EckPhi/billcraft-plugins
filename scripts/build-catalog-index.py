@@ -53,7 +53,7 @@ def read_removed(path):
     return frozenset(removed)
 
 
-def build_index(directory, floors, previous=None, legacy=None, removed=frozenset()):
+def build_index(directory, previous=None, legacy=None, removed=frozenset()):
     if previous and previous["schemaVersion"] != 1:
         raise ValueError("Unsupported previous index schema")
     previous_plugins = [] if previous is None else previous["plugins"]
@@ -65,8 +65,11 @@ def build_index(directory, floors, previous=None, legacy=None, removed=frozenset
         if plugin_id in removed:
             raise ValueError(f"{plugin_id} is listed in catalog-removed.json but still has a package")
         kind = manifest.get("kind", "invoice-collector")
-        floor = manifest.get("minBillCraftVersion", floors.get(plugin_id))
-        version(floor)
+        floor = manifest.get("minBillCraftVersion")
+        try:
+            version(floor)
+        except ValueError as error:
+            raise ValueError(f"{plugin_id} needs minBillCraftVersion in its manifest. {error}") from error
         blob = path.read_bytes()
         release = {
             "version": release_version,
@@ -106,24 +109,15 @@ def build_index(directory, floors, previous=None, legacy=None, removed=frozenset
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, required=True)
-    parser.add_argument("--previous", type=Path, required=True, help="directory with the verified prior index or the legacy snapshot")
+    parser.add_argument("--previous", type=Path, required=True, help="directory with the verified prior index and its packages")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=ROOT,
-                        help="directory with catalog-compatibility.json and catalog-removed.json")
+                        help="directory with catalog-removed.json")
     args = parser.parse_args()
     prior = args.previous / "catalog.json"
     previous = json.loads(prior.read_bytes()) if prior.is_file() else None
-    floors = json.loads((args.config / "catalog-compatibility.json").read_bytes())
     removed = read_removed(args.config / "catalog-removed.json")
-    # Include the branch snapshot during the first publication so an artifact
-    # removed since that snapshot still gets a versioned baseline release.
-    if previous is None:
-        baseline = build_index(args.previous, floors)
-    else:
-        baseline = previous
-    index = build_index(args.dist, floors, baseline, args.previous if prior.is_file() else None, removed)
-    if previous is None:
-        index["generation"] = 1
+    index = build_index(args.dist, previous, args.previous if previous else None, removed)
     args.output.write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n")
 
 

@@ -43,9 +43,7 @@ def plugin(directory, version, floor="2.8.0", plugin_id="vendor"):
     (directory / "plugins").mkdir(parents=True, exist_ok=True)
     (directory / "plugins-v2").mkdir(exist_ok=True)
     (directory / "plugins-v2/.keep").touch()
-    manifest = {"id": plugin_id, "name": plugin_id, "version": version}
-    if floor:
-        manifest["minBillCraftVersion"] = floor
+    manifest = {"id": plugin_id, "name": plugin_id, "version": version, "minBillCraftVersion": floor}
     (directory / f"plugins/{plugin_id}.json").write_text(json.dumps(manifest))
 
 
@@ -78,13 +76,12 @@ class PublicationRecoveryTests(unittest.TestCase):
         for name in ("build-catalog-index.py", "read-catalog-history.sh", "publish-catalog.sh"):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
         (scripts / "publish-catalog-releases.py").write_text(PUBLISHER)
-        (repo / "catalog-compatibility.json").write_text('{"vendor":"2.8.0"}')
         (repo / "catalog-removed.json").write_text("[]")
         (root / "bin").mkdir()
         cosign = root / "bin/cosign"
         cosign.write_text("#!/bin/sh\nexit 0\n")
         cosign.chmod(0o755)
-        run(repo, "git", "add", "scripts", "catalog-compatibility.json", "catalog-removed.json")
+        run(repo, "git", "add", "scripts", "catalog-removed.json")
         run(repo, "git", "commit", "-m", "Publisher source", env=env)
         env["GITHUB_SHA"] = run(repo, "git", "rev-parse", "HEAD").stdout.strip()
 
@@ -111,15 +108,13 @@ class PublicationRecoveryTests(unittest.TestCase):
 
         output = root / "dist"
         plugin(output, "1.0.0", plugin_id="other")
-        # The floor comes from catalog-compatibility.json, as for most plugins.
-        plugin(output, "1.1.0", floor=None)
+        plugin(output, "1.1.0")
         failed = run(repo, "bash", "scripts/publish-catalog.sh", str(output),
                      env={**env, "INTERRUPT_PUBLICATION": "1"}, check=False)
         self.assertIn("test interruption after asset publication", failed.stderr)
         staged = run(root, "git", f"--git-dir={remote}", "rev-parse", "catalog-pending").stdout
 
         (output / "plugins/vendor.json").unlink()
-        (repo / "catalog-compatibility.json").write_text("{}")
         (repo / "catalog-removed.json").write_text('["vendor"]')
         run(repo, "bash", "scripts/publish-catalog.sh", str(output), env=env)
         self.assertEqual(listed("catalog"), {"other": ["1.0.0"]})

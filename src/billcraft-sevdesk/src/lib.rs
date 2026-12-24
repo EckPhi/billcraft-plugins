@@ -1,0 +1,149 @@
+use billcraft_guest::exporter::{
+    attachment, document, http, response_json, shortened, status, text, Reply,
+};
+use serde_json::{json, Value};
+
+billcraft_guest::exporter!(test_connection, deliver);
+
+fn test_connection() -> Reply {
+    Ok("API key saved; it is checked on the first export".into())
+}
+
+fn deliver(input: &Value) -> Reply {
+    let (doc, id) = document(input);
+    let uploaded = http("upload", Value::Null, attachment(&doc["filename"]))?;
+    if status(&uploaded) >= 300 {
+        return Err(format!(
+            "sevdesk upload failed: {}",
+            shortened(text(&uploaded["text"]), 100)
+        ));
+    }
+    let upload = response_json(&uploaded);
+    let filename = upload["objects"]["filename"]
+        .as_str()
+        .ok_or("sevdesk upload did not return filename")?;
+    let date = chrono::NaiveDate::parse_from_str(text(&doc["date"]), "%Y-%m-%d")
+        .map(|date| date.format("%d.%m.%Y").to_string())
+        .unwrap_or_default();
+    let amount = doc["amount"].as_f64();
+    let rate = sevdesk_tax_rate(
+        amount,
+        doc["taxAmount"].as_f64().map(f64::abs),
+        input["settings"]["defaultTaxRate"]
+            .as_f64()
+            .unwrap_or_default(),
+    );
+    let mut body = json!({
+        "voucher": {
+            "objectName": "Voucher", "mapAll": true, "voucherDate": date, "supplier": null,
+            "supplierName": doc["vendor"], "description": id, "payDate": null, "status": 50,
+            "taxRule": {"id": "9", "objectName": "TaxRule"}, "creditDebit": "C", "voucherType": "VOU"
+        },
+        "voucherPosSave": [{"objectName": "VoucherPos", "mapAll": true, "sumGross": amount.unwrap_or_default(), "taxRate": rate, "net": false}],
+        "voucherPosDelete": null, "filename": filename,
+    });
+    if let Some(currency) = doc["currency"].as_str().filter(|c| *c != "EUR") {
+        body["voucher"]["currency"] = json!(currency);
+        body["voucher"]["propertyForeignCurrencyDeadline"] = json!(date);
+    }
+    let saved = http("save", body, Value::Null)?;
+    if !matches!(status(&saved), 200 | 201) {
+        return Err(format!(
+            "sevdesk voucher creation failed: {}",
+            shortened(text(&saved["text"]), 100)
+        ));
+    }
+    let result = response_json(&saved);
+    Ok(result["objects"]["voucher"]["voucherNumber"]
+        .as_str()
+        .or(result["objects"]["voucher"]["id"].as_str())
+        .unwrap_or("created")
+        .into())
+}
+
+fn sevdesk_tax_rate(amount: Option<f64>, tax: Option<f64>, default_rate: f64) -> f64 {
+    let fallback = if (0.0..=100.0).contains(&default_rate) {
+        (default_rate * 100.0).round() / 100.0
+    } else {
+        0.0
+    };
+    if tax == Some(0.0) {
+        return 0.0;
+    }
+    let (Some(amount), Some(tax)) = (amount, tax) else {
+        return fallback;
+    };
+    if !amount.is_finite() || amount <= tax || tax < 0.0 {
+        return fallback;
+    }
+    let rate = tax / (amount - tax) * 100.0;
+    let nearest = [0.0f64, 7.0, 10.0, 13.0, 19.0, 20.0]
+        .into_iter()
+        .fold(0.0, |best, candidate| {
+            if (candidate - rate).abs() < (best - rate).abs() {
+                candidate
+            } else {
+                best
+            }
+        });
+    if (nearest - rate).abs() <= 0.5 {
+        nearest
+    } else {
+        fallback
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use billcraft_guest::exporter::testing::with_host;
+
+    fn input() -> Value {
+        json!({"settings": {"defaultTaxRate": 20}, "documents": [{
+            "id": "d1", "invoiceId": "INV-1", "vendor": "Example", "date": "2026-12-24",
+            "amount": 119.0, "taxAmount": 19.0, "currency": "USD", "filename": "invoice.pdf",
+        }]})
+    }
+
+    #[test]
+    fn uploads_the_pdf_and_saves_a_voucher() {
+        let (result, requests) = with_host(
+            [
+                json!({"status": 200, "text": r#"{"objects":{"filename":"stored.pdf"}}"#}),
+                json!({"status": 201, "text": r#"{"objects":{"voucher":{"id":"42"}}}"#}),
+            ],
+            || deliver(&input()),
+        );
+        assert_eq!(result, Ok("42".into()));
+        assert_eq!(requests[0]["endpoint"], "upload");
+        assert_eq!(
+            requests[0]["multipart"],
+            json!({"field": "file", "filename": "invoice.pdf"})
+        );
+        assert_eq!(requests[1]["endpoint"], "save");
+        let body = &requests[1]["json"];
+        assert_eq!(body["filename"], "stored.pdf");
+        assert_eq!(body["voucher"]["voucherDate"], "24.12.2026");
+        assert_eq!(body["voucher"]["description"], "INV-1");
+        assert_eq!(body["voucher"]["currency"], "USD");
+        assert_eq!(body["voucherPosSave"][0]["sumGross"], 119.0);
+        assert_eq!(body["voucherPosSave"][0]["taxRate"], 19.0);
+    }
+
+    #[test]
+    fn reports_failed_requests() {
+        let (result, _) = with_host([json!({"status": 401, "text": "denied"})], || {
+            deliver(&input())
+        });
+        assert_eq!(result, Err("sevdesk upload failed: denied".into()));
+    }
+
+    #[test]
+    fn tax_rate_uses_the_default_when_it_cannot_be_derived() {
+        assert_eq!(sevdesk_tax_rate(Some(120.0), Some(20.0), 0.0), 20.0);
+        assert_eq!(sevdesk_tax_rate(Some(100.0), Some(0.0), 19.0), 0.0);
+        assert_eq!(sevdesk_tax_rate(Some(100.0), None, 19.0), 19.0);
+        assert_eq!(sevdesk_tax_rate(Some(100.0), Some(30.0), 7.0), 7.0);
+        assert_eq!(sevdesk_tax_rate(None, None, 101.0), 0.0);
+    }
+}

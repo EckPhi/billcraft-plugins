@@ -1,6 +1,6 @@
 [package]
-name = "billcraft-exporter-guest"
-version = "1.0.0"
+name = "billcraft-sevdesk"
+version = "0.1.0"
 edition = "2021"
 publish = false
 
@@ -8,11 +8,6 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+billcraft-guest = { path = "../../shared/billcraft-guest" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 serde_json = "1"
-
-[profile.release]
-opt-level = "s"
-lto = true
-strip = true
-panic = "abort"

@@ -1,7 +1,8 @@
 {
   "id": "gisa-v1",
   "name": "GISA v1",
-  "version": "0.1.1",
+  "version": "0.1.2",
+  "minBillCraftVersion": "2.8.0",
   "kind": "supplier-data-provider",
   "schemaVersion": 2,
   "contractVersion": 1,

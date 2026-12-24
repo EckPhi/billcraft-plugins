@@ -115,12 +115,83 @@ Plugins**. Other exporters are part of BillCraft itself. Use **Settings → Expo
 destinations for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office
 destinations keep their saved settings while waiting for the matching exporter to be installed.
 
-The shared guest source and exporter manifest templates live in `exporters/`. Pull request CI
-builds the Wasm packages and the index for review. After a merge to `main`, CI publishes the
-versioned packages and a signed index. See the [catalog and release contract](CATALOG.md).
+## Wasm plugins
 
-To reproduce the packages locally, install Rust 1.93.0 with `wasm32-unknown-unknown` and
-run `python3 scripts/build-wasm-packages.py`. The output is under `dist/plugins-v2/`.
-Modules contain no paths from the build machine, but the compiler orders code differently
-on macOS and Linux, so compare digests with a Linux x86-64 build. See the [exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
-for manifest and ABI details.
+Every exporter and supplier provider has its own folder in `src/`, named after its plugin ID. The
+`kind` in the manifest distinguishes them. The JSON collectors stay in `plugins/`.
+
+```text
+src/<plugin-id>/
+  manifest.json
+  Cargo.toml
+  Cargo.lock
+  src/lib.rs
+shared/billcraft-guest/
+```
+
+`shared/billcraft-guest` contains the host calls and memory handling for both kinds. It is
+compiled into the plugins and is not published itself.
+
+Pull request CI runs the collector, Python, and Rust tests, and builds the Wasm packages and the
+index for review. After a merge to `main`, CI publishes the versioned packages and a signed index.
+See the [catalog and release contract](CATALOG.md).
+
+### Add a plugin
+
+The build finds plugins by their folders, so no script or workflow needs to change.
+
+1. Create `src/<plugin-id>/manifest.json`. Its `id` must match the folder name. Set `version`,
+   `minBillCraftVersion`, `kind`, and the other fields described in BillCraft's
+   [exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
+   or [supplier contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#supplier-lookup-packages).
+   Leave out the `wasm` object, which the build adds.
+2. Add a `Cargo.toml` with one `cdylib` target. The build sets the release profile.
+
+   ```toml
+   [package]
+   name = "example"
+   version = "0.1.0"
+   edition = "2021"
+   publish = false
+
+   [lib]
+   crate-type = ["cdylib"]
+
+   [dependencies]
+   billcraft-guest = { path = "../../shared/billcraft-guest" }
+   serde_json = "1"
+   ```
+
+3. Write `src/lib.rs` with one of these entry points and unit tests for your code:
+
+   ```rust
+   // Exporter: functions that test the connection and deliver the documents.
+   billcraft_guest::exporter!(test_connection, deliver);
+
+   // Supplier provider: a function that maps the lookup input to evidence.
+   billcraft_guest::supplier!(include_str!("../manifest.json"), lookup);
+   ```
+
+4. Run `cargo generate-lockfile` in the folder and commit `Cargo.lock`.
+5. Run the tests and the build:
+
+   ```bash
+   python3 scripts/build-wasm-packages.py --test
+   python3 scripts/build-wasm-packages.py
+   ```
+
+The build stops if a file or a required manifest field is missing, or if the folder name does not
+match the manifest ID.
+
+### Change a plugin
+
+Raise `version` in the manifest whenever the package changes. CI rejects a changed package that
+reuses a published version. A change in `shared/` can affect every plugin, so raise the version
+of each one that CI reports.
+
+### Reproduce the packages
+
+Install Rust 1.93.0 with `wasm32-unknown-unknown` and run `python3 scripts/build-wasm-packages.py`.
+The output is under `dist/plugins-v2/`. The modules do not depend on the location of the checkout,
+but the compiler orders code differently on macOS and Linux, so compare digests with a Linux
+x86-64 build.

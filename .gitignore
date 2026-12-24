@@ -1,7 +1,6 @@
 node_modules/
 __pycache__/
 
-/providers/*/target/
-
-/exporters/target/
+/src/*/target/
+/shared/*/target/
 /dist/

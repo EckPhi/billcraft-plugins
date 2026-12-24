@@ -18,44 +18,46 @@ class CatalogTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "plugins").mkdir()
-        self.floors = {"vendor": "2.8.0"}
 
-    def plugin(self, version, name="Vendor"):
+    def plugin(self, version, name="Vendor", floor="2.8.0"):
         path = self.root / "plugins" / "vendor.json"
-        path.write_text(json.dumps({"id": "vendor", "name": name, "version": version}))
+        path.write_text(json.dumps(
+            {"id": "vendor", "name": name, "version": version, "minBillCraftVersion": floor}
+        ))
         return path
 
     def test_retains_older_releases_and_is_idempotent(self):
         path = self.plugin("1.0.0")
-        one = catalog.build_index(self.root, self.floors)
+        one = catalog.build_index(self.root)
         release = one["plugins"][0]["releases"][0]
         self.assertEqual(release["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(release["minBillCraftVersion"], "2.8.0")
         self.assertTrue(release["downloadUrl"].endswith("/vendor-v1.0.0/vendor.json"))
         self.plugin("1.1.0")
-        two = catalog.build_index(self.root, self.floors, one)
+        two = catalog.build_index(self.root, one)
         self.assertEqual(two["generation"], 2)
         self.assertEqual([r["version"] for r in two["plugins"][0]["releases"]], ["1.1.0", "1.0.0"])
-        self.assertEqual(catalog.build_index(self.root, self.floors, two), two)
+        self.assertEqual(catalog.build_index(self.root, two), two)
         path.unlink()
-        self.assertEqual(catalog.build_index(self.root, self.floors, two), two)
+        self.assertEqual(catalog.build_index(self.root, two), two)
 
     def test_only_an_explicit_removal_drops_a_listed_plugin(self):
         path = self.plugin("1.0.0")
         other = self.root / "plugins" / "other.json"
-        other.write_text(json.dumps({"id": "other", "name": "Other", "version": "1.0.0"}))
-        floors = {**self.floors, "other": "2.8.0"}
-        one = catalog.build_index(self.root, floors)
+        other.write_text(json.dumps(
+            {"id": "other", "name": "Other", "version": "1.0.0", "minBillCraftVersion": "2.8.0"}
+        ))
+        one = catalog.build_index(self.root)
         removed = frozenset({"vendor"})
         with self.assertRaisesRegex(ValueError, "still has a package"):
-            catalog.build_index(self.root, floors, one, removed=removed)
+            catalog.build_index(self.root, one, removed=removed)
         path.unlink()
         # A package that is missing by accident stays listed.
-        self.assertEqual(catalog.build_index(self.root, floors, one), one)
-        two = catalog.build_index(self.root, floors, one, removed=removed)
+        self.assertEqual(catalog.build_index(self.root, one), one)
+        two = catalog.build_index(self.root, one, removed=removed)
         self.assertEqual(two["generation"], 2)
         self.assertEqual(two["plugins"], [p for p in one["plugins"] if p["id"] == "other"])
-        self.assertEqual(catalog.build_index(self.root, floors, two, removed=removed), two)
+        self.assertEqual(catalog.build_index(self.root, two, removed=removed), two)
 
     def test_the_removal_list_must_contain_plugin_ids(self):
         path = self.root / "removed.json"
@@ -68,26 +70,27 @@ class CatalogTests(unittest.TestCase):
 
     def test_rejects_reuse_downgrade_and_changed_compatibility(self):
         self.plugin("1.1.0")
-        previous = catalog.build_index(self.root, self.floors)
+        previous = catalog.build_index(self.root)
         self.plugin("1.1.0", "A different name")
         with self.assertRaisesRegex(ValueError, "version bump"):
-            catalog.build_index(self.root, self.floors, previous)
+            catalog.build_index(self.root, previous)
         self.plugin("1.0.0")
         with self.assertRaisesRegex(ValueError, "downgrade"):
-            catalog.build_index(self.root, self.floors, previous)
-        self.plugin("1.1.0")
+            catalog.build_index(self.root, previous)
+        self.plugin("1.1.0", floor="2.9.0")
         with self.assertRaisesRegex(ValueError, "version bump"):
-            catalog.build_index(self.root, {"vendor": "2.9.0"}, previous)
+            catalog.build_index(self.root, previous)
 
-    def test_rejects_an_explicit_null_or_empty_compatibility_floor(self):
+    def test_every_plugin_must_declare_its_minimum_billcraft_version(self):
         path = self.plugin("1.0.0")
-        for floor in (None, ""):
-            with self.subTest(floor=floor):
-                manifest = json.loads(path.read_text())
-                manifest["minBillCraftVersion"] = floor
-                path.write_text(json.dumps(manifest))
-                with self.assertRaisesRegex(ValueError, "Expected a stable version"):
-                    catalog.build_index(self.root, self.floors)
+        manifest = json.loads(path.read_text())
+        missing = {key: value for key, value in manifest.items() if key != "minBillCraftVersion"}
+        for candidate in (missing, {**manifest, "minBillCraftVersion": None},
+                          {**manifest, "minBillCraftVersion": ""}):
+            with self.subTest(manifest=candidate):
+                path.write_text(json.dumps(candidate))
+                with self.assertRaisesRegex(ValueError, "vendor needs minBillCraftVersion"):
+                    catalog.build_index(self.root)
 
     def test_legacy_same_version_bytes_are_immutable(self):
         import shutil
@@ -97,7 +100,7 @@ class CatalogTests(unittest.TestCase):
         shutil.copytree(self.root / "plugins", legacy / "plugins")
         self.plugin("1.1.0", "A different name")
         with self.assertRaisesRegex(ValueError, "version bump"):
-            catalog.build_index(self.root, self.floors, legacy=legacy)
+            catalog.build_index(self.root, legacy=legacy)
 
 
 class PublicationTests(unittest.TestCase):

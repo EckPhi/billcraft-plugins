@@ -1,65 +1,15 @@
+use billcraft_guest::supplier::outcome;
 use roxmltree::{Document, Node};
 use serde_json::{json, Value};
 
 const SOAP: &str = "http://www.w3.org/2003/05/soap-envelope";
 const REQ: &str = "ns://firmenbuch.justiz.gv.at/Abfrage/v2/AuszugRequest";
 const RES: &str = "ns://firmenbuch.justiz.gv.at/Abfrage/v2/AuszugResponse";
-const CAPABILITIES: &str = include_str!("../capabilities.json");
 
-#[cfg(target_arch = "wasm32")]
-#[link(wasm_import_module = "billcraft_supplier_v1")]
-extern "C" {
-    fn https_request(
-        name: *const u8,
-        name_len: usize,
-        body: *const u8,
-        body_len: usize,
-        output: *mut u8,
-        capacity: usize,
-    ) -> i32;
-}
-
-#[cfg(target_arch = "wasm32")]
-#[no_mangle]
-pub extern "C" fn alloc(len: usize) -> *mut u8 {
-    Box::leak(vec![0; len].into_boxed_slice()).as_mut_ptr()
-}
-
-#[cfg(target_arch = "wasm32")]
-#[no_mangle]
-pub unsafe extern "C" fn invoke(operation: i32, input: *const u8, len: usize) -> u64 {
-    let output = match operation {
-        0 => CAPABILITIES.as_bytes().to_vec(),
-        1 => {
-            let result = lookup(std::slice::from_raw_parts(input, len), |body| {
-                let name = b"extract";
-                let mut output = vec![0; 128 * 1024];
-                let length = usize::try_from(https_request(
-                    name.as_ptr(),
-                    name.len(),
-                    body.as_ptr(),
-                    body.len(),
-                    output.as_mut_ptr(),
-                    output.len(),
-                ))
-                .ok()?;
-                if length > output.len() {
-                    return None;
-                }
-                output.truncate(length);
-                String::from_utf8(output).ok()
-            });
-            serde_json::to_vec(&result).expect("serializable evidence")
-        }
-        _ => b"{}".to_vec(),
-    };
-    let output = Box::leak(output.into_boxed_slice());
-    ((output.as_ptr() as u64) << 32) | output.len() as u64
-}
-
-fn result(status: &str, candidates: Vec<Value>) -> Value {
-    json!({"status":status,"candidates":candidates,"vat":null,"retry_after_seconds":null})
-}
+billcraft_guest::supplier!(include_str!("../manifest.json"), |input| lookup(
+    input,
+    |body| billcraft_guest::supplier::https_request("extract", body)
+));
 
 fn normalized_fn(value: &str) -> Option<String> {
     let compact: String = value
@@ -103,19 +53,19 @@ fn request_input(input: &Value) -> Option<(&str, String, &str, &str)> {
 
 fn lookup(input: &[u8], send: impl FnOnce(&[u8]) -> Option<String>) -> Value {
     let Ok(input) = serde_json::from_slice::<Value>(input) else {
-        return result("service_error", vec![]);
+        return outcome("service_error", vec![]);
     };
     let Some((raw, number, retrieved, day)) = request_input(&input) else {
-        return result("service_error", vec![]);
+        return outcome("service_error", vec![]);
     };
     let body = format!(
         r#"<soap:Envelope xmlns:soap="{SOAP}" xmlns:fb="{REQ}"><soap:Body><fb:AUSZUG_V2_REQUEST><fb:FNR>{number}</fb:FNR><fb:STICHTAG>{day}</fb:STICHTAG><fb:UMFANG>Kurzinformation</fb:UMFANG></fb:AUSZUG_V2_REQUEST></soap:Body></soap:Envelope>"#
     );
     let Some(xml) = send(body.as_bytes()) else {
-        return result("unavailable", vec![]);
+        return outcome("unavailable", vec![]);
     };
     extract_response(&xml, raw, &number, retrieved, day)
-        .unwrap_or_else(|| result("service_error", vec![]))
+        .unwrap_or_else(|| outcome("service_error", vec![]))
 }
 
 fn fields(node: Node<'_, '_>, name: &str) -> String {
@@ -224,7 +174,7 @@ fn extract_response(
     if let [address] = addresses.as_slice() {
         observations.push(observation("registered_office", address));
     }
-    Some(result(
+    Some(outcome(
         "candidates",
         vec![json!({"record":record,"observations":observations})],
     ))
@@ -291,9 +241,5 @@ mod tests {
          <s:Body><f:AUSZUG_V2_RESPONSE f:FNR="12345a" f:STICHTAG="2026-12-23"/></s:Body></s:Envelope>"#
         );
         assert!(extract_response(&reply, "12346a", "12346a", "", "2026-12-23").is_none());
-        assert_eq!(
-            serde_json::from_str::<Value>(CAPABILITIES).unwrap()["jurisdiction"],
-            "AT"
-        );
     }
 }

@@ -13,16 +13,25 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@v6
-      - run: rustup toolchain install 1.93.0 --profile minimal --target wasm32-unknown-unknown
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
       - run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Run the collector tests
+        run: |
+          npm ci --ignore-scripts
+          npm test
+      - name: Run the Rust unit tests
+        run: python3 scripts/build-wasm-packages.py --test
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: 'v3.1.6'
       - name: Build and verify Wasm packages
-        env:
-          RUSTUP_TOOLCHAIN: 1.93.0
         run: |
           set -eu
           previous=$(mktemp -d)
