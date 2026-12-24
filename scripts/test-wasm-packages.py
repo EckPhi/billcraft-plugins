@@ -142,11 +142,20 @@ class Session:
         destination = {"type": self.plugin, "fields": fields, "manual_only": True}
         return self.call("POST", "/api/destinations", destination)["id"]
 
-    def expect_unsaved(self, fields, error):
+    # BillCraft itself rejects invalid settings, and may word the error differently in each version that
+    # is tested. These two checks therefore compare only the status, so pass otherwise valid fields.
+    def expect_unsaved(self, what, fields):
+        self.expect_rejected(what, "/api/destinations", {"type": self.plugin, "fields": fields})
+
+    def expect_untested(self, what, fields):
+        self.expect_rejected(what, f"/api/destinations/{self.destination(fields)}/test")
+
+    def expect_rejected(self, what, path, body=None):
         self.service.prepare()
-        status, reply = self.client.request("POST", "/api/destinations", {"type": self.plugin, "fields": fields})
-        check(f"saving {fields}", (status, reply), (400, {"error": error}))
-        self.service.take(f"saving {fields}")
+        status, reply = self.client.request("POST", path, body)
+        if status != 400:
+            raise CheckFailed(f"{what}: expected status 400, but got {status}: {reply}")
+        self.service.take(what)
 
     def test_connection(self, what, fields, expected, *replies, requests=()):
         destination = self.destination(fields)
@@ -204,7 +213,7 @@ def call(client, method, path, body=None, content_type=billcraft_server.JSON_TYP
 
 def test_lexware(session):
     saved = {"ok": True, "message": "API key saved; it is checked on the first export"}
-    session.test_connection("connection test without a key", {"apiKey": ""}, (400, {"error": "Enter API key"}))
+    session.expect_untested("connection test without a key", {"apiKey": ""})
     session.test_connection("connection test", {"apiKey": KEY}, (200, saved))
 
     headers = {"Authorization": f"Bearer {KEY}", "Accept": "application/json"}
@@ -228,8 +237,8 @@ def test_lexware(session):
 def test_sevdesk(session):
     fields = {"apiKey": KEY, "defaultTaxRate": 20}
     saved = {"ok": True, "message": "API key saved; it is checked on the first export"}
-    session.expect_unsaved({**fields, "defaultTaxRate": "a lot"}, "Default tax rate (%) must be a number")
-    session.test_connection("connection test without a key", {"apiKey": ""}, (400, {"error": "Enter API token"}))
+    session.expect_unsaved("saving a tax rate that is not a number", {**fields, "defaultTaxRate": "a lot"})
+    session.expect_untested("connection test without a key", {**fields, "apiKey": ""})
     session.test_connection("connection test", fields, (200, saved))
 
     headers = {"Authorization": KEY, "User-Agent": "BillCraft"}
@@ -256,11 +265,9 @@ def test_sevdesk(session):
 def test_paperless(session):
     # The address is a setting, so this package reaches the service without a mapping.
     fields = {"url": f"{session.service.origin}/paperless", "apiToken": KEY}
-    session.expect_unsaved({**fields, "url": ""}, "Enter Paperless address")
-    session.expect_unsaved({**fields, "url": "ftp://127.0.0.1"},
-                           "Enter an HTTP or HTTPS address without a fragment")
-    session.test_connection("connection test without a token", {**fields, "apiToken": ""},
-                            (400, {"error": "Enter API token"}))
+    session.expect_unsaved("saving without an address", {**fields, "url": ""})
+    session.expect_unsaved("saving an FTP address", {**fields, "url": "ftp://127.0.0.1"})
+    session.expect_untested("connection test without a token", {**fields, "apiToken": ""})
 
     headers = {"Authorization": f"Token {KEY}", "Accept": "application/json; version=9"}
     probe = {"request": "GET /paperless/api/", "headers": headers}
