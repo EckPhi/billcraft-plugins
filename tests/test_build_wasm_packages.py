@@ -54,5 +54,5 @@ class PackageTests(unittest.TestCase):
                     BUILDER["write_package"](candidate, {"version": version}, EMPTY_WASM)
 
     def test_build_paths_are_remapped(self):
-        flags = BUILDER["rust_flags"]().split("\x1f")
+        flags = BUILDER["rust_flags"](Path("/checkout")).split("\x1f")
         self.assertEqual([flag.rsplit("=", 1)[1] for flag in flags], ["/src", "/cargo"])

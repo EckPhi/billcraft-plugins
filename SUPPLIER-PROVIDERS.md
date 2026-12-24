@@ -6,8 +6,8 @@ review the requested endpoint. Run lookups from **Supplier evidence** in invoice
 
 | Package | Lookup input | Returned evidence |
 | --- | --- | --- |
-| [GISA v1](providers/gisa-v1/manifest.json) | GISA trade number and registered company name or holder surname | Trade number, holder name, trade location and a Firmenbuch holder reference when supplied |
-| [Austrian Firmenbuch HVD](providers/firmenbuch-hvd/manifest.json) | Firmenbuch number, including the check letter | Official legal name and registered business address from the current short extract |
+| [GISA v1](src/gisa-v1/manifest.json) | GISA trade number and registered company name or holder surname | Trade number, holder name, trade location and a Firmenbuch holder reference when supplied |
+| [Austrian Firmenbuch HVD](src/firmenbuch-hvd/manifest.json) | Firmenbuch number, including the check letter | Official legal name and registered business address from the current short extract |
 
 Both interfaces are free. GISA v1 requires BillCraft with named HTTPS endpoint support.
 Firmenbuch HVD also requires SOAP and host API-key support and a [JustizOnline IWG grant](https://justizonline.gv.at/jop/web/iwg) for the intended use.
@@ -31,10 +31,8 @@ HVD provides company-register evidence. Check VAT UID separately. GISA results d
 individual trade and its holder. Missing or inactive records are inconclusive for supplier
 identity. Both providers retain evidence only for the current review response.
 
-CI publishes provider ZIP archives from the generated `catalog` branch. To reproduce the archives locally, use Rust 1.93.0 and its `wasm32-unknown-unknown` target and run `python3 scripts/build-wasm-packages.py`. Each archive contains `manifest.json` and `plugin.wasm`. Guest sources and
-synthetic tests live in `providers/`. When changing a previously packaged provider, bump
-`version` in its source manifest before rebuilding. BillCraft uses that version to detect updates.
-The build rejects package changes that reuse the version of the checked-in artifact.
+The sources and synthetic tests are in `src/gisa-v1/` and `src/firmenbuch-hvd/`. See
+[Wasm plugins](README.md#wasm-plugins) for how to add, change, and build a provider.
 
 Sources are the [GISA public interface](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html)
 and the [BMJ HVD dataset and reuse terms](https://justizonline.gv.at/jop/web/iwg/terms).

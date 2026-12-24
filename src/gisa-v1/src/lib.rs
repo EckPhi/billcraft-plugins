@@ -1,63 +1,13 @@
+use billcraft_guest::supplier::outcome;
 use roxmltree::{Document, Node};
 use serde_json::{json, Value};
 
-const DECLARATION: &str = include_str!("../capabilities.json");
 const SOURCE: &str = "GISA";
-const ENDPOINT: &[u8] = b"trade";
 
-#[cfg(target_arch = "wasm32")]
-#[link(wasm_import_module = "billcraft_supplier_v1")]
-extern "C" {
-    fn https_request(
-        name: *const u8,
-        name_len: usize,
-        body: *const u8,
-        body_len: usize,
-        output: *mut u8,
-        capacity: usize,
-    ) -> i32;
-}
-
-#[cfg(target_arch = "wasm32")]
-#[no_mangle]
-pub extern "C" fn alloc(len: usize) -> *mut u8 {
-    Box::leak(vec![0; len].into_boxed_slice()).as_mut_ptr()
-}
-
-#[cfg(target_arch = "wasm32")]
-#[no_mangle]
-pub unsafe extern "C" fn invoke(operation: i32, input: *const u8, len: usize) -> u64 {
-    let output = match operation {
-        0 => DECLARATION.as_bytes().to_vec(),
-        1 => {
-            let value = lookup(std::slice::from_raw_parts(input, len), |body| {
-                let mut output = vec![0; 128 * 1024];
-                let len = https_request(
-                    ENDPOINT.as_ptr(),
-                    ENDPOINT.len(),
-                    body.as_ptr(),
-                    body.len(),
-                    output.as_mut_ptr(),
-                    output.len(),
-                );
-                output.truncate(
-                    usize::try_from(len)
-                        .ok()
-                        .filter(|len| *len <= output.len())?,
-                );
-                String::from_utf8(output).ok()
-            });
-            serde_json::to_vec(&value).expect("serializable evidence")
-        }
-        _ => b"{}".to_vec(),
-    };
-    let output = Box::leak(output.into_boxed_slice());
-    ((output.as_ptr() as u64) << 32) | output.len() as u64
-}
-
-fn result(status: &str, candidates: Vec<Value>) -> Value {
-    json!({"status":status,"candidates":candidates,"vat":null,"retry_after_seconds":null})
-}
+billcraft_guest::supplier!(include_str!("../manifest.json"), |input| lookup(
+    input,
+    |body| billcraft_guest::supplier::https_request("trade", body)
+));
 
 fn lookup(input: &[u8], send: impl FnOnce(&[u8]) -> Option<String>) -> Value {
     fn query(input: &[u8]) -> Option<(Value, String, String)> {
@@ -90,12 +40,12 @@ fn lookup(input: &[u8], send: impl FnOnce(&[u8]) -> Option<String>) -> Value {
         Some((input["retrieved_at"].clone(), number.to_owned(), body))
     }
     let Some((date, number, body)) = query(input) else {
-        return result("service_error", vec![]);
+        return outcome("service_error", vec![]);
     };
     let Some(xml) = send(body.as_bytes()) else {
-        return result("unavailable", vec![]);
+        return outcome("unavailable", vec![]);
     };
-    evidence(&xml, &number, &date).unwrap_or_else(|| result("service_error", vec![]))
+    evidence(&xml, &number, &date).unwrap_or_else(|| outcome("service_error", vec![]))
 }
 
 fn child<'a, 'input>(node: Node<'a, 'input>, tag: &str) -> Option<Node<'a, 'input>> {
@@ -134,8 +84,8 @@ fn evidence(xml: &str, number: &str, date: &Value) -> Option<Value> {
     }
     match value(child(root, "Status")?, "Code") {
         "0" => {}
-        "1" => return Some(result("inactive", vec![])),
-        "2" => return Some(result("no_result", vec![])),
+        "1" => return Some(outcome("inactive", vec![])),
+        "2" => return Some(outcome("no_result", vec![])),
         _ => return None,
     }
     let trade = child(root, "Gewerbe")?;
@@ -189,7 +139,7 @@ fn evidence(xml: &str, number: &str, date: &Value) -> Option<Value> {
                 "retrieved_at":date,"effective_from":null,"effective_to":null,"retention":"transient"}));
         }
     }
-    Some(result(
+    Some(outcome(
         "candidates",
         vec![
             json!({"record":record,"registered_holder":registered_holder,"observations":observations}),

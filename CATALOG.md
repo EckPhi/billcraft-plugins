@@ -13,7 +13,7 @@ carries the existing directory layout for clients that predate the signed index.
 | `plugins` | Array of entries with a unique, stable manifest `id`, a display `name`, a `kind`, and `releases`. |
 | `kind` | Currently `invoice-collector`, `supplier-data-provider`, or `exporter`. Later kinds can be added, see [Index compatibility](#index-compatibility). |
 | `releases[].version` | Stable SemVer, unique within a plugin. |
-| `releases[].minBillCraftVersion` | Minimum compatible BillCraft version. The bootstrap floors are in `catalog-compatibility.json`. New packages may declare the same field in their manifest. |
+| `releases[].minBillCraftVersion` | Minimum compatible BillCraft version, from the required field of the same name in the plugin's manifest. |
 | `releases[].packageSchemaVersion` | Plugin manifest schema version. Legacy collectors default to `1`. |
 | `releases[].contractVersion` and `releases[].wasmAbiVersion` | Required for Wasm packages and omitted for invoice collectors. |
 | `releases[].downloadUrl` | HTTPS URL of the GitHub release asset under tag `<id>-v<version>`. |
@@ -68,8 +68,8 @@ reject an index larger than 2 MiB.
 ## Removing a plugin
 
 The index keeps every plugin that it has listed, even if its source is missing from a build. To
-remove one, delete its source and its entry in `catalog-compatibility.json`, and add its ID to
-`catalog-removed.json`. The build fails if a listed ID still has a package.
+remove one, delete its source and add its ID to `catalog-removed.json`. The build fails if a listed
+ID still has a package.
 
 Keep the ID in the list and do not reuse it. Its GitHub releases stay available for existing
 links.
@@ -88,10 +88,8 @@ before making any releases public. It creates draft releases, attaches the asset
 and verifies the anonymously downloadable bytes after publishing. Only then does it advance
 the `catalog` branch to the staged commit. If a run stops, the next run finishes publishing
 the staged candidate before preparing a new one. The candidate includes the
-`catalog-compatibility.json` and `catalog-removed.json` it was built with, so later changes to
-these files do not affect its recovery. The run verifies and reuses matching assets and
-keeps all previously indexed releases.
+`catalog-removed.json` it was built with, so later changes to this file do not affect its
+recovery. The run verifies and reuses matching assets and keeps all previously indexed releases.
 
-The first index starts from the reviewed legacy snapshot pinned in
-`scripts/read-catalog-history.sh` and the current build. Later jobs verify the prior signed
-index before using its release history.
+Each run verifies the prior signed index before using its release history, and stops if the
+`catalog` branch has none.

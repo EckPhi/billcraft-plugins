@@ -1,0 +1,12 @@
+[package]
+name = "billcraft-paperless"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+billcraft-guest = { path = "../../shared/billcraft-guest" }
+serde_json = "1"
