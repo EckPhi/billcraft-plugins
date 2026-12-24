@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RUSTUP_TOOLCHAIN: 1.93.0
+    outputs:
+      billcraft-versions: ${{ steps.versions.outputs.versions }}
     steps:
       - uses: actions/checkout@v6
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
@@ -39,15 +41,59 @@ jobs:
           python3 scripts/build-wasm-packages.py --previous "$previous/plugins-v2"
           cp -R plugins dist/plugins
           python3 scripts/build-catalog-index.py --dist dist --previous "$previous" --output dist/catalog.json
+      - name: Select the BillCraft versions to test with
+        id: versions
+        run: |
+          set -eu
+          versions=$(python3 scripts/select-billcraft-versions.py dist/plugins-v2)
+          echo "versions=$versions" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: billcraft-wasm-catalog
           path: dist/
           if-no-files-found: error
 
+  test-packages:
+    name: Test packages with BillCraft ${{ matrix.billcraft.name }}
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        billcraft: ${{ fromJSON(needs.build.outputs.billcraft-versions) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: EckPhi/billcraft
+          ref: ${{ matrix.billcraft.ref }}
+          path: billcraft
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: billcraft-wasm-catalog
+          path: ${{ runner.temp }}/billcraft-wasm-catalog
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: billcraft
+          key: ${{ matrix.billcraft.name }}
+      - name: Build BillCraft for package tests
+        working-directory: billcraft
+        env:
+          # BillCraft takes its version from this variable, or from Cargo.toml if it is empty.
+          BILLCRAFT_RELEASE_TAG: ${{ matrix.billcraft.release_tag }}
+        run: cargo build --locked --release --no-default-features --features package-test
+      - name: Test the packages that will be published
+        env:
+          MINIMUM: ${{ matrix.billcraft.minimum }}
+          PACKAGES: ${{ runner.temp }}/billcraft-wasm-catalog/plugins-v2
+        run: python3 scripts/test-wasm-packages.py billcraft/target/release/billcraft "$PACKAGES" --minimum "$MINIMUM"
+
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, test-packages]
     runs-on: ubuntu-latest
     concurrency:
       group: billcraft-catalog-publication

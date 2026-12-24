@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""Install built Wasm packages in a disposable BillCraft server and run them against local services.
+
+BillCraft must be built with `--no-default-features --features package-test`. That build sends
+requests for the endpoints in a package's manifest to the test services started here, and refuses
+other addresses. Every package needs a scenario in SCENARIOS. No real credentials are used.
+"""
+import argparse
+from email.parser import BytesParser
+from email.policy import HTTP
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import sys
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+import uuid
+from xml.etree import ElementTree
+from zipfile import BadZipFile, ZipFile
+
+import billcraft_server
+
+ENDPOINTS = "BILLCRAFT_TEST_ENDPOINTS"
+GRANTS = "BILLCRAFT_SUPPLIER_HTTPS_GRANTS"
+PDF = b"%PDF-1.7\npackage test"
+KEY = "made-up-key"
+INVOICE = {"type": "invoice", "invoice_id": "INV/1", "vendor": "Example & Co", "date": "2026-12-24",
+           "amount": 119.5, "currency": "USD"}
+# The name that BillCraft gives the PDF of this invoice.
+FILENAME = "INV_1.pdf"
+
+
+class CheckFailed(Exception):
+    pass
+
+
+def check(what, actual, expected):
+    if actual != expected:
+        raise CheckFailed(f"{what}\n    expected: {expected!r}\n    actual:   {actual!r}")
+
+
+class Service:
+    """A local HTTP service that records requests and sends the prepared replies in order."""
+
+    def __init__(self):
+        self.replies = []
+        self.requests = []
+        service = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def handle_request(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                service.requests.append({
+                    "request": f"{self.command} {self.path}", "headers": self.headers, "body": body})
+                # An unexpected request is reported by `take`.
+                status, reply = service.replies.pop(0) if service.replies else (500, "unexpected request")
+                if callable(reply):
+                    reply = reply(body)
+                data = (reply if isinstance(reply, str) else json.dumps(reply)).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_request
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def prepare(self, *replies):
+        self.replies[:] = replies
+        self.requests.clear()
+
+    def take(self, what, *expected):
+        """Compare the requests since `prepare`. Only the expected headers are compared."""
+        actual = [summary(request, wanted.get("headers", {}))
+                  for request, wanted in zip(self.requests, expected)]
+        check(f"{what}: requests", [request["request"] for request in self.requests],
+              [wanted["request"] for wanted in expected])
+        for request, wanted in zip(actual, expected):
+            pattern = wanted.get("body")
+            if isinstance(pattern, re.Pattern) and pattern.fullmatch(request.get("body", "")):
+                wanted = {**wanted, "body": request["body"]}
+            check(f"{what}: {wanted['request']}", request, {"headers": {}, **wanted})
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def summary(request, headers):
+    result = {"request": request["request"],
+              "headers": {name: request["headers"].get(name) for name in headers}}
+    kind = request["headers"].get_content_type() if request["headers"].get("Content-Type") else None
+    if kind == "multipart/form-data":
+        result["form"] = form(request["headers"]["Content-Type"], request["body"])
+    elif kind == "application/json":
+        result["json"] = json.loads(request["body"])
+    elif request["body"]:
+        result["body"] = request["body"].decode()
+    return result
+
+
+def form(content_type, body):
+    """Return the text fields, and the files as (file name, content type, content)."""
+    message = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + body)
+    fields = {}
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        content = part.get_payload(decode=True)
+        if name in fields:
+            raise CheckFailed(f"The form field {name} was sent twice")
+        fields[name] = ((part.get_filename(), part.get_content_type(), content)
+                        if part.get_filename() else content.decode())
+    return fields
+
+
+class Session:
+    """The API calls that the scenarios need, for one package and its test service."""
+
+    def __init__(self, client, service, plugin, entry_id, document):
+        self.client = client
+        self.service = service
+        self.plugin = plugin
+        self.entry_id = entry_id
+        self.document = document
+
+    def call(self, method, path, body=None):
+        return call(self.client, method, path, body)
+
+    def destination(self, fields):
+        """Every delivery gets its own destination, so an earlier result cannot affect it."""
+        # Without `manual_only`, BillCraft would also send the document when it is accepted again.
+        destination = {"type": self.plugin, "fields": fields, "manual_only": True}
+        return self.call("POST", "/api/destinations", destination)["id"]
+
+    # BillCraft itself rejects invalid settings, and may word the error differently in each version that
+    # is tested. These two checks therefore compare only the status, so pass otherwise valid fields.
+    def expect_unsaved(self, what, fields):
+        self.expect_rejected(what, "/api/destinations", {"type": self.plugin, "fields": fields})
+
+    def expect_untested(self, what, fields):
+        self.expect_rejected(what, f"/api/destinations/{self.destination(fields)}/test")
+
+    def expect_rejected(self, what, path, body=None):
+        self.service.prepare()
+        status, reply = self.client.request("POST", path, body)
+        if status != 400:
+            raise CheckFailed(f"{what}: expected status 400, but got {status}: {reply}")
+        self.service.take(what)
+
+    def test_connection(self, what, fields, expected, *replies, requests=()):
+        destination = self.destination(fields)
+        self.service.prepare(*replies)
+        check(what, self.client.request("POST", f"/api/destinations/{destination}/test"), expected)
+        self.service.take(what, *requests)
+
+    def deliver(self, what, fields, *replies, requests, **expected):
+        """Export the document and compare the recorded result, without its timestamp."""
+        destination = self.destination(fields)
+        self.service.prepare(*replies)
+        export = {"ids": [self.document], "destination_id": destination}
+        report = self.call("POST", "/api/documents/export", export)
+        check(f"{what}: queued", report.get("queued"), True)
+        deadline = time.monotonic() + 60
+        while True:
+            documents = self.call("GET", "/api/documents")
+            record = next(doc for doc in documents if doc["id"] == self.document)["exports"].get(destination, {})
+            if record.get("status") in ("completed", "failed"):
+                break
+            if time.monotonic() > deadline:
+                raise CheckFailed(f"{what}: no result after 60 seconds: {record or report}")
+            time.sleep(0.05)
+        self.service.take(what, *requests)
+        actual = {key: value for key, value in record.items() if key != "timestamp" and value is not None}
+        check(f"{what}: result", actual, expected)
+
+    def activate(self):
+        providers = self.call("GET", "/api/supplier-providers")
+        provider = next((entry for entry in providers if entry["id"] == self.entry_id), None)
+        if provider is None:
+            raise CheckFailed("BillCraft does not list the package as a supplier provider")
+        self.call("PUT", f"/api/supplier-providers/{self.entry_id}", {
+            "enabled": True, "allow_transient_evidence": True, "monthly_limit": None,
+            "package_revision": provider["package_revision"]})
+
+    def lookup(self, what, seller, reply, request, status, candidates=()):
+        self.service.prepare(reply)
+        result = self.call("POST", f"/api/documents/{self.document}/supplier-lookup", {
+            "provider_id": self.entry_id, "request_id": str(uuid.uuid4()), "seller": seller})
+        self.service.take(what, request)
+        found = [{
+            "id": candidate["record"]["id"], "holder": (candidate.get("registered_holder") or {}).get("id"),
+            "fields": {field["field"]: field["value"] for field in candidate["fields"]},
+        } for candidate in result.get("candidates", [])]
+        check(f"{what}: result", (result["status"], result.get("reason"), found), (status, None, list(candidates)))
+
+
+def call(client, method, path, body=None, content_type=billcraft_server.JSON_TYPE):
+    status, reply = client.request(method, path, body, content_type)
+    if status != 200:
+        raise CheckFailed(f"{method} {path} failed with status {status}: {reply}")
+    return reply
+
+
+def test_lexware(session):
+    saved = {"ok": True, "message": "API key saved; it is checked on the first export"}
+    session.expect_untested("connection test without a key", {"apiKey": ""})
+    session.test_connection("connection test", {"apiKey": KEY}, (200, saved))
+
+    headers = {"Authorization": f"Bearer {KEY}", "Accept": "application/json"}
+    create = {"request": "POST /v1/vouchers", "headers": headers, "json": {
+        "type": "purchaseinvoice", "voucherStatus": "unchecked", "taxType": "gross",
+        "useCollectiveContact": True, "voucherNumber": "INV/1", "contactName": "Example & Co",
+        "voucherDate": "2026-12-24", "totalGrossAmount": "119.50"}}
+    attach = {"request": "POST /v1/vouchers/voucher-42/files", "headers": headers,
+              "form": {"file": (FILENAME, "application/pdf", PDF)}}
+    created = (201, {"id": "voucher-42"})
+    session.deliver("delivery", {"apiKey": KEY}, created, (202, {}), requests=[create, attach],
+                    status="completed", reference="voucher-42")
+    session.deliver("rejected key", {"apiKey": KEY}, (401, "wrong key"), requests=[create],
+                    status="failed", code="authentication_failed",
+                    error="Lexware voucher creation failed: wrong key")
+    session.deliver("rejected PDF", {"apiKey": KEY}, created, (400, "bad file"), requests=[create, attach],
+                    status="failed", code="partial_delivery", existing=["voucher-42"],
+                    error="Lexware file upload failed: bad file")
+
+
+def test_sevdesk(session):
+    fields = {"apiKey": KEY, "defaultTaxRate": 20}
+    saved = {"ok": True, "message": "API key saved; it is checked on the first export"}
+    session.expect_unsaved("saving a tax rate that is not a number", {**fields, "defaultTaxRate": "a lot"})
+    session.expect_untested("connection test without a key", {**fields, "apiKey": ""})
+    session.test_connection("connection test", fields, (200, saved))
+
+    headers = {"Authorization": KEY, "User-Agent": "BillCraft"}
+    upload = {"request": "POST /api/v1/Voucher/Factory/uploadTempFile", "headers": headers,
+              "form": {"file": (FILENAME, "application/pdf", PDF)}}
+    save = {"request": "POST /api/v1/Voucher/Factory/saveVoucher", "headers": headers, "json": {
+        "voucher": {
+            "objectName": "Voucher", "mapAll": True, "voucherDate": "24.12.2026", "supplier": None,
+            "supplierName": "Example & Co", "description": "INV/1", "payDate": None, "status": 50,
+            "taxRule": {"id": "9", "objectName": "TaxRule"}, "creditDebit": "C", "voucherType": "VOU",
+            "currency": "USD", "propertyForeignCurrencyDeadline": "24.12.2026"},
+        "voucherPosSave": [{"objectName": "VoucherPos", "mapAll": True, "sumGross": 119.5, "taxRate": 20.0,
+                            "net": False}],
+        "voucherPosDelete": None, "filename": "stored.pdf"}}
+    uploaded = (200, {"objects": {"filename": "stored.pdf"}})
+    session.deliver("delivery", fields, uploaded, (201, {"objects": {"voucher": {"id": "42"}}}),
+                    requests=[upload, save], status="completed", reference="42")
+    session.deliver("rejected key", fields, (401, "wrong key"), requests=[upload],
+                    status="failed", code="authentication_failed", error="sevdesk upload failed: wrong key")
+    session.deliver("rejected voucher", fields, uploaded, (422, "bad voucher"), requests=[upload, save],
+                    status="failed", code="permanent_failure", error="sevdesk voucher creation failed: bad voucher")
+
+
+def test_paperless(session):
+    # The address is a setting, so this package reaches the service without a mapping.
+    fields = {"url": f"{session.service.origin}/paperless", "apiToken": KEY}
+    session.expect_unsaved("saving without an address", {**fields, "url": ""})
+    session.expect_unsaved("saving an FTP address", {**fields, "url": "ftp://127.0.0.1"})
+    session.expect_untested("connection test without a token", {**fields, "apiToken": ""})
+
+    headers = {"Authorization": f"Token {KEY}", "Accept": "application/json; version=9"}
+    probe = {"request": "GET /paperless/api/", "headers": headers}
+    session.test_connection("connection test", fields, (200, {"ok": True, "message": "Connected"}),
+                            (200, {}), requests=[probe])
+    session.test_connection("connection test with a rejected token", fields,
+                            (400, {"error": "Invalid API token"}), (401, {}), requests=[probe])
+    send = {"request": "POST /paperless/api/documents/post_document/", "headers": headers, "form": {
+        "document": ("Example---Co-INV-1.pdf", "application/pdf", PDF),
+        "title": "Example & Co - INV/1", "created": "2026-12-24"}}
+    session.deliver("delivery", fields, (200, '"task-1"'), requests=[send],
+                    status="completed", reference="task-1")
+    session.deliver("rejected token", fields, (401, "wrong token"), requests=[send],
+                    status="failed", code="authentication_failed",
+                    error="Paperless request failed with status 401: wrong token")
+
+
+def test_gisa(session):
+    seller = {"jurisdiction": "AT", "identifier": {"namespace": "gisa", "value": "000123"},
+              "lookup_holder": "Example & Co"}
+    request = {
+        "request": "POST /gisa-svc-public/GisaPublicV1.svc/xml/Gewerbe",
+        "headers": {"Content-Type": "application/xml; charset=utf-8", "Authorization": None, "X-Api-Key": None},
+        "body": "<GewerbeRequest><GISAZahl>000123</GISAZahl><Name>Example &amp; Co</Name></GewerbeRequest>"}
+    match = """<GewerbeResponse xmlns="urn:example"><Status><Code>0</Code></Status><Gewerbe>
+        <GISAZahl>123</GISAZahl><Inhaber><JurPerson><Firmenname>Example &amp; Co</Firmenname>
+        <FBNummer>123456a</FBNummer></JurPerson></Inhaber><Standort><Strasse>Example Lane</Strasse>
+        <Hausnummer>12</Hausnummer><PLZ>4020</PLZ><Ort>Linz</Ort></Standort></Gewerbe></GewerbeResponse>"""
+    session.activate()
+    session.lookup("match", seller, (200, match), request, "candidates", [{
+        "id": "123", "holder": "123456a", "fields": {
+            "identifier": "000123", "legal_name": "Example & Co", "trade_location": "Example Lane 12, 4020 Linz"}}])
+    session.lookup("no result", seller,
+                   (200, "<GewerbeResponse><Status><Code>2</Code></Status></GewerbeResponse>"),
+                   request, "no_result")
+    session.lookup("server error", seller, (500, "down"), request, "service_error")
+    session.lookup("malformed reply", seller, (200, "<html/>"), request, "service_error")
+
+
+SOAP = "http://www.w3.org/2003/05/soap-envelope"
+FIRMENBUCH = "ns://firmenbuch.justiz.gv.at/Abfrage/v2/Auszug"
+
+
+def test_firmenbuch(session):
+    seller = {"jurisdiction": "AT", "identifier": {"namespace": "firmenbuch", "value": "FN 012345 a"}}
+    # The request has the day of the lookup, so only its format is known.
+    body = re.compile(re.escape(
+        f'<soap:Envelope xmlns:soap="{SOAP}" xmlns:fb="{FIRMENBUCH}Request"><soap:Body><fb:AUSZUG_V2_REQUEST>'
+        "<fb:FNR>12345a</fb:FNR><fb:STICHTAG>DAY</fb:STICHTAG><fb:UMFANG>Kurzinformation</fb:UMFANG>"
+        "</fb:AUSZUG_V2_REQUEST></soap:Body></soap:Envelope>").replace("DAY", r"\d{4}-\d{2}-\d{2}"))
+    request = {
+        "request": "POST /jop/api/at.gv.justiz.fbw/ws", "body": body,
+        "headers": {"Content-Type": "application/soap+xml; charset=utf-8", "Authorization": None, "X-Api-Key": KEY}}
+
+    def extract(content):
+        def reply(body):
+            # The register repeats the requested day.
+            day = ElementTree.fromstring(body).findtext(f".//{{{FIRMENBUCH}Request}}STICHTAG")
+            return f"""<s:Envelope xmlns:s="{SOAP}" xmlns:f="{FIRMENBUCH}Response"><s:Body>
+                <f:AUSZUG_V2_RESPONSE f:FNR="12345 a" f:STICHTAG="{day}">{content}</f:AUSZUG_V2_RESPONSE>
+                </s:Body></s:Envelope>"""
+        return 200, reply
+
+    company = """<f:FIRMA>
+        <f:FI_DKZ02 f:AUFRECHT="false"><f:BEZEICHNUNG>Former Name</f:BEZEICHNUNG></f:FI_DKZ02>
+        <f:FI_DKZ02 f:AUFRECHT="true"><f:BEZEICHNUNG>Example &amp; Co</f:BEZEICHNUNG></f:FI_DKZ02>
+        <f:FI_DKZ03 f:AUFRECHT="true"><f:STELLE>Example Lane 12</f:STELLE><f:PLZ>1010</f:PLZ>
+        <f:ORT>Wien</f:ORT></f:FI_DKZ03></f:FIRMA>"""
+    session.activate()
+    session.lookup("match", seller, extract(company), request, "candidates", [{
+        "id": "12345a", "holder": None, "fields": {
+            "identifier": "FN 012345 a", "legal_name": "Example & Co",
+            "registered_office": "Example Lane 12, 1010 Wien"}}])
+    # The plugin has no separate outcome for a reply without the requested company.
+    session.lookup("no result", seller, extract(""), request, "service_error")
+    session.lookup("server error", seller, (500, "down"), request, "service_error")
+    session.lookup("malformed reply", seller, (200, "<html/>"), request, "service_error")
+
+
+# Every package needs a scenario here, named after its plugin ID.
+SCENARIOS = {
+    "billcraft-lexware": test_lexware,
+    "billcraft-paperless": test_paperless,
+    "billcraft-sevdesk": test_sevdesk,
+    "firmenbuch-hvd": test_firmenbuch,
+    "gisa-v1": test_gisa,
+}
+
+
+def read_packages(folder, minimum=None):
+    """Return the path and manifest of each package, or of those that declare `minimum`."""
+    packages = {}
+    for path in sorted(folder.glob("*.zip")):
+        with ZipFile(path) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        if minimum is None or manifest["minBillCraftVersion"] == minimum:
+            packages[path] = manifest
+    if not packages:
+        raise ValueError(f"No packages to test in {folder}")
+    return packages
+
+
+def missing_scenarios(plugin_ids):
+    return sorted(set(plugin_ids) - set(SCENARIOS))
+
+
+def endpoint_urls(manifest):
+    """Return the fixed addresses that the package may contact."""
+    endpoints = manifest["hostCapability"].get("endpoints", [])
+    endpoints = endpoints.values() if isinstance(endpoints, dict) else endpoints
+    return [endpoint["url"] for endpoint in endpoints if endpoint.get("url")]
+
+
+def map_endpoints(packages, services):
+    endpoints = {}
+    for manifest in packages.values():
+        for url in endpoint_urls(manifest):
+            address = urlsplit(url)
+            target = services[manifest["id"]].origin
+            if endpoints.setdefault(f"{address.scheme}://{address.netloc}", target) != target:
+                raise ValueError(f"Two packages use {address.netloc}, so their requests cannot be told apart")
+    return endpoints
+
+
+def credential_grants(packages, organization):
+    return [{"organization": organization, "package": manifest["id"], "lookup": endpoint_urls(manifest)[0],
+             "api_key": KEY}
+            for manifest in packages.values()
+            if manifest.get("capabilities", {}).get("policy", {}).get("requires_credential")]
+
+
+def require_test_build(binary):
+    """Stop before any request if this build would ignore the test services and use the live ones."""
+    with tempfile.TemporaryDirectory(prefix="billcraft-package-test-") as data:
+        try:
+            with billcraft_server.run(binary, data, {ENDPOINTS: "invalid"}):
+                pass
+        except billcraft_server.ServerError as error:
+            if ENDPOINTS in str(error):
+                return
+            raise
+    raise ValueError("BillCraft was not built with the package-test feature, so it could contact live services")
+
+
+def add_document(client):
+    boundary = uuid.uuid4().hex
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="invoice.pdf"\r\n'
+            "Content-Type: application/pdf\r\n\r\n").encode() + PDF + f"\r\n--{boundary}--\r\n".encode()
+    call(client, "POST", "/api/documents/upload", body, f"multipart/form-data; boundary={boundary}")
+    [document] = call(client, "GET", "/api/documents")
+    call(client, "PATCH", f"/api/documents/{document['id']}", INVOICE)
+    return document["id"]
+
+
+def test_package(client, source, path, manifest, service, document):
+    listed = call(client, "GET", f"/api/plugins/catalog?source={source}")["plugins"]
+    entry = next((entry for entry in listed if entry["file"] == path.name), None)
+    if entry is None:
+        raise CheckFailed("BillCraft does not list the package")
+    check("compatibility", entry["incompatibility"], None)
+    plugin = call(client, "POST", "/api/plugins/install", {"source": source, "file": path.name})
+    check("installed version", plugin["version"], manifest["version"])
+    # Lookups are only offered for invoices that are still under review.
+    status = "pending" if manifest["kind"] == "supplier-data-provider" else "accepted"
+    call(client, "POST", "/api/documents/status", {"ids": [document], "status": status})
+    SCENARIOS[manifest["id"]](Session(client, service, manifest["id"], plugin["id"], document))
+
+
+def test_packages(binary, folder, packages, services):
+    """Test every package and return the failures by file name."""
+    failures = {}
+    env = {ENDPOINTS: json.dumps(map_endpoints(packages, services))}
+    with tempfile.TemporaryDirectory(prefix="billcraft-package-test-") as data:
+        # Credentials are granted to an organization, whose ID is only known after the first start.
+        with billcraft_server.run(binary, data, env) as client:
+            organization = call(client, "GET", "/api/orgs")[0]["id"]
+        env[GRANTS] = json.dumps(credential_grants(packages, organization))
+        with billcraft_server.run(binary, data, env) as client:
+            source = call(client, "POST", "/api/plugin-sources", {
+                "name": "Built packages", "source_type": "local", "location": str(folder)})["id"]
+            document = add_document(client)
+            for path, manifest in packages.items():
+                try:
+                    test_package(client, source, path, manifest, services[manifest["id"]], document)
+                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                    print(f"{path.name}: {manifest['version']} passed (sha256 {digest})", flush=True)
+                except CheckFailed as error:
+                    failures[path.name] = str(error)
+    return failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("binary", type=Path, help="BillCraft built with the package-test feature")
+    parser.add_argument("packages", type=Path, help="directory containing the built ZIP files")
+    parser.add_argument("--minimum", help="test only the packages with this minBillCraftVersion")
+    args = parser.parse_args()
+    services = {}
+    try:
+        binary, folder = args.binary.resolve(strict=True), args.packages.resolve(strict=True)
+        packages = read_packages(folder, args.minimum or None)
+        missing = missing_scenarios(manifest["id"] for manifest in packages.values())
+        if missing:
+            raise ValueError(f"Add a scenario to {Path(__file__).name} for: {', '.join(missing)}")
+        require_test_build(binary)
+        services.update((manifest["id"], Service()) for manifest in packages.values())
+        failures = test_packages(binary, folder, packages, services)
+    except (ValueError, OSError, BadZipFile, CheckFailed, billcraft_server.ServerError) as error:
+        sys.exit(f"error: {error}")
+    finally:
+        for service in services.values():
+            service.close()
+    for name, failure in failures.items():
+        print(f"error: {name}: {failure}", file=sys.stderr)
+    if failures:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

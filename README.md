@@ -132,13 +132,14 @@ shared/billcraft-guest/
 `shared/billcraft-guest` contains the host calls and memory handling for both kinds. It is
 compiled into the plugins and is not published itself.
 
-Pull request CI runs the collector, Python, and Rust tests, and builds the Wasm packages and the
-index for review. After a merge to `main`, CI publishes the versioned packages and a signed index.
+Pull request CI runs the collector, Python, and Rust tests, builds the Wasm packages and the
+index for review, and [tests the packages in BillCraft](#test-the-packages-in-billcraft). After a
+merge to `main`, CI publishes the versioned packages and a signed index if all checks pass.
 See the [catalog and release contract](CATALOG.md).
 
 ### Add a plugin
 
-The build finds plugins by their folders, so no script or workflow needs to change.
+The build finds plugins by their folders. Only the package tests need a new scenario.
 
 1. Create `src/<plugin-id>/manifest.json`. Its `id` must match the folder name. Set `version`,
    `minBillCraftVersion`, `kind`, and the other fields described in BillCraft's
@@ -173,7 +174,9 @@ The build finds plugins by their folders, so no script or workflow needs to chan
    ```
 
 4. Run `cargo generate-lockfile` in the folder and commit `Cargo.lock`.
-5. Run the tests and the build:
+5. Add a scenario for the plugin ID to `SCENARIOS` in `scripts/test-wasm-packages.py`. CI does not
+   publish packages without one.
+6. Run the tests and the build:
 
    ```bash
    python3 scripts/build-wasm-packages.py --test
@@ -188,6 +191,25 @@ match the manifest ID.
 Raise `version` in the manifest whenever the package changes. CI rejects a changed package that
 reuses a published version. A change in `shared/` can affect every plugin, so raise the version
 of each one that CI reports.
+
+### Test the packages in BillCraft
+
+CI installs the built ZIP files in a disposable BillCraft server and runs them against local test
+services with made-up credentials. It uses each package's `minBillCraftVersion` and BillCraft's
+`main` branch. A failure with either one blocks publication. Until the minimum version is tagged,
+`main` stands in for it, but only while `main` still has that version.
+
+To run the same checks locally, build BillCraft 2.8.0 or later with the `package-test` feature,
+which sends requests to the test services instead of the addresses in the manifests:
+
+```bash
+(cd /path/to/billcraft && cargo build --release --no-default-features --features package-test)
+python3 scripts/build-wasm-packages.py
+python3 scripts/test-wasm-packages.py /path/to/billcraft/target/release/billcraft dist/plugins-v2
+```
+
+The script refuses other builds, because they would contact the live services. Requests to the test
+services use HTTP, so TLS and BillCraft's check for public supplier addresses are not covered.
 
 ### Reproduce the packages
 

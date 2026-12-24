@@ -82,6 +82,9 @@ issuer `https://token.actions.githubusercontent.com` and the certificate identit
 `https://github.com/EckPhi/billcraft-plugins/.github/workflows/wasm-catalog.yml@refs/heads/main`.
 They verify the Sigstore bundles before trusting the index or running an artifact.
 
+The packages are published only after the `test-packages` job has installed and run the same ZIP
+files in BillCraft. See [Test the packages in BillCraft](README.md#test-the-packages-in-billcraft).
+
 Enable immutable releases in the repository settings to have GitHub enforce asset and tag
 immutability. The publisher signs and stages each complete candidate on the `catalog-pending` branch
 before making any releases public. It creates draft releases, attaches the asset and bundle,
