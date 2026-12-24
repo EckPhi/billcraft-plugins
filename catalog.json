@@ -1,11 +1,20 @@
 {
   "schemaVersion": 1,
-  "generation": 3,
+  "generation": 4,
   "plugins": [
     {
       "id": "billcraft-lexware",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.1.0",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-lexware-v1.1.0/billcraft-lexware.zip",
+          "sha256": "0293815d01caa075e2d510be7bb239b16b173a28ddba8bc3c3e3b815e475f262",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.0.2",
           "minBillCraftVersion": "2.8.0",
@@ -41,6 +50,15 @@
       "kind": "exporter",
       "releases": [
         {
+          "version": "1.1.0",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-paperless-v1.1.0/billcraft-paperless.zip",
+          "sha256": "e1f17d503b2b6a066bcd3c280b8f21464f8dd44084cc48ba2f3a36e41e7e9e0c",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "1.0.2",
           "minBillCraftVersion": "2.8.0",
           "packageSchemaVersion": 1,
@@ -74,6 +92,15 @@
       "id": "billcraft-sevdesk",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.1.0",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-sevdesk-v1.1.0/billcraft-sevdesk.zip",
+          "sha256": "9a38a9704e2134f3a6eb6d7c108f13707601c2324e6aa0116c207ea4dc1ab812",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.0.2",
           "minBillCraftVersion": "2.8.0",
@@ -150,6 +177,15 @@
       "id": "firmenbuch-hvd",
       "kind": "supplier-data-provider",
       "releases": [
+        {
+          "version": "0.1.3",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 2,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/firmenbuch-hvd-v0.1.3/firmenbuch-hvd.zip",
+          "sha256": "2e1589c9adb61a689eb4a8efb83a76707644569ac7cccd0e4f7b1f777aacfa46",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "0.1.2",
           "minBillCraftVersion": "2.8.0",
