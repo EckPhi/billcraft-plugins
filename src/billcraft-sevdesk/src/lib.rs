@@ -57,13 +57,16 @@ fn deliver(input: &Value) -> Reply {
     }
     let saved = http("save", body, Value::Null)?;
     if !matches!(status(&saved), 200 | 201) {
-        return Err(Failure::rejected(
-            status(&saved),
-            format!(
-                "sevdesk voucher creation failed: {}",
-                shortened(text(&saved["text"]), 100)
-            ),
-        ));
+        let message = format!(
+            "sevdesk voucher creation failed: {}",
+            shortened(text(&saved["text"]), 100)
+        );
+        return Err(match status(&saved) {
+            // The voucher may have been saved anyway. Without a code, BillCraft records a
+            // possible partial delivery, because the upload succeeded.
+            408 | 500..=599 => message.into(),
+            code => Failure::rejected(code, message),
+        });
     }
     let result = response_json(&saved);
     Ok(result["objects"]["voucher"]["voucherNumber"]
@@ -192,20 +195,25 @@ mod tests {
         for (status, code) in [
             (401, "authentication_failed"),
             (422, "permanent_failure"),
+            (302, "invalid_configuration"),
             (429, "rate_limited"),
-            (503, "service_unavailable"),
-            (504, "partial_delivery"),
         ] {
             assert_eq!(
                 save_failure(json!({"status": status, "text": "bad"})),
                 Failure::new(code, "sevdesk voucher creation failed: bad")
             );
         }
-        // sevdesk accepted the request, so BillCraft has to assume that a voucher exists.
-        assert_eq!(
-            save_failure(json!({"status": 202, "text": "later"})),
-            "sevdesk voucher creation failed: later".into()
-        );
+    }
+
+    #[test]
+    fn saves_with_an_unclear_outcome_get_no_code() {
+        for status in [202, 408, 500, 502, 503, 504, 524] {
+            assert_eq!(
+                save_failure(json!({"status": status, "text": "bad"})),
+                "sevdesk voucher creation failed: bad".into(),
+                "{status}"
+            );
+        }
     }
 
     #[test]
