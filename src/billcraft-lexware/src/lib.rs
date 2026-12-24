@@ -1,5 +1,5 @@
 use billcraft_guest::exporter::{
-    attachment, document, http, response_json, shortened, status, text, Reply,
+    attachment, document, http, response_json, shortened, status, text, Failure, Reply,
 };
 use serde_json::{json, Value};
 
@@ -26,20 +26,29 @@ fn deliver(input: &Value) -> Reply {
     }
     let created = http("create", body, Value::Null)?;
     if !matches!(status(&created), 200 | 201) {
-        return Err(format!(
-            "Lexware voucher creation failed: {}",
-            shortened(text(&created["text"]), 500)
+        return Err(Failure::rejected(
+            status(&created),
+            format!(
+                "Lexware voucher creation failed: {}",
+                shortened(text(&created["text"]), 500)
+            ),
         ));
     }
     let voucher = response_json(&created);
+    // Without a code, BillCraft records a possible partial delivery.
     let id = voucher["id"]
         .as_str()
         .ok_or("Lexware voucher creation did not return voucher ID")?;
-    let uploaded = http("attach", Value::Null, attachment(&doc["filename"]))?;
+    // The voucher exists from here on, whatever the reason for a failure.
+    let uploaded = http("attach", Value::Null, attachment(&doc["filename"]))
+        .map_err(|failure| Failure::partial_delivery(failure.message(), id))?;
     if status(&uploaded) >= 300 {
-        return Err(format!(
-            "Lexware file upload failed: {}",
-            shortened(text(&uploaded["text"]), 500)
+        return Err(Failure::partial_delivery(
+            format!(
+                "Lexware file upload failed: {}",
+                shortened(text(&uploaded["text"]), 500)
+            ),
+            id,
         ));
     }
     Ok(id.into())
@@ -82,19 +91,68 @@ mod tests {
         }
     }
 
+    fn failure(replies: impl IntoIterator<Item = Value>) -> Failure {
+        with_host(replies, || deliver(&input("invoice")))
+            .0
+            .unwrap_err()
+    }
+
     #[test]
-    fn reports_failed_requests() {
-        let (result, _) = with_host([json!({"status": 400, "text": "bad"})], || {
-            deliver(&input("invoice"))
-        });
-        assert_eq!(result, Err("Lexware voucher creation failed: bad".into()));
-        let (result, _) = with_host(
-            [
-                json!({"status": 200, "text": r#"{"id":"v1"}"#}),
-                json!({"status": 500, "text": "down"}),
-            ],
-            || deliver(&input("invoice")),
+    fn rejected_vouchers_get_the_code_of_their_status() {
+        for (status, code) in [
+            (400, "permanent_failure"),
+            (401, "authentication_failed"),
+            (429, "rate_limited"),
+            (503, "service_unavailable"),
+            (504, "partial_delivery"),
+        ] {
+            assert_eq!(
+                failure([json!({"status": status, "text": "bad"})]),
+                Failure::new(code, "Lexware voucher creation failed: bad")
+            );
+        }
+    }
+
+    #[test]
+    fn host_errors_during_creation_keep_their_code() {
+        for code in ["service_unavailable", "partial_delivery"] {
+            assert_eq!(
+                failure([json!({"error": "no answer", "code": code})]),
+                Failure::new(code, "no answer")
+            );
+        }
+        assert_eq!(failure([json!({"error": "denied"})]), "denied".into());
+    }
+
+    #[test]
+    fn accepted_vouchers_without_an_id_get_no_code() {
+        for status in [200, 201] {
+            assert_eq!(
+                failure([json!({"status": status, "text": "{}"})]),
+                "Lexware voucher creation did not return voucher ID".into()
+            );
+        }
+        assert_eq!(
+            failure([json!({"status": 202, "text": "later"})]),
+            "Lexware voucher creation failed: later".into()
         );
-        assert_eq!(result, Err("Lexware file upload failed: down".into()));
+    }
+
+    #[test]
+    fn failed_pdf_uploads_are_partial_deliveries_of_the_voucher() {
+        let upload = |reply| failure([json!({"status": 201, "text": r#"{"id":"v1"}"#}), reply]);
+        for status in [302, 400, 401, 429, 500, 503, 504] {
+            assert_eq!(
+                upload(json!({"status": status, "text": "down"})),
+                Failure::partial_delivery("Lexware file upload failed: down", "v1")
+            );
+        }
+        for reply in [
+            json!({"error": "no answer"}),
+            json!({"error": "no answer", "code": "partial_delivery"}),
+            json!({"error": "no answer", "code": "service_unavailable"}),
+        ] {
+            assert_eq!(upload(reply), Failure::partial_delivery("no answer", "v1"));
+        }
     }
 }
