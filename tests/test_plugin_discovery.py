@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from zipfile import ZipFile
 
@@ -65,6 +66,11 @@ class DiscoveryTests(unittest.TestCase):
         (folder / "src/lib.rs").write_text(code)
         return folder
 
+    def locked(self, folder):
+        """Return the registry packages in the folder's lockfile."""
+        packages = tomllib.loads((folder / "Cargo.lock").read_text())["package"]
+        return {(package["name"], package["version"]) for package in packages if "source" in package}
+
     def test_builds_and_indexes_an_example_of_each_kind(self):
         shutil.copytree(ROOT / "shared", self.root / "shared", ignore=shutil.ignore_patterns("target"))
         folders = [
@@ -72,9 +78,19 @@ class DiscoveryTests(unittest.TestCase):
             self.example("example-supplier", "supplier-data-provider", SUPPLIER,
                          schemaVersion=2, capabilities={"jurisdiction": "AT"}),
         ]
+        # A shared crate may have dev dependencies, which the plugins' lockfiles do not contain.
+        helper = self.root / "shared/example-dev"
+        (helper / "src").mkdir(parents=True)
+        (helper / "src/lib.rs").touch()
+        (helper / "Cargo.toml").write_text('[package]\nname = "example-dev"\nversion = "0.1.0"\nedition = "2021"\n')
+        with (self.root / "shared/billcraft-guest/Cargo.toml").open("a") as cargo_toml:
+            cargo_toml.write('\n[dev-dependencies]\nexample-dev = { path = "../example-dev" }\n')
         for folder in folders:
-            subprocess.run(["cargo", "generate-lockfile", "--manifest-path", str(folder / "Cargo.toml")],
+            # Start from the committed lockfile, so new registry releases do not change the test.
+            shutil.copyfile(ROOT / "shared/billcraft-guest/Cargo.lock", folder / "Cargo.lock")
+            subprocess.run(["cargo", "update", "--workspace", "--manifest-path", str(folder / "Cargo.toml")],
                            check=True, capture_output=True)
+            self.assertLessEqual(self.locked(folder), self.locked(ROOT / "shared/billcraft-guest"))
         dist = self.root / "dist"
         builder.build_packages(self.source, self.root / "shared", dist / "plugins-v2")
         for folder in folders:
@@ -107,6 +123,27 @@ class DiscoveryTests(unittest.TestCase):
         self.example("example", "exporter", EXPORTER, id="another")
         with self.assertRaisesRegex(ValueError, "example does not match its manifest ID 'another'"):
             builder.discover(self.source)
+
+    def test_rejects_a_manifest_without_a_required_field(self):
+        for field in builder.REQUIRED_FIELDS:
+            with self.subTest(missing=field):
+                folder = self.example("example", "exporter", EXPORTER)
+                path = folder / "manifest.json"
+                manifest = json.loads(path.read_text())
+                del manifest[field]
+                path.write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, f"example/manifest.json is incomplete. Missing: {field}$"):
+                    builder.discover(self.source)
+                shutil.rmtree(folder)
+
+    def test_rejects_an_invalid_version(self):
+        for field in ("version", "minBillCraftVersion"):
+            for value in ("1.0", 1):
+                with self.subTest(field=field, value=value):
+                    folder = self.example("example", "exporter", EXPORTER, **{field: value})
+                    with self.assertRaisesRegex(ValueError, f"example/manifest.json has an invalid {field}"):
+                        builder.discover(self.source)
+                    shutil.rmtree(folder)
 
     def test_rejects_a_source_without_plugins(self):
         with self.assertRaisesRegex(ValueError, "No plugin folders"):

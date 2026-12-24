@@ -132,9 +132,9 @@ shared/billcraft-guest/
 `shared/billcraft-guest` contains the host calls and memory handling for both kinds. It is
 compiled into the plugins and is not published itself.
 
-Pull request CI runs the tests and builds the Wasm packages and the index for review. After a
-merge to `main`, CI publishes the versioned packages and a signed index. See the
-[catalog and release contract](CATALOG.md).
+Pull request CI runs the collector, Python, and Rust tests, and builds the Wasm packages and the
+index for review. After a merge to `main`, CI publishes the versioned packages and a signed index.
+See the [catalog and release contract](CATALOG.md).
 
 ### Add a plugin
 
@@ -180,7 +180,8 @@ The build finds plugins by their folders, so no script or workflow needs to chan
    python3 scripts/build-wasm-packages.py
    ```
 
-The build stops if a file is missing or the folder name does not match the manifest ID.
+The build stops if a file or a required manifest field is missing, or if the folder name does not
+match the manifest ID.
 
 ### Change a plugin
 

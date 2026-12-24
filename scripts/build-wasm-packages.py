@@ -16,9 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = "wasm32-unknown-unknown"
 # Each plugin is built in a workspace of its own that also contains the shared crates. Cargo then
 # identifies them by relative paths, so the location of the checkout does not change the modules.
+# The shared crates are not members, so the plugin's lockfile does not need their dev dependencies.
 WORKSPACE = """[workspace]
 resolver = "2"
 members = ["src/{plugin}"]
+exclude = ["shared"]
 
 [profile.release]
 opt-level = "s"
@@ -27,13 +29,15 @@ strip = true
 panic = "abort"
 """
 PLUGIN_FILES = ("manifest.json", "Cargo.toml", "Cargo.lock", "src/lib.rs")
+REQUIRED_FIELDS = ("name", "version", "minBillCraftVersion", "kind",
+                   "schemaVersion", "contractVersion", "wasmAbiVersion")
 MAX_MODULE = 1024 * 1024
 
 
 def parse_version(version):
     match = re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version, re.ASCII)
     if not match:
-        raise ValueError(f"Package version {version!r} must look like 1.2.3")
+        raise ValueError(f"Version {version!r} must look like 1.2.3")
     return tuple(int(part) for part in match.groups())
 
 
@@ -74,6 +78,17 @@ def rust_flags(root):
                        for path, name in [(root, "/src"), (cargo_home, "/cargo")])
 
 
+def check_manifest(path, manifest):
+    missing = [field for field in REQUIRED_FIELDS if manifest.get(field) is None]
+    if missing:
+        raise ValueError(f"{path} is incomplete. Missing: {', '.join(missing)}")
+    for field in ("version", "minBillCraftVersion"):
+        try:
+            parse_version(str(manifest[field]))
+        except ValueError as error:
+            raise ValueError(f"{path} has an invalid {field}. {error}") from error
+
+
 def discover(source):
     """Return the folder and manifest of every plugin in source."""
     plugins = []
@@ -88,6 +103,7 @@ def discover(source):
         plugin_id = manifest.get("id") if isinstance(manifest, dict) else None
         if plugin_id != folder.name:
             raise ValueError(f"Plugin folder {folder} does not match its manifest ID {plugin_id!r}")
+        check_manifest(folder / "manifest.json", manifest)
         plugins.append((folder, manifest))
     if not plugins:
         raise ValueError(f"No plugin folders found in {source}")
