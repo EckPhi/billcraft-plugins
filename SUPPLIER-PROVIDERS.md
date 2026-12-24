@@ -11,9 +11,13 @@ review the requested endpoint. Run lookups from **Supplier evidence** in invoice
 
 Both interfaces are free. GISA v1 requires BillCraft with named HTTPS endpoint support.
 Firmenbuch HVD also requires SOAP and host API-key support and a [JustizOnline IWG grant](https://justizonline.gv.at/jop/web/iwg) for the intended use.
-Configure the following entry in BillCraft's host-only `BILLCRAFT_SUPPLIER_HTTPS_GRANTS`
-environment variable. Use the actual organization ID and supply the key through deployment
-secrets.
+In BillCraft versions after 2.8.0, open **Organization settings** on the installed provider in
+**Settings → Provider Plugins**, enter the approved JustizOnline HVD key under **API key**, and
+save it before you activate the provider. Each organization has its own key.
+
+In BillCraft 2.8.0, or to provide the key through deployment secrets, configure the following entry
+in BillCraft's host-only `BILLCRAFT_SUPPLIER_HTTPS_GRANTS` environment variable with the actual
+organization ID. A key saved in the settings takes precedence.
 
 ```json
 [
