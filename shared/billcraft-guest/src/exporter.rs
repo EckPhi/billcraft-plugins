@@ -1,8 +1,94 @@
 //! Exporter ABI 1.
 use serde_json::{json, Value};
 
-/// The export reference or an error message for the user.
-pub type Reply = Result<String, String>;
+/// The export reference, or why the export failed.
+pub type Reply = Result<String, Failure>;
+
+const PARTIAL_DELIVERY: &str = "partial_delivery";
+
+/// A failed export. Text converts to a failure without a code, and BillCraft then works out from
+/// the requests whether the recipient may have a record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    message: String,
+    code: Option<String>,
+    reference: Option<String>,
+}
+
+impl<T: Into<String>> From<T> for Failure {
+    fn from(message: T) -> Self {
+        Self {
+            message: message.into(),
+            code: None,
+            reference: None,
+        }
+    }
+}
+
+impl Failure {
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: Some(code.into()),
+            ..message.into().into()
+        }
+    }
+
+    /// The service answered with an unexpected status. A 2xx status gets no code, because the
+    /// service accepted the request and may have created a record.
+    pub fn rejected(status: u64, message: impl Into<String>) -> Self {
+        match status {
+            200..=299 => message.into().into(),
+            _ => Self::new(status_code(status), message),
+        }
+    }
+
+    /// The recipient already has the record `reference`, but it is incomplete.
+    pub fn partial_delivery(message: impl Into<String>, reference: &str) -> Self {
+        Self {
+            reference: Some(reference.into()),
+            ..Self::new(PARTIAL_DELIVERY, message)
+        }
+    }
+
+    /// For a request that never leaves a record, such as a temporary upload: replaces
+    /// `partial_delivery` with `temporary_failure`.
+    pub fn without_record(self) -> Self {
+        if self.code.as_deref() == Some(PARTIAL_DELIVERY) {
+            Self::new("temporary_failure", self.message)
+        } else {
+            self
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    fn into_json(self) -> Value {
+        let mut reply = json!({"error": self.message});
+        if let Some(code) = self.code {
+            reply["code"] = code.into();
+        }
+        if let Some(reference) = self.reference {
+            reply["reference"] = reference.into();
+        }
+        reply
+    }
+}
+
+/// Maps an HTTP status to a failure code, like `status_code` in BillCraft's `exporters/src/lib.rs`.
+/// A gateway that timed out (504, 524) had passed the request on.
+fn status_code(status: u64) -> &'static str {
+    match status {
+        401 | 403 | 407 => "authentication_failed",
+        300..=399 | 404 | 405 | 410 => "invalid_configuration",
+        429 => "rate_limited",
+        504 | 524 => PARTIAL_DELIVERY,
+        502 | 503 => "service_unavailable",
+        408 | 425 | 500..=599 => "temporary_failure",
+        _ => "permanent_failure",
+    }
+}
 
 /// Exports the Wasm entry points of an exporter.
 ///
@@ -25,7 +111,7 @@ pub fn run(
     deliver: impl FnOnce(&Value) -> Reply,
 ) -> Vec<u8> {
     let result = serde_json::from_slice(input)
-        .map_err(|_| "Invalid exporter input".into())
+        .map_err(|_| Failure::from("Invalid exporter input"))
         .and_then(|input| match operation {
             0 => Ok("Valid".into()),
             1 => test(),
@@ -33,7 +119,7 @@ pub fn run(
         });
     let reply = match result {
         Ok(reference) => json!({"reference": reference}),
-        Err(error) => json!({"error": error}),
+        Err(failure) => failure.into_json(),
     };
     serde_json::to_vec(&reply).unwrap()
 }
@@ -49,17 +135,20 @@ pub fn document(input: &Value) -> (&Value, &str) {
 }
 
 /// Sends a request to an endpoint declared in the manifest's `hostCapability`.
-pub fn http(endpoint: &str, body: Value, multipart: Value) -> Result<Value, String> {
+pub fn http(endpoint: &str, body: Value, multipart: Value) -> Result<Value, Failure> {
     exchange(json!({"op":"http", "endpoint":endpoint, "json":body, "multipart":multipart}))
 }
 
-/// Sends any request that the manifest's `hostCapability` permits.
-pub fn exchange(request: Value) -> Result<Value, String> {
+/// Sends any request that the manifest's `hostCapability` permits. A failure keeps the host's code.
+pub fn exchange(request: Value) -> Result<Value, Failure> {
     let reply = host_call(&serde_json::to_vec(&request).unwrap())?;
     let result: Value =
         serde_json::from_slice(&reply).map_err(|_| "Invalid exporter host response")?;
     if let Some(error) = result["error"].as_str() {
-        return Err(error.into());
+        return Err(Failure {
+            code: result["code"].as_str().map(Into::into),
+            ..error.into()
+        });
     }
     Ok(result)
 }
@@ -179,10 +268,75 @@ mod tests {
 
     #[test]
     fn host_errors_become_export_errors() {
-        let (result, requests) = with_host([json!({"error": "denied"})], || {
-            http("send", Value::Null, Value::Null)
-        });
-        assert_eq!(result, Err("denied".into()));
-        assert_eq!(requests[0]["endpoint"], "send");
+        for (reply, expected) in [
+            (json!({"error": "denied"}), Failure::from("denied")),
+            (
+                json!({"error": "down", "code": "service_unavailable"}),
+                Failure::new("service_unavailable", "down"),
+            ),
+            (
+                json!({"error": "new", "code": "added_later"}),
+                Failure::new("added_later", "new"),
+            ),
+        ] {
+            let (result, requests) = with_host([reply], || http("send", Value::Null, Value::Null));
+            assert_eq!(result, Err(expected));
+            assert_eq!(requests[0]["endpoint"], "send");
+        }
+    }
+
+    #[test]
+    fn returns_only_the_known_failure_fields() {
+        for (failure, expected) in [
+            (Failure::from("no"), json!({"error": "no"})),
+            (
+                Failure::new("rate_limited", "no"),
+                json!({"error": "no", "code": "rate_limited"}),
+            ),
+            (
+                Failure::partial_delivery("no", "v1"),
+                json!({"error": "no", "code": "partial_delivery", "reference": "v1"}),
+            ),
+        ] {
+            let output = run(2, b"{}", || Ok("".into()), |_| Err(failure));
+            let output: Value = serde_json::from_slice(&output).unwrap();
+            assert_eq!(output, expected);
+        }
+    }
+
+    #[test]
+    fn maps_statuses_to_codes() {
+        for (code, statuses) in [
+            ("authentication_failed", &[401, 403, 407][..]),
+            ("invalid_configuration", &[300, 302, 399, 404, 405, 410]),
+            ("rate_limited", &[429]),
+            ("partial_delivery", &[504, 524]),
+            ("service_unavailable", &[502, 503]),
+            ("temporary_failure", &[408, 425, 500, 501, 599]),
+            ("permanent_failure", &[0, 400, 409, 413, 422, 600]),
+        ] {
+            for status in statuses {
+                assert_eq!(
+                    Failure::rejected(*status, "no"),
+                    Failure::new(code, "no"),
+                    "{status}"
+                );
+            }
+        }
+        for status in [200, 202, 204, 299] {
+            assert_eq!(Failure::rejected(status, "no"), Failure::from("no"));
+        }
+    }
+
+    #[test]
+    fn requests_without_a_record_are_never_partial_deliveries() {
+        let temporary = Failure::new("temporary_failure", "no");
+        assert_eq!(
+            Failure::partial_delivery("no", "v1").without_record(),
+            temporary
+        );
+        for failure in [Failure::from("no"), Failure::new("rate_limited", "no")] {
+            assert_eq!(failure.clone().without_record(), failure);
+        }
     }
 }

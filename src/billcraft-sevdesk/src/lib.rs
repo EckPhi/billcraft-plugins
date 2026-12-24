@@ -1,5 +1,5 @@
 use billcraft_guest::exporter::{
-    attachment, document, http, response_json, shortened, status, text, Reply,
+    attachment, document, http, response_json, shortened, status, text, Failure, Reply,
 };
 use serde_json::{json, Value};
 
@@ -11,17 +11,26 @@ fn test_connection() -> Reply {
 
 fn deliver(input: &Value) -> Reply {
     let (doc, id) = document(input);
-    let uploaded = http("upload", Value::Null, attachment(&doc["filename"]))?;
+    // The upload is temporary, so a failure before the voucher is saved never leaves a record.
+    let uploaded = http("upload", Value::Null, attachment(&doc["filename"]))
+        .map_err(Failure::without_record)?;
     if status(&uploaded) >= 300 {
-        return Err(format!(
-            "sevdesk upload failed: {}",
-            shortened(text(&uploaded["text"]), 100)
-        ));
+        return Err(Failure::rejected(
+            status(&uploaded),
+            format!(
+                "sevdesk upload failed: {}",
+                shortened(text(&uploaded["text"]), 100)
+            ),
+        )
+        .without_record());
     }
     let upload = response_json(&uploaded);
-    let filename = upload["objects"]["filename"]
-        .as_str()
-        .ok_or("sevdesk upload did not return filename")?;
+    let filename = upload["objects"]["filename"].as_str().ok_or_else(|| {
+        Failure::new(
+            "temporary_failure",
+            "sevdesk upload did not return filename",
+        )
+    })?;
     let date = chrono::NaiveDate::parse_from_str(text(&doc["date"]), "%Y-%m-%d")
         .map(|date| date.format("%d.%m.%Y").to_string())
         .unwrap_or_default();
@@ -48,9 +57,12 @@ fn deliver(input: &Value) -> Reply {
     }
     let saved = http("save", body, Value::Null)?;
     if !matches!(status(&saved), 200 | 201) {
-        return Err(format!(
-            "sevdesk voucher creation failed: {}",
-            shortened(text(&saved["text"]), 100)
+        return Err(Failure::rejected(
+            status(&saved),
+            format!(
+                "sevdesk voucher creation failed: {}",
+                shortened(text(&saved["text"]), 100)
+            ),
         ));
     }
     let result = response_json(&saved);
@@ -130,12 +142,79 @@ mod tests {
         assert_eq!(body["voucherPosSave"][0]["taxRate"], 19.0);
     }
 
+    fn failure(replies: impl IntoIterator<Item = Value>) -> Failure {
+        with_host(replies, || deliver(&input())).0.unwrap_err()
+    }
+
+    fn save_failure(reply: Value) -> Failure {
+        failure([
+            json!({"status": 200, "text": r#"{"objects":{"filename":"stored.pdf"}}"#}),
+            reply,
+        ])
+    }
+
     #[test]
-    fn reports_failed_requests() {
-        let (result, _) = with_host([json!({"status": 401, "text": "denied"})], || {
-            deliver(&input())
-        });
-        assert_eq!(result, Err("sevdesk upload failed: denied".into()));
+    fn failed_uploads_are_never_partial_deliveries() {
+        for (status, code) in [
+            (400, "permanent_failure"),
+            (401, "authentication_failed"),
+            (429, "rate_limited"),
+            (503, "service_unavailable"),
+            (504, "temporary_failure"),
+            (524, "temporary_failure"),
+        ] {
+            assert_eq!(
+                failure([json!({"status": status, "text": "denied"})]),
+                Failure::new(code, "sevdesk upload failed: denied")
+            );
+        }
+        for (host, code) in [
+            ("service_unavailable", "service_unavailable"),
+            ("partial_delivery", "temporary_failure"),
+        ] {
+            assert_eq!(
+                failure([json!({"error": "no answer", "code": host})]),
+                Failure::new(code, "no answer")
+            );
+        }
+        assert_eq!(failure([json!({"error": "denied"})]), "denied".into());
+        assert_eq!(
+            failure([json!({"status": 200, "text": "{}"})]),
+            Failure::new(
+                "temporary_failure",
+                "sevdesk upload did not return filename"
+            )
+        );
+    }
+
+    #[test]
+    fn rejected_vouchers_get_the_code_of_their_status() {
+        for (status, code) in [
+            (401, "authentication_failed"),
+            (422, "permanent_failure"),
+            (429, "rate_limited"),
+            (503, "service_unavailable"),
+            (504, "partial_delivery"),
+        ] {
+            assert_eq!(
+                save_failure(json!({"status": status, "text": "bad"})),
+                Failure::new(code, "sevdesk voucher creation failed: bad")
+            );
+        }
+        // sevdesk accepted the request, so BillCraft has to assume that a voucher exists.
+        assert_eq!(
+            save_failure(json!({"status": 202, "text": "later"})),
+            "sevdesk voucher creation failed: later".into()
+        );
+    }
+
+    #[test]
+    fn unanswered_saves_keep_the_code_of_the_host() {
+        assert_eq!(
+            save_failure(json!({"error": "no answer", "code": "partial_delivery"})),
+            Failure::new("partial_delivery", "no answer")
+        );
+        assert_eq!(save_failure(json!({"error": "denied"})), "denied".into());
     }
 
     #[test]

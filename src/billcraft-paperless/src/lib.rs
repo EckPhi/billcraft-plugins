@@ -1,4 +1,4 @@
-use billcraft_guest::exporter::{document, http, shortened, status, text, Reply};
+use billcraft_guest::exporter::{document, http, shortened, status, text, Failure, Reply};
 use serde_json::{json, Value};
 
 billcraft_guest::exporter!(test_connection, deliver);
@@ -7,7 +7,7 @@ fn test_connection() -> Reply {
     match status(&http("probe", Value::Null, Value::Null)?) {
         401 | 403 => Err("Invalid API token".into()),
         200..=299 => Ok("Connected".into()),
-        code => Err(format!("Connection failed with status {code}")),
+        code => Err(format!("Connection failed with status {code}").into()),
     }
 }
 
@@ -31,9 +31,12 @@ fn deliver(input: &Value) -> Reply {
     let body = text(&response["text"]);
     let code = status(&response);
     if !(200..300).contains(&code) {
-        return Err(format!(
-            "Paperless request failed with status {code}: {}",
-            shortened(body, 500)
+        return Err(Failure::rejected(
+            code,
+            format!(
+                "Paperless request failed with status {code}: {}",
+                shortened(body, 500)
+            ),
         ));
     }
     Ok(body.trim_matches('"').into())
@@ -74,10 +77,37 @@ mod tests {
                 "fields": {"title": "Example & Co - INV/1", "created": "2026-12-24"},
             })
         );
-        let (result, _) = with_host([json!({"status": 500, "text": "down"})], || deliver(&input));
-        assert_eq!(
-            result,
-            Err("Paperless request failed with status 500: down".into())
-        );
+    }
+
+    #[test]
+    fn failed_uploads_return_a_code() {
+        let failure = |reply| {
+            let input = json!({"documents": [{"id": "d1"}]});
+            with_host([reply], || deliver(&input)).0.unwrap_err()
+        };
+        for (status, code) in [
+            (302, "invalid_configuration"),
+            (400, "permanent_failure"),
+            (401, "authentication_failed"),
+            (429, "rate_limited"),
+            (500, "temporary_failure"),
+            (503, "service_unavailable"),
+            (504, "partial_delivery"),
+        ] {
+            assert_eq!(
+                failure(json!({"status": status, "text": "down"})),
+                Failure::new(
+                    code,
+                    format!("Paperless request failed with status {status}: down")
+                )
+            );
+        }
+        for code in ["service_unavailable", "partial_delivery"] {
+            assert_eq!(
+                failure(json!({"error": "no answer", "code": code})),
+                Failure::new(code, "no answer")
+            );
+        }
+        assert_eq!(failure(json!({"error": "denied"})), "denied".into());
     }
 }
