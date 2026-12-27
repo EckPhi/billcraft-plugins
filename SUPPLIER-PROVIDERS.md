@@ -46,7 +46,8 @@ number as you entered it and joins the address into one line. It returns a resul
 sent the same number, including the check letter.
 
 BillCraft adds the comparison with the invoice, such as **matching** or **conflicting**. It does not come
-from the register. The result contains no VAT evidence.
+from the register. The extract applies only to the day of the lookup, so BillCraft shows **inconclusive**
+if the invoice has another date. Compare the values yourself then. The result contains no VAT evidence.
 
 If BillCraft shows "The provider could not complete the lookup", the cause can be a rejected API key, an
 outage, an unknown number or an unreadable reply. BillCraft shows the same message for each of them.
