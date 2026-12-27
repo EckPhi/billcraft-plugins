@@ -65,14 +65,20 @@ Publish an index with a new `schemaVersion` at a new URL, and keep the current o
 released versions. They also depend on the current index URL and the publisher identity below, and
 reject an index larger than 2 MiB.
 
-## Removing a plugin
+## Removing a plugin or a release
 
 The index keeps every plugin that it has listed, even if its source is missing from a build. To
 remove one, delete its source and add its ID to `catalog-removed.json`. The build fails if a listed
 ID still has a package.
 
-Keep the ID in the list and do not reuse it. Its GitHub releases stay available for existing
-links.
+To remove single releases, add each one as `<id>@<version>`, for example `gisa-v1@0.1.2`. The
+plugin needs at least one other release, and the build fails if a listed version is the current one.
+BillCraft offers the newest compatible release, so also list older releases that should not be
+offered instead. If the remaining releases need a newer BillCraft, older versions name the version to
+install. Installed copies of a removed release keep working.
+
+Keep the entries in the list and do not reuse a removed ID or version. The GitHub releases stay
+available for existing links.
 
 ## Publishing and verifying
 
