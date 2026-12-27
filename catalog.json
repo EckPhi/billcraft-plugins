@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generation": 4,
+  "generation": 5,
   "plugins": [
     {
       "id": "billcraft-lexware",
@@ -315,6 +315,22 @@
         }
       ],
       "name": "oekostrom AG"
+    },
+    {
+      "id": "vies",
+      "kind": "supplier-data-provider",
+      "releases": [
+        {
+          "version": "0.1.0",
+          "minBillCraftVersion": "2.9.0",
+          "packageSchemaVersion": 2,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/vies-v0.1.0/vies.zip",
+          "sha256": "5282593e65f1d7b9d643c232e7708e3ff74afd83102cb3634787d0d4fefa303d",
+          "contractVersion": 2,
+          "wasmAbiVersion": 1
+        }
+      ],
+      "name": "VIES VAT check"
     }
   ]
 }
