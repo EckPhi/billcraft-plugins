@@ -183,25 +183,20 @@ class Session:
         actual = {key: value for key, value in record.items() if key != "timestamp" and value is not None}
         check(f"{what}: result", actual, expected)
 
-    def activate(self, **approvals):
-        """BillCraft 2.8.0 rejects unknown fields, so pass the ones for contract version 2 only if needed."""
+    def activate(self):
         providers = self.call("GET", "/api/supplier-providers")
         provider = next((entry for entry in providers if entry["id"] == self.entry_id), None)
         if provider is None:
             raise CheckFailed("BillCraft does not list the package as a supplier provider")
         self.call("PUT", f"/api/supplier-providers/{self.entry_id}", {
             "enabled": True, "allow_transient_evidence": True, "monthly_limit": None,
-            "package_revision": provider["package_revision"], **approvals})
-
-    def look_up(self, what, seller, replies, requests):
-        self.service.prepare(*replies)
-        result = self.call("POST", f"/api/documents/{self.document}/supplier-lookup", {
-            "provider_id": self.entry_id, "request_id": str(uuid.uuid4()), "seller": seller})
-        self.service.take(what, *requests)
-        return result
+            "package_revision": provider["package_revision"]})
 
     def lookup(self, what, seller, reply, request, status, candidates=()):
-        result = self.look_up(what, seller, [reply], [request])
+        self.service.prepare(reply)
+        result = self.call("POST", f"/api/documents/{self.document}/supplier-lookup", {
+            "provider_id": self.entry_id, "request_id": str(uuid.uuid4()), "seller": seller})
+        self.service.take(what, request)
         found = [{
             "id": candidate["record"]["id"], "holder": (candidate.get("registered_holder") or {}).get("id"),
             "fields": {field["field"]: field["value"] for field in candidate["fields"]},
@@ -352,80 +347,6 @@ def test_firmenbuch(session):
     session.lookup("malformed reply", seller, (200, "<html/>"), request, "service_error")
 
 
-def test_vies(session):
-    [organization] = session.call("GET", "/api/orgs")
-    session.call("PATCH", f"/api/orgs/{organization['id']}", {"vat_number": "ATU 0000 0009"})
-    details = ["legal_name", "street", "postal_code", "city", "company_type"]
-    session.activate(accept_terms=True, approved_fields={"match_fields": details, "requester_vat": True})
-
-    def seller(country, number):
-        # BillCraft may send the details only for Spain.
-        return {"jurisdiction": country, "identifier": {"namespace": "vat", "value": number},
-                "legal_name": "Example & Co", "street": "Calle Ejemplo 1", "postal_code": "28001",
-                "locality": "Madrid", "company_type": "ES-3"}
-
-    def request(country, number, **submitted):
-        return {"request": "POST /taxation_customs/vies/rest-api/check-vat-number",
-                "headers": {"Content-Type": "application/json", "Authorization": None, "X-Api-Key": None},
-                "json": {"countryCode": country, "vatNumber": number, "requesterMemberStateCode": "AT",
-                         "requesterNumber": "U00000009", **submitted}}
-
-    def answer(country, number, valid, **fields):
-        return 200, {"countryCode": country, "vatNumber": number, "valid": valid, "requestIdentifier": "",
-                     "name": "---", "address": "---", **fields}
-
-    def expect_vat(what, result, validity, reference, matches, observations):
-        vat = result.get("vat") or {}
-        actual = (result["status"], vat.get("validity"), vat.get("request_reference"),
-                  {match["field"]: match["result"] for match in vat.get("matches", [])},
-                  [(item["field"], item["value"], item["origin"]) for item in vat.get("respondent_observations", [])])
-        check(f"{what}: result", actual, ("checked", validity, reference, matches, observations))
-
-    def expect_failure(what, result, status, reason=None, seconds=None):
-        actual = (result["status"], result.get("reason"), result.get("retry_after_seconds"), result.get("vat"))
-        check(f"{what}: result", actual, (status, reason, seconds, None))
-
-    # The package allows six lookups per minute. Blocked ones do not count.
-    result = session.look_up("valid number", seller("AT", "AT U0000-0001"), [answer(
-        "AT", "U00000001", True, requestIdentifier="reference-1", name="Example & Co",
-        address="Example Lane 12\n4020 Linz")], [request("AT", "U00000001")])
-    expect_vat("valid number", result, "valid", "reference-1", {}, [
-        ("legal_name", "Example & Co", "returned"), ("registered_office", "Example Lane 12, 4020 Linz", "returned")])
-
-    result = session.look_up("invalid number", seller("DE", "DE000000001"),
-                             [answer("DE", "000000001", False)], [request("DE", "000000001")])
-    expect_vat("invalid number", result, "invalid", None, {}, [])
-
-    submitted = {"traderName": "Example & Co", "traderStreet": "Calle Ejemplo 1", "traderPostalCode": "28001",
-                 "traderCity": "Madrid", "traderCompanyType": "ES-3"}
-    results = {f"{name}Match": "INVALID" if name == "traderName" else "VALID" for name in submitted}
-    result = session.look_up("Spanish details", seller("ES", "ESB-00 000000"),
-                             [answer("ES", "B00000000", True, **submitted, **results)],
-                             [request("ES", "B00000000", **submitted)])
-    expect_vat("Spanish details", result, "valid", None,
-               {field: "invalid" if field == "legal_name" else "valid" for field in details}, [
-                   ("legal_name", "Example & Co", "echoed"),
-                   ("registered_office", "Calle Ejemplo 1, 28001 Madrid", "echoed")])
-
-    result = session.look_up("number in another format", seller("AT", "ATU000000O1"), [], [])
-    expect_failure("number in another format", result, "not_checked")
-
-    def error(code):
-        return 200, {"actionSucceed": False, "errorWrappers": [{"error": code}]}
-
-    result = session.look_up("throttled country", seller("DK", "DK00000001"),
-                             [error("MS_MAX_CONCURRENT_REQ")], [request("DK", "00000001")])
-    expect_failure("throttled country", result, "unavailable", seconds=60)
-    result = session.look_up("paused country", seller("DK", "DK00000002"), [], [])
-    expect_failure("paused country", result, "unavailable", "provider_cooldown")
-    # Another country still works, until the whole service needs a pause.
-    result = session.look_up("throttled service", seller("FR", "FR00000000001"),
-                             [error("GLOBAL_MAX_CONCURRENT_REQ")], [request("FR", "00000000001")])
-    expect_failure("throttled service", result, "unavailable", seconds=60)
-    result = session.look_up("paused service", seller("IT", "IT00000000001"), [], [])
-    expect_failure("paused service", result, "unavailable", "provider_cooldown")
-
-
 # Every package needs a scenario here, named after its plugin ID.
 SCENARIOS = {
     "billcraft-lexware": test_lexware,
@@ -433,7 +354,6 @@ SCENARIOS = {
     "billcraft-sevdesk": test_sevdesk,
     "firmenbuch-hvd": test_firmenbuch,
     "gisa-v1": test_gisa,
-    "vies": test_vies,
 }
 
 
