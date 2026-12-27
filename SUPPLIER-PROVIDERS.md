@@ -59,6 +59,8 @@ code such as `ES-3`.
 - **Valid:** this confirms the number, not the supplier's name or address. Compare those separately.
   Correct companies can be registered under a slightly different name.
 - **Rejected detail in Spain:** this applies only to that detail. The number can still be valid.
+- **Confirmed name in Spain:** small spelling differences can still count as a match. In one test, VIES
+  confirmed a name with an extra letter. Compare the spelling yourself.
 - **Repeated from the request:** VIES returned what BillCraft sent, which confirms nothing.
 - **Invalid:** compare the number with the invoice first, because a misread character has the same
   effect. The supplier may also not be registered for trade between EU countries yet.
