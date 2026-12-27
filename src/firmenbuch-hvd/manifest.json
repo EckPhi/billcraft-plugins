@@ -2,7 +2,7 @@
   "id": "firmenbuch-hvd",
   "name": "Austrian Firmenbuch HVD",
   "version": "0.2.0",
-  "minBillCraftVersion": "2.9.0",
+  "minBillCraftVersion": "2.10.0",
   "kind": "supplier-data-provider",
   "schemaVersion": 2,
   "contractVersion": 1,

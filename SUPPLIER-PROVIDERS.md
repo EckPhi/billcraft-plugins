@@ -1,7 +1,8 @@
 # Supplier evidence providers
 
 1. In BillCraft, open **Settings → Provider Plugins** and install the package from the built-in
-   **BillCraft Plugins** store. You do not need to add a source.
+   **BillCraft Plugins** store. You do not need to add a source. From BillCraft 2.10.0, confirm the
+   service terms first if the package declares them.
 2. Select the organization and open **Organization settings** on the installed provider.
    BillCraft 2.8.0 calls this **Organization activation**.
 3. For Firmenbuch HVD, enter your JustizOnline HVD key under **API key** and select
@@ -20,7 +21,7 @@
 | [Austrian Firmenbuch HVD](src/firmenbuch-hvd/manifest.json) | Firmenbuch number, including the check letter | Official legal name and registered business address from the current short extract |
 | [VIES VAT check](src/vies/manifest.json) | VAT number from an EU country or Northern Ireland, with its country prefix | Whether the number is valid, and the name, address or match results that the country supplies |
 
-All three interfaces are free. GISA requires BillCraft 2.8.0 or later. Firmenbuch HVD and VIES require 2.9.0 or later. Firmenbuch HVD also requires an approved JustizOnline application.
+All three interfaces are free. GISA requires BillCraft 2.8.0 or later. VIES requires 2.9.0 or later, and Firmenbuch HVD requires 2.10.0 or later. Firmenbuch HVD also requires an approved JustizOnline application.
 
 ## Firmenbuch HVD
 
