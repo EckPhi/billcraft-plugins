@@ -77,6 +77,38 @@ class ScenarioTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "No packages"):
                 checks.read_packages(folder, "3.0.0")
 
+    def test_terms_are_confirmed_only_if_billcraft_asks(self):
+        manifest = {"terms": {"notice": "Needs an account."}, "hostCapability": {"kind": "local"}}
+        review = {"terms": manifest["terms"], "host_capability": manifest["hostCapability"], "package_revision": "r1"}
+        asked = (409, {"error": "Confirm the terms", "terms_review": review})
+        first = {"source": "s", "file": "a.zip"}
+        confirmed = {**first, "accept_terms": True, "package_revision": "r1"}
+
+        def install(*replies):
+            replies, requests = list(replies), []
+
+            class Client:
+                def request(self, method, path, body):
+                    requests.append(dict(body))
+                    return replies.pop(0)
+
+            try:
+                return checks.install(Client(), "s", "a.zip", manifest), requests
+            except checks.CheckFailed as error:
+                return str(error), requests
+
+        self.assertEqual(install((200, {"id": "a"})), ({"id": "a"}, [first]))
+        self.assertEqual(install(asked, (200, {"id": "a"})), ({"id": "a"}, [first, confirmed]))
+        other = (409, {"terms_review": {**review, "terms": {"notice": "Other"}}})
+        for replies, error, requests in [
+            ([(409, {"error": "busy"})], "status 409", [first]),
+            ([other], "reviewed terms", [first]),
+            ([asked, (400, {"error": "changed"})], "status 400", [first, confirmed]),
+        ]:
+            message, sent = install(*replies)
+            self.assertIn(error, message)
+            self.assertEqual(sent, requests)
+
     def test_requests_must_match(self):
         service = checks.Service()
         self.addCleanup(service.close)

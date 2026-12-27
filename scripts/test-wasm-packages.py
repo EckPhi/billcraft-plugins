@@ -502,13 +502,31 @@ def add_document(client):
     return document["id"]
 
 
+def install(client, source, file, manifest):
+    """Install a package and confirm its service terms if BillCraft asks for them.
+
+    BillCraft asks since 2.10.0. Older versions install the package with the first request.
+    """
+    path, request = "/api/plugins/install", {"source": source, "file": file}
+    status, reply = client.request("POST", path, request)
+    if status == 409 and isinstance(reply, dict) and "terms_review" in reply:
+        review = reply["terms_review"]
+        check("reviewed terms", review["terms"], manifest.get("terms"))
+        check("reviewed destinations", review["host_capability"], manifest["hostCapability"])
+        request.update(accept_terms=True, package_revision=review["package_revision"])
+        status, reply = client.request("POST", path, request)
+    if status != 200:
+        raise CheckFailed(f"POST {path} failed with status {status}: {reply}")
+    return reply
+
+
 def test_package(client, source, path, manifest, service, document):
     listed = call(client, "GET", f"/api/plugins/catalog?source={source}")["plugins"]
     entry = next((entry for entry in listed if entry["file"] == path.name), None)
     if entry is None:
         raise CheckFailed("BillCraft does not list the package")
     check("compatibility", entry["incompatibility"], None)
-    plugin = call(client, "POST", "/api/plugins/install", {"source": source, "file": path.name})
+    plugin = install(client, source, path.name, manifest)
     check("installed version", plugin["version"], manifest["version"])
     # Lookups are only offered for invoices that are still under review.
     status = "pending" if manifest["kind"] == "supplier-data-provider" else "accepted"
