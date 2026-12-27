@@ -1,8 +1,8 @@
 {
   "id": "firmenbuch-hvd",
   "name": "Austrian Firmenbuch HVD",
-  "version": "0.1.3",
-  "minBillCraftVersion": "2.8.0",
+  "version": "0.2.0",
+  "minBillCraftVersion": "2.9.0",
   "kind": "supplier-data-provider",
   "schemaVersion": 2,
   "contractVersion": 1,
@@ -36,5 +36,10 @@
     ]
   },
   "description": "Official Austrian company name and registered business address by Firmenbuch number.",
-  "homepage": "https://justizonline.gv.at/jop/web/iwg"
+  "homepage": "https://justizonline.gv.at/jop/web/iwg",
+  "terms": {
+    "url": "https://justizonline.gv.at/jop/web/iwg/terms",
+    "notice": "Firmenbuch HVD is provided by the Republic of Austria, represented by the Ministry of Justice (BMJ). Each lookup sends the Firmenbuch number from your server to JustizOnline. You need an approved JustizOnline application and your own API key. The right of use is not transferable, except to affiliated companies that commit to the terms. Do not pass essentially unchanged raw data to unaffiliated companies. If you reuse the data, name the source, clearly mark changes and additions, and comply with data protection law. The BMJ may ask for free access to check your use, and may end it with 30 days' notice for good cause.",
+    "checkedOn": "2026-12-27"
+  }
 }

@@ -5,6 +5,11 @@ use serde_json::{json, Value};
 const SOAP: &str = "http://www.w3.org/2003/05/soap-envelope";
 const REQ: &str = "ns://firmenbuch.justiz.gv.at/Abfrage/v2/AuszugRequest";
 const RES: &str = "ns://firmenbuch.justiz.gv.at/Abfrage/v2/AuszugResponse";
+/// The reuse terms require this credit, and a visible note of every change or addition.
+/// BillCraft shows the source above each record.
+const SOURCE: &str = "Republic of Austria, represented by the Ministry of Justice (BMJ), \
+    Firmenbuch HVD. Changed: number format, address joined into one line. \
+    Comparison added by BillCraft";
 
 billcraft_guest::supplier!(include_str!("../manifest.json"), |input| lookup(
     input,
@@ -159,7 +164,7 @@ fn extract_response(
             ))
         })
         .collect();
-    let record = json!({"source":"Austrian Firmenbuch (BMJ HVD)","jurisdiction":"AT",
+    let record = json!({"source":SOURCE,"jurisdiction":"AT",
         "namespace":"firmenbuch","id":actual,"kind":"legal_entity"});
     let observation = |field, value: &str| {
         json!({"field":field,"value":value,
@@ -209,6 +214,13 @@ mod tests {
             result["candidates"][0]["observations"][2]["value"],
             "Example Lane 12, 1010 Wien"
         );
+        let candidate = &result["candidates"][0];
+        let source = candidate["record"]["source"].as_str().unwrap();
+        assert!(source.contains("Republic of Austria, represented by the Ministry of Justice"));
+        assert!(source.contains("Changed: number format, address joined into one line."));
+        for observation in candidate["observations"].as_array().unwrap() {
+            assert_eq!(observation["provenance"], candidate["record"]);
+        }
         assert!(result["vat"].is_null());
     }
 
@@ -241,5 +253,6 @@ mod tests {
          <s:Body><f:AUSZUG_V2_RESPONSE f:FNR="12345a" f:STICHTAG="2026-12-23"/></s:Body></s:Envelope>"#
         );
         assert!(extract_response(&reply, "12346a", "12346a", "", "2026-12-23").is_none());
+        assert!(extract_response("<html/>", "12345a", "12345a", "", "2026-12-23").is_none());
     }
 }
