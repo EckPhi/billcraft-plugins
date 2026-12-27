@@ -183,15 +183,23 @@ class Session:
         actual = {key: value for key, value in record.items() if key != "timestamp" and value is not None}
         check(f"{what}: result", actual, expected)
 
-    def activate(self, **approvals):
-        """BillCraft 2.8.0 rejects unknown fields, so pass the ones for contract version 2 only if needed."""
+    def activation(self, **approvals):
+        """BillCraft 2.8.0 rejects unknown fields, so pass the ones for terms and contract version 2 only if needed."""
         providers = self.call("GET", "/api/supplier-providers")
         provider = next((entry for entry in providers if entry["id"] == self.entry_id), None)
         if provider is None:
             raise CheckFailed("BillCraft does not list the package as a supplier provider")
-        self.call("PUT", f"/api/supplier-providers/{self.entry_id}", {
+        return f"/api/supplier-providers/{self.entry_id}", {
             "enabled": True, "allow_transient_evidence": True, "monthly_limit": None,
-            "package_revision": provider["package_revision"], **approvals})
+            "package_revision": provider["package_revision"], **approvals}
+
+    def activate(self, **approvals):
+        self.call("PUT", *self.activation(**approvals))
+
+    def expect_terms_required(self):
+        status, reply = self.client.request("PUT", *self.activation())
+        if status != 400 or "terms" not in str(reply):
+            raise CheckFailed(f"activation without accepting the terms: got status {status}: {reply}")
 
     def look_up(self, what, seller, replies, requests):
         self.service.prepare(*replies)
@@ -301,10 +309,24 @@ def test_gisa(session):
         <GISAZahl>123</GISAZahl><Inhaber><JurPerson><Firmenname>Example &amp; Co</Firmenname>
         <FBNummer>123456a</FBNummer></JurPerson></Inhaber><Standort><Strasse>Example Lane</Strasse>
         <Hausnummer>12</Hausnummer><PLZ>4020</PLZ><Ort>Linz</Ort></Standort></Gewerbe></GewerbeResponse>"""
-    session.activate()
+    session.expect_terms_required()
+    session.activate(accept_terms=True)
     session.lookup("match", seller, (200, match), request, "candidates", [{
         "id": "123", "holder": "123456a", "fields": {
             "identifier": "000123", "legal_name": "Example & Co", "trade_location": "Example Lane 12, 4020 Linz"}}])
+    # Another trade of the same holder is a separate record. GISA sends missing values as empty elements.
+    other = {**seller, "identifier": {"namespace": "gisa", "value": "456"}}
+    unlinked = match.replace("<GISAZahl>123<", "<GISAZahl>456<").replace(
+        "<FBNummer>123456a</FBNummer>", "<FBNummer/>").replace("Linz", "Leonding")
+    session.lookup("second trade without a Firmenbuch number", other, (200, unlinked),
+                   {**request, "body": request["body"].replace("000123", "456")}, "candidates", [{
+                       "id": "456", "holder": None, "fields": {
+                           "identifier": "456", "legal_name": "Example & Co",
+                           "trade_location": "Example Lane 12, 4020 Leonding"}}])
+    # The package allows six lookups per minute, which this scenario uses up.
+    session.lookup("inactive trade", seller,
+                   (200, "<GewerbeResponse><Status><Code>1</Code></Status></GewerbeResponse>"),
+                   request, "inactive")
     session.lookup("no result", seller,
                    (200, "<GewerbeResponse><Status><Code>2</Code></Status></GewerbeResponse>"),
                    request, "no_result")

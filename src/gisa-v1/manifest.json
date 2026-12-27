@@ -1,12 +1,17 @@
 {
   "id": "gisa-v1",
   "name": "GISA v1",
-  "version": "0.1.2",
-  "minBillCraftVersion": "2.8.0",
+  "version": "0.1.3",
+  "minBillCraftVersion": "2.10.0",
   "kind": "supplier-data-provider",
   "schemaVersion": 2,
   "contractVersion": 1,
   "wasmAbiVersion": 1,
+  "terms": {
+    "url": "https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html",
+    "notice": "GISA is run by the Austrian Federal Ministry for Economy, Energy and Tourism. Each lookup sends the trade number and the holder's name from your server to GISA. The holder can be a private individual. The interface is only for validating individual persons or businesses. Bulk queries, such as lists of industries or founders, are outside its purpose. You are responsible for meeting the data protection obligations that apply to your use, including the GDPR. The operator does not guarantee that the data is correct or complete, or that the service is available. Check that your setup and use comply before you activate this provider.",
+    "checkedOn": "2026-12-27"
+  },
   "capabilities": {
     "jurisdiction": "AT",
     "identifiers": [

@@ -1,7 +1,8 @@
 # Supplier evidence providers
 
 1. In BillCraft, open **Settings → Provider Plugins** and install the package from the built-in
-   **BillCraft Plugins** store. You do not need to add a source.
+   **BillCraft Plugins** store. You do not need to add a source. From BillCraft 2.10.0, confirm the
+   service terms first if the package declares them.
 2. Select the organization and open **Organization settings** on the installed provider.
    BillCraft 2.8.0 calls this **Organization activation**.
 3. For Firmenbuch HVD, enter your JustizOnline HVD key under **API key** and select
@@ -9,7 +10,8 @@
    [provide the key through the server](#provide-the-firmenbuch-key-through-the-server) instead.
 4. Review the requested endpoint, select **Allow transient supplier evidence in invoice review**,
    and then select **Activate**.
-   For VIES, follow [its own steps](#vies-vat-check) as well.
+   GISA and VIES also show the terms of their service, which each organization accepts separately.
+   Read the [GISA](#gisa-v1) or [VIES](#vies-vat-check) section first.
 5. In invoice review, open **Supplier evidence** in the vendor picker, choose the provider, enter
    the identifier, and select **Look up supplier**.
 
@@ -19,7 +21,34 @@
 | [Austrian Firmenbuch HVD](src/firmenbuch-hvd/manifest.json) | Firmenbuch number, including the check letter | Official legal name and registered business address from the current short extract |
 | [VIES VAT check](src/vies/manifest.json) | VAT number from an EU country or Northern Ireland, with its country prefix | Whether the number is valid, and the name, address or match results that the country supplies |
 
-All three interfaces are free. GISA and Firmenbuch HVD require BillCraft 2.8.0 or later, and VIES requires 2.9.0 or later. Firmenbuch HVD also requires a [JustizOnline IWG grant](https://justizonline.gv.at/jop/web/iwg) for the intended use.
+All three interfaces are free. Firmenbuch HVD requires BillCraft 2.8.0 or later, VIES requires 2.9.0 or later, and GISA requires 2.10.0 or later. Firmenbuch HVD also requires a [JustizOnline IWG grant](https://justizonline.gv.at/jop/web/iwg) for the intended use.
+
+## GISA v1
+
+[GISA](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html) is
+the Austrian business licence register. Its public v1 interface needs no account or key.
+
+- **Input:** enter the GISA number, which has up to 10 digits, and the holder's name. Use the registered
+  company name, or only the surname if the holder is a person. GISA tolerates small spelling
+  differences and also matches former names, so compare the returned name with the invoice.
+- **Returned evidence:** each lookup returns one trade with its number, holder and location. Trades of
+  the same holder stay separate records. BillCraft shows a Firmenbuch number only if GISA supplies it.
+- **Retention:** BillCraft uses the evidence only for the current review response and does not store it.
+- **Inconclusive results:** GISA returns no details if the trade is inactive or fully dormant, or if the
+  number and name do not match a record. Neither result says anything about the supplier's identity.
+- **Request limit:** GISA allows 100 requests per minute from one IP address, according to section 1.3 of
+  the [v1 specification](https://www.bmwet.gv.at/dam/jcr:7b9317cf-f5a6-462d-b441-84492e75c831/GISA%20Schnittstelle%20V1%20bf.pdf) (PDF, in German).
+  The provider allows 6 lookups per minute for each organization. All organizations on a server
+  share its IP address, and BillCraft does not limit their total.
+
+### GISA terms
+
+The [terms](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html)
+limit the interface to validating individual persons or businesses. Bulk queries, such as lists of
+industries or founders, are outside its purpose. You are responsible for meeting the data protection
+obligations that apply to your use. BillCraft shows the terms before a server administrator installs the
+package, and again when each organization activates the provider. Confirm that they permit your setup
+and use. Every package update asks each organization to accept them again.
 
 ## VIES VAT check
 
@@ -102,6 +131,7 @@ keep conclusive VIES results in memory for up to 24 hours. It never stores them 
 The sources and synthetic tests are in `src/gisa-v1/`, `src/firmenbuch-hvd/` and `src/vies/`. See
 [Wasm plugins](README.md#wasm-plugins) for how to add, change, and build a provider.
 
-Sources are the [GISA public interface](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html),
+Sources are the [GISA public interface](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html) and its
+[v1 specification](https://www.bmwet.gv.at/dam/jcr:7b9317cf-f5a6-462d-b441-84492e75c831/GISA%20Schnittstelle%20V1%20bf.pdf),
 the [BMJ HVD dataset and reuse terms](https://justizonline.gv.at/jop/web/iwg/terms),
 and the [VIES technical information](https://ec.europa.eu/taxation_customs/vies/#/technical-information).
