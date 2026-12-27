@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generation": 5,
+  "generation": 6,
   "plugins": [
     {
       "id": "billcraft-lexware",
@@ -320,6 +320,15 @@
       "id": "vies",
       "kind": "supplier-data-provider",
       "releases": [
+        {
+          "version": "0.1.1",
+          "minBillCraftVersion": "2.9.0",
+          "packageSchemaVersion": 2,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/vies-v0.1.1/vies.zip",
+          "sha256": "e2f4bf137f236189a8e331c4bf61e823a162ff79c90244dcb6fb21bc591fd8b3",
+          "contractVersion": 2,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "0.1.0",
           "minBillCraftVersion": "2.9.0",
