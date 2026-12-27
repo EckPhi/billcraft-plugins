@@ -77,14 +77,20 @@ class ScenarioTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "No packages"):
                 checks.read_packages(folder, "3.0.0")
 
-    def test_terms_are_confirmed_only_if_billcraft_asks(self):
+    def test_terms_review_version_boundary(self):
+        for version in ["2.8.0", "2.9.9", "2.10.0-rc.1"]:
+            self.assertFalse(checks.requires_terms_review(version), version)
+        for version in ["2.10.0", "2.10.0+build", "2.10.1", "3.0.0"]:
+            self.assertTrue(checks.requires_terms_review(version), version)
+
+    def test_install_checks_for_terms_review_on_supported_hosts(self):
         manifest = {"terms": {"notice": "Needs an account."}, "hostCapability": {"kind": "local"}}
         review = {"terms": manifest["terms"], "host_capability": manifest["hostCapability"], "package_revision": "r1"}
         asked = (409, {"error": "Confirm the terms", "terms_review": review})
         first = {"source": "s", "file": "a.zip"}
         confirmed = {**first, "accept_terms": True, "package_revision": "r1"}
 
-        def install(*replies):
+        def install(*replies, version="2.10.0", package=manifest):
             replies, requests = list(replies), []
 
             class Client:
@@ -93,14 +99,17 @@ class ScenarioTests(unittest.TestCase):
                     return replies.pop(0)
 
             try:
-                return checks.install(Client(), "s", "a.zip", manifest), requests
+                return checks.install(Client(), "s", "a.zip", package, checks.requires_terms_review(version)), requests
             except checks.CheckFailed as error:
                 return str(error), requests
 
-        self.assertEqual(install((200, {"id": "a"})), ({"id": "a"}, [first]))
-        self.assertEqual(install(asked, (200, {"id": "a"})), ({"id": "a"}, [first, confirmed]))
+        installed = (200, {"id": "a"})
+        self.assertEqual(install(installed, version="2.9.0"), ({"id": "a"}, [first]))
+        self.assertEqual(install(installed, package={}), ({"id": "a"}, [first]))
+        self.assertEqual(install(asked, installed), ({"id": "a"}, [first, confirmed]))
         other = (409, {"terms_review": {**review, "terms": {"notice": "Other"}}})
         for replies, error, requests in [
+            ([installed], "without requesting confirmation", [first]),
             ([(409, {"error": "busy"})], "status 409", [first]),
             ([other], "reviewed terms", [first]),
             ([asked, (400, {"error": "changed"})], "status 400", [first, confirmed]),

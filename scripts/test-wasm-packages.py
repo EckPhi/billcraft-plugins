@@ -502,13 +502,23 @@ def add_document(client):
     return document["id"]
 
 
-def install(client, source, file, manifest):
+def requires_terms_review(version):
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version)
+    if not match:
+        raise CheckFailed(f"Invalid BillCraft version: {version!r}")
+    core = tuple(int(part) for part in match.groups()[:3])
+    return core > (2, 10, 0) or (core == (2, 10, 0) and match[4] is None)
+
+
+def install(client, source, file, manifest, require_terms_review):
     """Install a package and confirm its service terms if BillCraft asks for them.
 
     BillCraft asks since 2.10.0. Older versions install the package with the first request.
     """
     path, request = "/api/plugins/install", {"source": source, "file": file}
     status, reply = client.request("POST", path, request)
+    if status == 200 and require_terms_review and "terms" in manifest:
+        raise CheckFailed(f"POST {path} installed a package with terms without requesting confirmation")
     if status == 409 and isinstance(reply, dict) and "terms_review" in reply:
         review = reply["terms_review"]
         check("reviewed terms", review["terms"], manifest.get("terms"))
@@ -520,13 +530,13 @@ def install(client, source, file, manifest):
     return reply
 
 
-def test_package(client, source, path, manifest, service, document):
+def test_package(client, source, path, manifest, service, document, require_terms_review):
     listed = call(client, "GET", f"/api/plugins/catalog?source={source}")["plugins"]
     entry = next((entry for entry in listed if entry["file"] == path.name), None)
     if entry is None:
         raise CheckFailed("BillCraft does not list the package")
     check("compatibility", entry["incompatibility"], None)
-    plugin = install(client, source, path.name, manifest)
+    plugin = install(client, source, path.name, manifest, require_terms_review)
     check("installed version", plugin["version"], manifest["version"])
     # Lookups are only offered for invoices that are still under review.
     status = "pending" if manifest["kind"] == "supplier-data-provider" else "accepted"
@@ -544,12 +554,13 @@ def test_packages(binary, folder, packages, services):
             organization = call(client, "GET", "/api/orgs")[0]["id"]
         env[GRANTS] = json.dumps(credential_grants(packages, organization))
         with billcraft_server.run(binary, data, env) as client:
+            require_terms_review = requires_terms_review(call(client, "GET", "/api/state")["version"])
             source = call(client, "POST", "/api/plugin-sources", {
                 "name": "Built packages", "source_type": "local", "location": str(folder)})["id"]
             document = add_document(client)
             for path, manifest in packages.items():
                 try:
-                    test_package(client, source, path, manifest, services[manifest["id"]], document)
+                    test_package(client, source, path, manifest, services[manifest["id"]], document, require_terms_review)
                     digest = hashlib.sha256(path.read_bytes()).hexdigest()
                     print(f"{path.name}: {manifest['version']} passed (sha256 {digest})", flush=True)
                 except CheckFailed as error:
