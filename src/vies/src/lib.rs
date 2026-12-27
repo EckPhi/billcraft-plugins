@@ -52,7 +52,8 @@ fn formats(country: &str) -> &'static [&'static str] {
             "999999999",
             "9999999999",
         ],
-        "SE" => &["999999999999"],
+        // The FAQ allows any 12 digits. The Swedish Tax Agency says that the last two are always 01.
+        "SE" => &["999999999901"],
         "XI" => &["999999999", "999999999999", "GD999", "HA999"],
         _ => &[],
     }
@@ -128,8 +129,14 @@ fn lookup(input: &[u8], send: impl FnOnce(&[u8]) -> Option<String>) -> Value {
 
 /// VIES reports errors with HTTP 200. Of several codes, the one with the widest pause counts.
 fn failure(reply: &Value) -> Option<Value> {
-    let errors = reply["errorWrappers"].as_array();
-    if reply["actionSucceed"] != false && errors.is_none_or(|errors| errors.is_empty()) {
+    let (succeeded, errors) = (&reply["actionSucceed"], &reply["errorWrappers"]);
+    // A malformed envelope may hide an error, so do not read the validity. Missing keys are fine.
+    if !(succeeded.is_null() || succeeded.is_boolean()) || !(errors.is_null() || errors.is_array())
+    {
+        return Some(outcome("service_error", vec![]));
+    }
+    let errors = errors.as_array();
+    if *succeeded != false && errors.is_none_or(|errors| errors.is_empty()) {
         return None;
     }
     let widest = errors
@@ -528,6 +535,11 @@ mod tests {
             changed("valid", Value::Null),
             changed("actionSucceed", false.into()),
             changed("errorWrappers", json!([{}])),
+            changed("actionSucceed", "false".into()),
+            changed("actionSucceed", 0.into()),
+            changed("errorWrappers", json!({"error": "MS_UNAVAILABLE"})),
+            changed("errorWrappers", "MS_UNAVAILABLE".into()),
+            json!({"actionSucceed": "false", "errorWrappers": [{"error": "MS_UNAVAILABLE"}]}),
             json!({}),
             json!([]),
         ] {
@@ -539,6 +551,20 @@ mod tests {
         assert_eq!(result["status"], "service_error");
         let result = run(&query("ATU00000001"), |_| None);
         assert_eq!(result["status"], "unavailable");
+    }
+
+    #[test]
+    fn a_successful_reply_may_contain_an_empty_envelope() {
+        for envelope in [
+            json!({"actionSucceed": true, "errorWrappers": []}),
+            json!({"actionSucceed": null, "errorWrappers": null}),
+        ] {
+            let mut reply = envelope;
+            reply["countryCode"] = "AT".into();
+            reply["vatNumber"] = "U00000001".into();
+            reply["valid"] = true.into();
+            assert_eq!(check("ATU00000001", reply)["status"], "checked");
+        }
     }
 
     #[test]
@@ -568,7 +594,7 @@ mod tests {
             ("PL", vec!["0000000000"]),
             ("PT", vec!["000000000"]),
             ("RO", vec!["00", "00000", "0000000000"]),
-            ("SE", vec!["000000000000"]),
+            ("SE", vec!["000000000001"]),
             ("SI", vec!["00000000"]),
             ("SK", vec!["0000000000"]),
             ("XI", vec!["000000000", "000000000000", "GD000", "HA000"]),
@@ -600,6 +626,8 @@ mod tests {
             "NL00000000OB00",
             "NL000000000800",
             "RO0",
+            "SE000000000000",
+            "SE000000000002",
             "ATU0000000é",
             "atu00000001",
         ] {

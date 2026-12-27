@@ -1,7 +1,7 @@
 {
   "id": "vies",
   "name": "VIES VAT check",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minBillCraftVersion": "2.9.0",
   "kind": "supplier-data-provider",
   "schemaVersion": 2,
