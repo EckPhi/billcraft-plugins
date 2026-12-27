@@ -28,8 +28,8 @@ numbers. It needs no account or key.
 
 ### Set up VIES
 
-1. To get a request reference with each result, first enter your own VAT number with its country
-   prefix in the settings of your BillCraft organization.
+1. To let VIES issue a request reference, enter your organization's VAT number with its country
+   prefix in the settings of your BillCraft organization. VIES may still return a result without one.
 2. In **Organization settings** of the provider, choose what BillCraft may send in addition to the
    supplier's VAT number: your own VAT number, and the name, street, postal code, city and company
    type of Spanish suppliers.
