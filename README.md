@@ -4,7 +4,7 @@ Website invoice collectors for [BillCraft](https://github.com/EckPhi/billcraft).
 Definitions live directly in `plugins/` and use the Invoice Radar JSON format,
 with documented BillCraft extensions.
 
-[Austrian supplier evidence providers](SUPPLIER-PROVIDERS.md) and [exporters](#exporters)
+[Supplier evidence providers](SUPPLIER-PROVIDERS.md) and [exporters](#exporters)
 are distributed as versioned ZIP assets on GitHub Releases.
 Each package contains a JSON manifest and the compiled Wasm module.
 
