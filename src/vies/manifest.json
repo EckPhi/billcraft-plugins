@@ -1,0 +1,114 @@
+{
+  "id": "vies",
+  "name": "VIES VAT check",
+  "version": "0.1.0",
+  "minBillCraftVersion": "2.9.0",
+  "kind": "supplier-data-provider",
+  "schemaVersion": 2,
+  "contractVersion": 2,
+  "wasmAbiVersion": 1,
+  "description": "Checks EU and Northern Ireland VAT numbers with the European Commission's VIES service.",
+  "homepage": "https://ec.europa.eu/taxation_customs/vies/",
+  "terms": {
+    "url": "https://ec.europa.eu/taxation_customs/vies/#/disclaimer",
+    "notice": "VIES is run by the European Commission. Each lookup sends the supplier's VAT number from your server to the Commission. If you approve them, it also sends your own VAT number and, for Spanish suppliers, the name, address and company type. The terms describe checking the VAT numbers of customers in trade between EU countries, and do not mention checking suppliers. They forbid other uses, and copying or passing on the data, except as needed for legitimate use. Excessive use can get your IP address blocked. Check that your setup and use comply before you activate this provider.",
+    "checkedOn": "2026-12-27"
+  },
+  "capabilities": {
+    "jurisdictions": [
+      "AT",
+      "BE",
+      "BG",
+      "CY",
+      "CZ",
+      "DE",
+      "DK",
+      "EE",
+      "EL",
+      "ES",
+      "FI",
+      "FR",
+      "HR",
+      "HU",
+      "IE",
+      "IT",
+      "LT",
+      "LU",
+      "LV",
+      "MT",
+      "NL",
+      "PL",
+      "PT",
+      "RO",
+      "SE",
+      "SI",
+      "SK",
+      "XI"
+    ],
+    "identifiers": [
+      {
+        "namespace": "vat",
+        "requires_holder": false,
+        "format": "vat"
+      }
+    ],
+    "name_and_locality": false,
+    "match_fields": [
+      {
+        "field": "legal_name",
+        "jurisdictions": [
+          "ES"
+        ]
+      },
+      {
+        "field": "street",
+        "jurisdictions": [
+          "ES"
+        ]
+      },
+      {
+        "field": "postal_code",
+        "jurisdictions": [
+          "ES"
+        ]
+      },
+      {
+        "field": "city",
+        "jurisdictions": [
+          "ES"
+        ]
+      },
+      {
+        "field": "company_type",
+        "jurisdictions": [
+          "ES"
+        ]
+      }
+    ],
+    "requester_vat": true,
+    "policy": {
+      "timeout_ms": 15000,
+      "requests_per_minute": 6,
+      "server_requests_per_minute": 12,
+      "repeat_limit": {
+        "lookups": 3,
+        "seconds": 86400
+      },
+      "reuse_seconds": 86400,
+      "retention": "transient",
+      "charge": null,
+      "requires_credential": false
+    }
+  },
+  "hostCapability": {
+    "kind": "https_endpoints",
+    "endpoints": [
+      {
+        "name": "check",
+        "url": "https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number",
+        "method": "POST",
+        "content_type": "application/json"
+      }
+    ]
+  }
+}
