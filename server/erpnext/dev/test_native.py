@@ -636,7 +636,9 @@ class NativeTests(unittest.TestCase):
         for text, expected in [("100%", "100% Pure"), ("r_s", "Under_score"), ("k\\s", "Back\\slash")]:
             _, reply = send("search", {"company": SETTINGS["company"], "kind": "vendor", "text": text})
             self.assertEqual([item["label"] for item in reply["items"]], [expected])
-        self.refused(400, send("search", {"company": SETTINGS["company"], "kind": "vendor", "text": "", "cursor": "ä"}))
+        for cursor in ("ä", ",", "," + "A" * 16, "," + "A" * 399, "x," + "A" * 1600, "," + "ä" * 400):
+            query = {"company": SETTINGS["company"], "kind": "vendor", "text": "", "cursor": cursor}
+            self.refused(400, send("search", query))
 
     def test_a_rename_between_pages_hides_and_repeats_nothing(self):
         prefix = new("Paged")
@@ -678,6 +680,32 @@ class NativeTests(unittest.TestCase):
                 break
         self.assertEqual(labels[:4], [exact, numbered.supplier_name, start, f"A00 {text} Ltd"])
         self.assertEqual((len(labels), len(set(labels))), (29, 29))
+
+    def test_the_order_holds_for_four_pages(self):
+        text = new("Rank")
+        weak = [admin.insert("Supplier", supplier_name=f"A{number:03} {text}") for number in range(100)]
+        start = [admin.insert("Supplier", supplier_name=f"{text} {number:02}") for number in range(26)]
+        # Supplier names can be unique, but several suppliers can have the same tax number.
+        exact = [admin.insert("Supplier", supplier_name=f"Z{number:02} {new('Zed')}", tax_id=text) for number in range(26)]
+        self.commit()
+        query = {"company": SETTINGS["company"], "kind": "vendor", "text": text.lower()}
+        pages, cursors, cursor = [], [], None
+        while True:
+            page = send("search", {**query, **({"cursor": cursor} if cursor else {})})[1]
+            pages.append([item["id"] for item in page["items"]])
+            if len(pages) == 4:
+                # Behind the ranked pages, a rename changes nothing either.
+                for doc, name in ((weak[0], f"ZZ {text}"), (weak[99], f"000 {text}")):
+                    frappe.rename_doc("Supplier", doc.name, name, force=True)
+                self.commit()
+            cursor = page["next_cursor"]
+            if not cursor:
+                break
+            cursors.append(len(cursor))
+        ids = [doc.billcraft_id for doc in (*exact, *start, *weak)]
+        self.assertEqual(sum(pages[:4], []), ids[:100])
+        self.assertEqual(sum(pages[4:], []), sorted(ids[100:]))
+        self.assertEqual((len(pages), max(cursors)), (7, 1637))
 
     def test_numbers_match_despite_stored_spaces(self):
         _, sent = self.create()

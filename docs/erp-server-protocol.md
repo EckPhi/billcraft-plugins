@@ -110,5 +110,7 @@ for anything else, such as a comment or an upload. A digest of the values meets 
   number. With `vendor`, the second kind must be from that vendor. List each invoice once, `document` matches first,
   and at most 50.
 - `search_records` returns up to 25 records whose label or tax number contains `text`.
-  Return the best matches first, because BillCraft reads only four pages: equal values, then those that
-  start with the text. A rename between two pages must not hide or repeat a record. Empty text lists all of them. `next_cursor` is an opaque string, or null on the last page.
+  Return the best matches first: equal values, then those that start with the text. BillCraft reads only
+  four pages, so this order must hold across the first 100 records. A rename between two pages must not
+  hide or repeat a record. Empty text lists all of them. `next_cursor` is an opaque string of at most
+  2048 characters, or null on the last page.

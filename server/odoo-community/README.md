@@ -97,6 +97,11 @@ the address of the company's page, for example `1`.
 To upgrade, replace the folder, restart Odoo, and upgrade the module in **Apps** or with
 `odoo -d <database> -u billcraft_connector --stop-after-init`.
 
+Version 18.0.1.0.0 did not record which due dates came from BillCraft. If the due date of such a draft is
+removed in BillCraft, the first update after the upgrade therefore keeps the date in Odoo, because a person
+could have entered it. Remove it in Odoo if it is wrong. Once an update has sent a due date, later removals
+work as described above.
+
 Uninstalling keeps the bills and attached files, but deletes the values in the **BillCraft** tab, including the
 document IDs, and the replies saved for each key. After a new installation, BillCraft finds the old bills only
 by their number. Finish or cancel all pending transfers first.

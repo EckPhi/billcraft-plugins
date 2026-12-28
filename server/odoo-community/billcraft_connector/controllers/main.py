@@ -14,6 +14,10 @@ from .. import draft, records
 MAX_ORIGINAL = 25 * 1024 * 1024
 MAX_MATCHES = 50
 PAGE = 25
+# BillCraft reads four pages, so this many records are ranked.
+RANKED = 4 * PAGE
+# What BillCraft accepts. The longest cursor has 101 IDs of ten digits, so 1110 characters.
+MAX_CURSOR = 2048
 
 
 def route(name, method, max_content_length=1024 * 1024):
@@ -38,8 +42,8 @@ def env_for(company):
     return request.env
 
 
-def query(name):
-    return clean(draft.text(request.httprequest.args.get(name), name))
+def query(name, limit=draft.MAX_ID):
+    return clean(draft.text(request.httprequest.args.get(name), name, limit))
 
 
 def idempotency_key():
@@ -169,9 +173,10 @@ class BillcraftController(http.Controller):
         env = env_for(query("company"))
         kind = query("kind")
         domain = records.domain(env, kind)
-        # The best matches come first, and then the others by ID. The cursor holds the last ID, if any, and
-        # the IDs of the first page. So a rename between two pages neither hides nor repeats a record.
-        after, first = 0, []
+        # The best matches come first. After the ranked pages, the others follow by ID. The cursor holds the
+        # last ID, or 0 while the pages are ranked, and the IDs of all ranked pages. So a rename between two
+        # pages neither hides nor repeats a record.
+        after, shown = 0, []
         if text := clean(request.httprequest.args.get("text", "")).strip():
             pattern = escape_psql(text)
             if kind == "vendor":
@@ -179,19 +184,22 @@ class BillcraftController(http.Controller):
             domain.append(("name", "ilike", pattern))
         Model = env[records.MODELS[kind]]
         if "cursor" in request.httprequest.args:
-            last, *shown = query("cursor").split(",")
-            after, first = records.number(last), [records.number(found) for found in shown]
-            if not first or 0 in first or (last != "0" and not after):
+            last, *shown = query("cursor", MAX_CURSOR).split(",")
+            after, shown = records.number(last), [records.number(found) for found in shown]
+            if (0 in shown or len(shown) not in range(PAGE, RANKED + 1, PAGE)
+                    or (last != "0" and not (after and len(shown) == RANKED))):
                 raise BadRequest("Invalid cursor.")
-            found = Model.search([*domain, ("id", ">", after), ("id", "not in", first)], order="id", limit=PAGE + 1)
-            page = found[:PAGE]
-            after = page[-1:].id or after
-        else:
+            domain += [("id", ">", after), ("id", "not in", shown)]
+        if len(shown) < RANKED:
             found = Model.search(domain, order="id").sorted(lambda record: records.closeness(text, record))
             page = found[:PAGE]
-            first = page.ids
+            shown += page.ids
+        else:
+            found = Model.search(domain, order="id", limit=PAGE + 1)
+            page = found[:PAGE]
+            after = page[-1:].id or after
         return reply({"items": [records.describe(record) for record in page],
-                      "next_cursor": ",".join(map(str, [after, *first])) if len(found) > PAGE else None})
+                      "next_cursor": ",".join(map(str, [after, *shown])) if len(found) > PAGE else None})
 
     @route("records", "POST")
     def records(self, **_query):

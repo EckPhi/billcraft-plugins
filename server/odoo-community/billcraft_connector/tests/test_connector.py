@@ -636,9 +636,41 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(first, [exact.id, numbered.id, start.id, *others[:22].ids])
         others[0].name, others[29].name = "ZZ Close Ltd", "Close Ltd"
         last, end = search(cursor=cursor)
-        self.assertEqual((last, end), (others[22:].ids, None))
-        for invalid in ("x", "0", "0,x", "x,1"):
+        self.assertEqual((last, end), ([others[29].id, *others[22:29].ids], None))
+        shown = ",".join(map(str, first))
+        for invalid in ("x", "0", "0,x", "0,1", f"x,{shown}", f"{first[0]},{shown}", "1" * 2049):
             search(status=400, cursor=invalid)
+
+    def test_the_order_holds_for_four_pages_with_the_longest_ids(self):
+        # Rolled back with the test.
+        self.env.cr.execute("ALTER SEQUENCE res_partner_id_seq RESTART WITH 2000000000")
+        Partner = self.env["res.partner"]
+        weak = Partner.create([{"name": f"A{number:03} Rank Ltd", "is_company": True} for number in range(100)])
+        start = Partner.create([{"name": f"Rank Ltd {number:02}", "is_company": True} for number in range(26)])
+        exact = Partner.create([{"name": "Rank Ltd", "is_company": True} for _ in range(26)])
+        pages, cursors, cursor = [], [], {}
+        while True:
+            params = {"company": str(self.company.id), "kind": "vendor", "text": "rank ltd", **cursor}
+            reply = self.call("GET", "search", params=params)
+            pages.append([int(item["id"]) for item in reply["items"]])
+            if len(pages) == 4:
+                # Behind the ranked pages, a rename changes nothing either.
+                exact[0].name, weak[99].name = "ZZ Rank Ltd", "Rank Ltd"
+            if not reply["next_cursor"]:
+                break
+            cursor = {"cursor": reply["next_cursor"]}
+            cursors.append(len(reply["next_cursor"]))
+        self.assertEqual(sum(pages, []), [*exact.ids, *start.ids, *weak.ids])
+        self.assertEqual((len(pages), max(cursors)), (7, 1110))
+
+    def test_a_due_date_from_before_the_upgrade_is_kept_once(self):
+        draft = self.draft()
+        bill = self.send(draft)
+        # As after an upgrade from 18.0.1.0.0, which had no such field.
+        bill.billcraft_due_date = False
+        self.assertEqual(self.update(bill, draft, due_date=None)["due_date"], "2026-12-15")
+        self.assertEqual(self.update(bill, draft)["due_date"], "2026-12-15")
+        self.assertIsNone(self.update(bill, draft, due_date=None)["due_date"])
 
     def test_a_removed_due_date_is_cleared(self):
         draft = self.draft()

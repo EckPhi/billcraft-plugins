@@ -1,5 +1,6 @@
 """Suppliers and cost centers, addressed by an ID that survives a rename."""
 
+import base64
 import uuid
 
 import frappe
@@ -13,6 +14,10 @@ KINDS = {
     "tag_target": ("Cost Center", "cost_center_name"),
 }
 PAGE = 25
+# BillCraft reads four pages, so this many records are ranked.
+RANKED = 4 * PAGE
+# The length of a record in the cursor, see short().
+SHORT = 16
 
 
 def keep_id(doc, method=None):
@@ -41,21 +46,17 @@ def record_id(doctype, name):
 
 
 def search(company, kind, text, cursor):
-    """The best matches first, and then the others by ID.
+    """The best matches first. After the ranked pages, the others follow by ID.
 
-    The cursor holds the last ID, if any, and the IDs of the first page. So a rename between two pages
-    neither hides nor repeats a record.
+    The cursor holds the last ID, if the pages are no longer ranked, and all records of the ranked pages.
+    So a rename between two pages neither hides nor repeats a record.
     """
     doctype, label = kind_of(kind)
     filters = usable(doctype, company)
-    after, first = "", []
-    if cursor:
-        try:
-            after, *first = cursor.split(",")
-            after, first = after and str(uuid.UUID(after)), [str(uuid.UUID(id)) for id in first]
-        except ValueError:
-            raise Refused(400, "The cursor is invalid.")
-        filters += [["billcraft_id", ">", after], ["billcraft_id", "not in", first or [""]]]
+    after, shown = read_cursor(cursor) if cursor else ("", [])
+    ranked = len(shown) < RANKED
+    if after:
+        filters.append(["billcraft_id", ">", after])
     if text:
         # get_list cannot escape wildcards, so it only decides which matches the account may see.
         columns = [label, "tax_id"] if doctype == "Supplier" else [label]
@@ -69,18 +70,39 @@ def search(company, kind, text, cursor):
     # Records that were written past Frappe's hooks need an ID first, because the cursor contains it.
     for name in frappe.db.sql_list(f"select name from `tab{doctype}` where ifnull(billcraft_id, '') = ''"):
         record_id(doctype, name)
-    found = rows(doctype, label, filters, PAGE + 1 if cursor else 0)
-    if not cursor:
+    # The shown records can be among those that the database returns.
+    found = rows(doctype, label, filters, 0 if ranked else PAGE + 1 + RANKED)
+    found = [row for row in found if short(row.billcraft_id) not in shown]
+    if ranked:
         found.sort(key=lambda row: closeness(text, row.label or row.name, row.get("tax_id")))
     page = found[:PAGE]
-    if cursor:
-        after = page[-1].billcraft_id if page else after
-    else:
-        first = [row.billcraft_id for row in page]
+    if ranked:
+        shown += [short(row.billcraft_id) for row in page]
+    elif page:
+        after = page[-1].billcraft_id
     return {
         "items": [summary(doctype, row) for row in page],
-        "next_cursor": ",".join([after, *first]) if len(found) > PAGE else None,
+        "next_cursor": f"{after},{''.join(shown)}" if len(found) > PAGE else None,
     }
+
+
+def read_cursor(cursor):
+    """The last ID, or an empty string, and the short IDs of the records on the ranked pages."""
+    after, _, shown = cursor.partition(",")
+    shown = [shown[start : start + SHORT] for start in range(0, len(shown), SHORT)]
+    try:
+        after = after and str(uuid.UUID(after))
+        valid = all(len(base64.b64decode(id, altchars=b"-_", validate=True)) == 12 for id in shown)
+    except ValueError:
+        valid = False
+    if not valid or len(shown) not in range(PAGE, RANKED + 1, PAGE) or (after and len(shown) < RANKED):
+        raise Refused(400, "The cursor is invalid.")
+    return after, shown
+
+
+def short(id):
+    """96 of the ID's 128 bits as text. BillCraft accepts 2048 characters, too few for 100 whole IDs."""
+    return base64.urlsafe_b64encode(uuid.UUID(id).bytes[:12]).decode()
 
 
 def closeness(text, label, number):
