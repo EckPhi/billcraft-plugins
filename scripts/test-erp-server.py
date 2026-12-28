@@ -222,16 +222,21 @@ class ServerTests(unittest.TestCase):
         self.refused({409}, **self.upload(draft, sent["id"], PDF + b"late"))
 
     def test_a_replay_keeps_an_edit_in_the_erp(self):
-        draft, key = self.draft(), new("key")
-        first = self.ok("upsert_invoice", body=draft, key=key)
-        self.accountant("edit", first["invoice"]["id"], "2026-12-28")
-        edited = self.read(first["invoice"]["id"])
+        draft, create, change = self.draft(), new("key"), new("key")
+        created = self.ok("upsert_invoice", body=draft, key=create)
+        update = {**draft, "expected": created["invoice"], "total": self.money("99.90")}
+        updated = self.ok("upsert_invoice", body=update, key=change)
+        self.accountant("edit", updated["invoice"]["id"], "2026-12-28")
+        edited = self.read(updated["invoice"]["id"])
         self.assertEqual(edited["due_date"], "2026-12-28")
-        self.assertNotEqual(edited["revision"], first["invoice"]["revision"])
-        self.assertEqual(self.ok("upsert_invoice", body=draft, key=key), first)
+        self.assertNotEqual(edited["revision"], updated["invoice"]["revision"])
+        # The saved reply comes before the check of `expected`, which is outdated by now.
+        self.assertEqual(self.ok("upsert_invoice", body=update, key=change), updated)
+        self.assertEqual(self.ok("upsert_invoice", body=draft, key=create), created)
         self.assertEqual([match["invoice"] for match in self.find(draft)], [edited])
-        # BillCraft last read the invoice before the edit.
-        self.refused({409}, "upsert_invoice", body={**draft, "expected": first["invoice"]}, key=new("key"))
+        # The same content with a new key is a new update, based on the version before the edit.
+        late = {**update, "expected": updated["invoice"]}
+        self.refused({409}, "upsert_invoice", body=late, key=new("key"))
         self.assertEqual(self.read(edited["id"]), edited)
 
     def test_an_update_replaces_the_tag(self):
