@@ -6,6 +6,8 @@ on:
     paths:
       - server/erpnext/**
       - docs/erp-server-protocol.md
+      - scripts/test-erp-server.py
+      - src/erpnext/manifest.json
       - .github/workflows/erpnext-server.yml
 
 permissions:
