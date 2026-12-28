@@ -80,7 +80,8 @@ be null. `url` is null or an HTTPS link on the ERP's own address.
 ### Originals
 
 - Check the `Content-Digest` header (`sha-256=:<base64>:`) against the body. Reply 400 if it differs or if
-  the file is larger than 25 MiB.
+  the file is larger than 25 MiB. The ERP can also refuse a file by its own upload rules with 400, for
+  example a PDF that it cannot read.
 - The invoice must be a draft for `document`. Otherwise reply 409.
 - Store the file as a private attachment, and never replace another file. The same file on the same
   invoice is stored once, even under another key.

@@ -19,7 +19,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-PDF = b"%PDF-1.7\nBillCraft fixture "
+# ERPNext refuses a PDF that it cannot parse. The last line is a comment, so tests can append content.
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
+       b"trailer<</Root 1 0 R/Size 3>>\nstartxref\n0\n%%EOF\n%")
 SNAPSHOT = {"id", "revision", "state", "document", "url", "vendor", "tags", "invoice_number", "invoice_date",
             "posting_date", "due_date", "service_period", "total", "subtotal", "taxes", "payment", "attachments"}
 
