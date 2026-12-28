@@ -77,6 +77,7 @@ class DiscoveryTests(unittest.TestCase):
             self.example("example-exporter", "exporter", EXPORTER),
             self.example("example-supplier", "supplier-data-provider", SUPPLIER,
                          schemaVersion=2, capabilities={"jurisdiction": "AT"}),
+            self.example("example-erp", "financial-integration", "billcraft_guest::financial!();\n", endpoints=[]),
         ]
         # A shared crate may have dev dependencies, which the plugins' lockfiles do not contain.
         helper = self.root / "shared/example-dev"
@@ -107,6 +108,7 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), (self.root / "rebuilt" / path.name).read_bytes())
         index = catalog.build_index(dist)
         self.assertEqual([(p["id"], p["kind"]) for p in index["plugins"]], [
+            ("example-erp", "financial-integration"),
             ("example-exporter", "exporter"), ("example-supplier", "supplier-data-provider"),
         ])
 

@@ -25,7 +25,7 @@ def assets(directory):
         if path.suffix == ".zip":
             with ZipFile(path) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
-            if manifest.get("kind") not in {"exporter", "supplier-data-provider"}:
+            if manifest.get("kind") not in {"exporter", "supplier-data-provider", "financial-integration"}:
                 raise ValueError(f"Unexpected Wasm plugin kind in {path}")
             if any(type(manifest.get(field)) is not int or manifest[field] < 1
                    for field in ("schemaVersion", "contractVersion", "wasmAbiVersion")):

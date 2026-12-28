@@ -1,8 +1,9 @@
 //! Host calls and memory handling shared by the Wasm plugins in `src/`.
 //!
 //! This crate is compiled into each plugin and is not published as a plugin itself.
-//! Use [`exporter!`] or [`supplier!`] once per plugin to export its Wasm entry points.
+//! Use [`exporter!`], [`supplier!`] or [`financial!`] once per plugin to export its Wasm entry points.
 pub mod exporter;
+pub mod financial;
 pub mod supplier;
 
 /// Allocates a buffer that the host fills. Each operation runs in a fresh instance, so it is

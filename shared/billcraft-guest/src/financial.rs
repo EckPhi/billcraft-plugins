@@ -1,0 +1,600 @@
+//! Financial integration ABI 1.
+//!
+//! Every ERP needs its own server module, because BillCraft requires endpoints that only create
+//! drafts and apply each key once. Those modules all speak the protocol in
+//! `docs/erp-server-protocol.md`. This adapter translates it to BillCraft's contract, so that a
+//! plugin consists of a manifest with the ERP's endpoints and one [`financial!`] line.
+use serde_json::{json, Map, Value};
+
+/// The reply to one exchange: the response body, or the host's error code.
+pub type Exchanged = Result<String, String>;
+
+/// The endpoint names that a plugin's manifest declares.
+const OPERATIONS: [&str; 9] = [
+    "health",
+    "upsert_invoice",
+    "lookup_invoice_write",
+    "attach_original",
+    "find_invoices",
+    "read_invoice",
+    "search_records",
+    "resolve_vendor",
+    "resolve_tags",
+];
+
+/// Exports the Wasm entry points of a financial integration.
+#[macro_export]
+macro_rules! financial {
+    () => {
+        #[cfg(target_arch = "wasm32")]
+        const _: () = {
+            #[no_mangle]
+            pub extern "C" fn alloc(len: usize) -> *mut u8 {
+                $crate::allocate(len)
+            }
+
+            #[no_mangle]
+            pub unsafe extern "C" fn invoke(input: *const u8, len: usize) -> u64 {
+                $crate::pack($crate::financial::run(
+                    std::slice::from_raw_parts(input, len),
+                    $crate::financial::call,
+                ))
+            }
+        };
+    };
+}
+
+/// Why a request has no successful reply.
+#[derive(Debug, PartialEq)]
+enum Failure {
+    Unsupported,
+    Error(String),
+}
+
+/// A response that does not follow the protocol. After a write, the host reports it as uncertain.
+fn unusable() -> Failure {
+    Failure::Error("unavailable".into())
+}
+
+#[doc(hidden)]
+pub fn run(input: &[u8], call: impl FnMut(&Value) -> Exchanged) -> Vec<u8> {
+    let reply = match serde_json::from_slice::<Value>(input) {
+        Ok(invocation) => match answer(&invocation, call) {
+            Ok(data) => json!({"status": "ok", "data": {
+                "operation": invocation["request"]["operation"], "data": data}}),
+            Err(Failure::Unsupported) => json!({"status": "unsupported"}),
+            Err(Failure::Error(code)) => json!({"status": "error", "data": code}),
+        },
+        Err(_) => json!({"status": "error", "data": "invalid_request"}),
+    };
+    serde_json::to_vec(&reply).expect("serializable reply")
+}
+
+fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Result<Value, Failure> {
+    if invocation["contract_version"] != 1 {
+        return Err(Failure::Error("invalid_request".into()));
+    }
+    let request = &invocation["request"];
+    let operation = request["operation"].as_str().unwrap_or_default();
+    let input = &request["input"];
+    let records = Records(&invocation["scope"]);
+    let company = &invocation["scope"]["company"];
+    let mut get = |fields: Value| exchange(&mut call, operation, Some(fields), None);
+    match operation {
+        "capabilities" => Ok(json!(OPERATIONS)),
+        "health" => {
+            let found = get(json!({"company": company}))?;
+            Ok(pick(&found, &["state", "provider_version", "observed_at"]))
+        }
+        "upsert_invoice" => {
+            let mut body = pick(
+                input,
+                &[
+                    "document",
+                    "document_sha256",
+                    "invoice_number",
+                    "invoice_date",
+                    "posting_date",
+                    "due_date",
+                    "service_period",
+                    "total",
+                    "subtotal",
+                    "taxes",
+                    "payment",
+                ],
+            );
+            body["company"] = company.clone();
+            body["vendor"] = input["vendor"]["id"].clone();
+            body["tags"] = list(&input["tags"])?
+                .iter()
+                .map(|tag| tag["target"]["id"].clone())
+                .collect();
+            body["expected"] = match &input["expected"] {
+                Value::Null => Value::Null,
+                expected => {
+                    json!({"id": expected["record"]["id"], "revision": expected["revision"]})
+                }
+            };
+            let found = exchange(&mut call, operation, None, Some(body))?;
+            records.version(&found["invoice"])
+        }
+        "lookup_invoice_write" => {
+            let found = get(json!({"company": company, "document": input["document"]}))?;
+            optional(field(&found, "invoice")?, |found| records.version(found))
+        }
+        "attach_original" => {
+            let found = get(json!({
+                "company": company, "document": input["document"],
+                "invoice": input["invoice"]["id"], "file_name": input["file_name"]}))?;
+            records.attachment(&found["attachment"])
+        }
+        "find_invoices" => {
+            let mut fields = json!({
+                "company": company, "document": input["document"],
+                "invoice_number": input["invoice_number"]});
+            if !input["vendor"].is_null() {
+                fields["vendor"] = input["vendor"]["id"].clone();
+            }
+            let found = get(fields)?;
+            list(&found["matches"])?
+                .iter()
+                .map(|found| {
+                    Ok(json!({"basis": found["basis"], "invoice": records.snapshot(&found["invoice"])?}))
+                })
+                .collect()
+        }
+        "read_invoice" => {
+            let found = get(json!({"company": company, "id": input["invoice"]["id"]}))?;
+            optional(field(&found, "invoice")?, |found| records.snapshot(found))
+        }
+        "search_records" => {
+            let kind = &input["kind"];
+            let mut fields = json!({"company": company, "kind": kind, "text": input["text"]});
+            if !invocation["cursor"].is_null() {
+                fields["cursor"] = invocation["cursor"].clone();
+            }
+            let found = get(fields)?;
+            let items = list(&found["items"])?
+                .iter()
+                .map(|item| records.summary(kind, item))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(json!({"items": items, "next_cursor": found["next_cursor"]}))
+        }
+        "resolve_vendor" => {
+            // The ERP does not store BillCraft vendor IDs, so only a person can link a vendor.
+            let Some(id) = input["candidate"]["id"].as_str() else {
+                return Ok(Value::Null);
+            };
+            let found = existing(&mut call, operation, company, "vendor", &[id])?;
+            let vendor = found.iter().find(|found| found["id"] == id);
+            vendor.map_or(Ok(Value::Null), |found| {
+                records.summary(&json!("vendor"), found)
+            })
+        }
+        "resolve_tags" => {
+            let candidates = list(&input["candidates"])?;
+            let mut ids: Vec<&str> = candidates
+                .iter()
+                .filter_map(|tag| tag["target"]["id"].as_str())
+                .collect();
+            // Several tags can share one record.
+            ids.sort_unstable();
+            ids.dedup();
+            let found = if ids.is_empty() {
+                Vec::new()
+            } else {
+                existing(&mut call, operation, company, "tag_target", &ids)?
+            };
+            list(&input["tags"])?
+                .iter()
+                .map(|tag| {
+                    let target = candidates
+                        .iter()
+                        .find(|candidate| candidate["tag"] == *tag)
+                        .and_then(|candidate| {
+                            found
+                                .iter()
+                                .find(|found| found["id"] == candidate["target"]["id"])
+                        });
+                    Ok(match target {
+                        Some(found) => json!({"status": "mapped", "data": {
+                            "tag": tag, "target": records.summary(&json!("tag_target"), found)?}}),
+                        None => json!({"status": "unknown", "data": {"tag": tag}}),
+                    })
+                })
+                .collect()
+        }
+        // Bank operations follow once BillCraft reads bookings.
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// The records of `ids` that still exist.
+fn existing(
+    call: &mut impl FnMut(&Value) -> Exchanged,
+    operation: &str,
+    company: &Value,
+    kind: &str,
+    ids: &[&str],
+) -> Result<Vec<Value>, Failure> {
+    let body = json!({"company": company, "kind": kind, "ids": ids});
+    let found = exchange(call, operation, None, Some(body))?;
+    list(&found["records"]).cloned()
+}
+
+/// Sends one request to the endpoint that is named after the operation.
+fn exchange(
+    call: &mut impl FnMut(&Value) -> Exchanged,
+    operation: &str,
+    query: Option<Value>,
+    body: Option<Value>,
+) -> Result<Value, Failure> {
+    let mut request = json!({"endpoint": operation});
+    if let Some(query) = query {
+        request["query"] = query;
+    }
+    if let Some(body) = body {
+        request["body"] = body.to_string().into();
+    }
+    let text = call(&request).map_err(Failure::Error)?;
+    let reply: Value = serde_json::from_str(&text).map_err(|_| unusable())?;
+    reply.is_object().then_some(reply).ok_or_else(unusable)
+}
+
+/// Adds the connection's scope to the ERP's record IDs.
+struct Records<'a>(&'a Value);
+
+impl Records<'_> {
+    fn id(&self, kind: &Value, id: &Value) -> Result<Value, Failure> {
+        id.is_string()
+            .then(|| json!({"scope": self.0, "account": null, "kind": kind, "id": id}))
+            .ok_or_else(unusable)
+    }
+
+    fn version(&self, found: &Value) -> Result<Value, Failure> {
+        Ok(
+            json!({"record": self.id(&json!("invoice"), &found["id"])?, "revision": found["revision"]}),
+        )
+    }
+
+    fn attachment(&self, found: &Value) -> Result<Value, Failure> {
+        Ok(
+            json!({"record": self.id(&json!("attachment"), &found["id"])?, "sha256": found["sha256"]}),
+        )
+    }
+
+    fn summary(&self, kind: &Value, found: &Value) -> Result<Value, Failure> {
+        let mut summary = pick(found, &["label", "detail", "url"]);
+        summary["record"] = self.id(kind, &found["id"])?;
+        Ok(summary)
+    }
+
+    fn snapshot(&self, found: &Value) -> Result<Value, Failure> {
+        let mut content = pick(
+            found,
+            &[
+                "invoice_number",
+                "invoice_date",
+                "posting_date",
+                "due_date",
+                "service_period",
+                "total",
+                "subtotal",
+                "payment",
+            ],
+        );
+        content["taxes"] = list(&found["taxes"])?.clone().into();
+        content["vendor"] = optional(&found["vendor"], |id| self.id(&json!("vendor"), id))?;
+        content["tags"] = list(&found["tags"])?
+            .iter()
+            .map(|id| self.id(&json!("tag_target"), id))
+            .collect::<Result<_, _>>()?;
+        let mut snapshot = pick(found, &["state", "document", "url"]);
+        snapshot["version"] = self.version(found)?;
+        snapshot["attachments"] = list(&found["attachments"])?
+            .iter()
+            .map(|file| self.attachment(file))
+            .collect::<Result<_, _>>()?;
+        snapshot["content"] = content;
+        Ok(snapshot)
+    }
+}
+
+fn pick(from: &Value, names: &[&str]) -> Value {
+    names
+        .iter()
+        .map(|name| ((*name).to_owned(), from[*name].clone()))
+        .collect::<Map<_, _>>()
+        .into()
+}
+
+fn list(value: &Value) -> Result<&Vec<Value>, Failure> {
+    value.as_array().ok_or_else(unusable)
+}
+
+/// A missing field must not look like a record that the ERP does not have.
+fn field<'a>(from: &'a Value, name: &str) -> Result<&'a Value, Failure> {
+    from.get(name).ok_or_else(unusable)
+}
+
+fn optional(
+    value: &Value,
+    map: impl FnOnce(&Value) -> Result<Value, Failure>,
+) -> Result<Value, Failure> {
+    if value.is_null() {
+        Ok(Value::Null)
+    } else {
+        map(value)
+    }
+}
+
+/// Sends a request to the ERP through BillCraft.
+#[cfg(target_arch = "wasm32")]
+pub fn call(request: &Value) -> Exchanged {
+    #[link(wasm_import_module = "billcraft_financial_v1")]
+    extern "C" {
+        #[link_name = "call"]
+        fn host_call(input: *const u8, len: usize, output: *mut u8, capacity: usize) -> i32;
+    }
+
+    let unavailable = || "unavailable".to_owned();
+    let input = request.to_string();
+    // The host allows 512 KiB, which escaping in the reply can enlarge.
+    let mut output = vec![0; 2 * 1024 * 1024];
+    let len = unsafe {
+        host_call(
+            input.as_ptr(),
+            input.len(),
+            output.as_mut_ptr(),
+            output.len(),
+        )
+    };
+    let reply: Value = usize::try_from(len)
+        .ok()
+        .and_then(|len| output.get(..len))
+        .and_then(|bytes| serde_json::from_slice(bytes).ok())
+        .ok_or_else(unavailable)?;
+    let data = reply["data"].as_str().ok_or_else(unavailable)?.to_owned();
+    if reply["status"] == "ok" {
+        Ok(data)
+    } else {
+        Err(data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scope() -> Value {
+        json!({"organization": "o", "connection": "c", "company": "ACME"})
+    }
+
+    fn record(kind: &str, id: &str) -> Value {
+        json!({"scope": scope(), "account": null, "kind": kind, "id": id})
+    }
+
+    /// Runs a request against scripted replies. Returns the reply and the requests that were sent.
+    fn ask(request: Value, cursor: Value, replies: &[Exchanged]) -> (Value, Vec<Value>) {
+        let input =
+            json!({"contract_version": 1, "scope": scope(), "request": request, "cursor": cursor});
+        let (mut sent, mut replies) = (Vec::new(), replies.iter());
+        let output = run(input.to_string().as_bytes(), |request| {
+            sent.push(request.clone());
+            replies.next().expect("unexpected call").clone()
+        });
+        assert!(replies.next().is_none(), "unused reply");
+        (serde_json::from_slice(&output).unwrap(), sent)
+    }
+
+    fn ok(reply: Value) -> Exchanged {
+        Ok(reply.to_string())
+    }
+
+    fn data(operation: &str, data: Value) -> Value {
+        json!({"status": "ok", "data": {"operation": operation, "data": data}})
+    }
+
+    fn snapshot() -> Value {
+        json!({"id": "i1", "revision": "r1", "state": "draft", "document": "d1", "url": null,
+            "vendor": "v1", "tags": ["t1"], "invoice_number": "R-1", "invoice_date": "2026-12-01",
+            "posting_date": null, "due_date": null, "service_period": null,
+            "total": {"amount": "120.00", "currency": "EUR", "scale": 2}, "subtotal": null,
+            "taxes": [], "payment": null, "attachments": [{"id": "f1", "sha256": "ab"}]})
+    }
+
+    fn contract_snapshot() -> Value {
+        json!({"version": {"record": record("invoice", "i1"), "revision": "r1"}, "state": "draft",
+            "document": "d1", "url": null,
+            "attachments": [{"record": record("attachment", "f1"), "sha256": "ab"}],
+            "content": {"vendor": record("vendor", "v1"), "tags": [record("tag_target", "t1")],
+                "invoice_number": "R-1", "invoice_date": "2026-12-01", "posting_date": null,
+                "due_date": null, "service_period": null,
+                "total": {"amount": "120.00", "currency": "EUR", "scale": 2}, "subtotal": null,
+                "taxes": [], "payment": null}})
+    }
+
+    #[test]
+    fn drafts_carry_plain_ids_and_exact_amounts() {
+        let input = json!({"document": "d1", "document_sha256": "ab", "idempotency_key": "key",
+            "expected": {"record": record("invoice", "i1"), "revision": "r0"},
+            "vendor": record("vendor", "v1"),
+            "tags": [{"tag": "a", "group": null, "target": record("tag_target", "t1")}],
+            "invoice_number": "R-1", "invoice_date": "2026-12-01", "posting_date": null,
+            "due_date": null, "service_period": null,
+            "total": {"amount": "120.10", "currency": "EUR", "scale": 2}, "subtotal": null,
+            "taxes": [], "payment": null});
+        let (reply, sent) = ask(
+            json!({"operation": "upsert_invoice", "input": input}),
+            Value::Null,
+            &[ok(json!({"invoice": {"id": "i1", "revision": "r1"}}))],
+        );
+        assert_eq!(
+            reply,
+            data(
+                "upsert_invoice",
+                json!({"record": record("invoice", "i1"), "revision": "r1"})
+            )
+        );
+        assert_eq!(sent[0]["endpoint"], "upsert_invoice");
+        let body: Value = serde_json::from_str(sent[0]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            json!({"company": "ACME", "document": "d1", "document_sha256": "ab",
+                "expected": {"id": "i1", "revision": "r0"}, "vendor": "v1", "tags": ["t1"],
+                "invoice_number": "R-1", "invoice_date": "2026-12-01", "posting_date": null,
+                "due_date": null, "service_period": null,
+                "total": {"amount": "120.10", "currency": "EUR", "scale": 2}, "subtotal": null,
+                "taxes": [], "payment": null})
+        );
+    }
+
+    #[test]
+    fn invoices_are_read_and_found_with_their_content() {
+        let read =
+            json!({"operation": "read_invoice", "input": {"invoice": record("invoice", "i1")}});
+        let (reply, sent) = ask(
+            read.clone(),
+            Value::Null,
+            &[ok(json!({"invoice": snapshot()}))],
+        );
+        assert_eq!(reply, data("read_invoice", contract_snapshot()));
+        assert_eq!(
+            sent,
+            [json!({"endpoint": "read_invoice", "query": {"company": "ACME", "id": "i1"}})]
+        );
+
+        let find = json!({"operation": "find_invoices", "input": {
+            "document": "d1", "vendor": null, "invoice_number": "R-1"}});
+        let (reply, sent) = ask(
+            find,
+            Value::Null,
+            &[ok(
+                json!({"matches": [{"basis": "document", "invoice": snapshot()}]}),
+            )],
+        );
+        let found = json!([{"basis": "document", "invoice": contract_snapshot()}]);
+        assert_eq!(reply, data("find_invoices", found));
+        assert_eq!(
+            sent[0]["query"],
+            json!({"company": "ACME", "document": "d1", "invoice_number": "R-1"})
+        );
+    }
+
+    #[test]
+    fn a_missing_record_differs_from_an_unusable_or_failed_reply() {
+        for (operation, input) in [
+            ("read_invoice", json!({"invoice": record("invoice", "i1")})),
+            (
+                "lookup_invoice_write",
+                json!({"document": "d1", "idempotency_key": "key"}),
+            ),
+        ] {
+            let request = json!({"operation": operation, "input": input});
+            let error = |code: &str| json!({"status": "error", "data": code});
+            for (reply, expected) in [
+                (ok(json!({"invoice": null})), data(operation, Value::Null)),
+                (ok(json!({})), error("unavailable")),
+                (ok(json!([])), error("unavailable")),
+                (Ok("<html>".into()), error("unavailable")),
+                (Err("unauthorized".into()), error("unauthorized")),
+            ] {
+                assert_eq!(ask(request.clone(), Value::Null, &[reply]).0, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn originals_are_addressed_without_a_body() {
+        let input = json!({"document": "d1", "document_sha256": "ab", "idempotency_key": "key",
+            "invoice": record("invoice", "i1"), "file_name": "R-1.pdf"});
+        let (reply, sent) = ask(
+            json!({"operation": "attach_original", "input": input}),
+            Value::Null,
+            &[ok(json!({"attachment": {"id": "f1", "sha256": "ab"}}))],
+        );
+        let file = json!({"record": record("attachment", "f1"), "sha256": "ab"});
+        assert_eq!(reply, data("attach_original", file));
+        assert_eq!(
+            sent,
+            [
+                json!({"endpoint": "attach_original", "query": {"company": "ACME",
+                "document": "d1", "invoice": "i1", "file_name": "R-1.pdf"}})
+            ]
+        );
+    }
+
+    #[test]
+    fn search_passes_the_cursor_on() {
+        let item = json!({"id": "v1", "label": "Example", "detail": null, "url": null});
+        let (reply, sent) = ask(
+            json!({"operation": "search_records", "input": {"kind": "vendor", "text": "ex"}}),
+            json!("page-2"),
+            &[ok(json!({"items": [item], "next_cursor": "page-3"}))],
+        );
+        let item = json!({"record": record("vendor", "v1"), "label": "Example", "detail": null, "url": null});
+        assert_eq!(
+            reply,
+            data(
+                "search_records",
+                json!({"items": [item], "next_cursor": "page-3"})
+            )
+        );
+        assert_eq!(
+            sent[0]["query"],
+            json!({"company": "ACME", "kind": "vendor", "text": "ex", "cursor": "page-2"})
+        );
+    }
+
+    #[test]
+    fn mappings_are_confirmed_by_id_only() {
+        let target = |tag: &str, id: &str| json!({"tag": tag, "group": null, "target": record("tag_target", id)});
+        let request = |candidates: Value| json!({"operation": "resolve_tags", "input": {"tags": ["a", "b", "c"], "candidates": candidates}});
+        let unknown = |tag: &str| json!({"status": "unknown", "data": {"tag": tag}});
+        let found = json!({"id": "t1", "label": "House A", "detail": null, "url": null});
+        let (reply, sent) = ask(
+            request(json!([target("a", "t1"), target("b", "gone")])),
+            Value::Null,
+            &[ok(json!({"records": [found]}))],
+        );
+        let mapped = json!({"status": "mapped", "data": {"tag": "a", "target": {
+            "record": record("tag_target", "t1"), "label": "House A", "detail": null, "url": null}}});
+        assert_eq!(
+            reply,
+            data("resolve_tags", json!([mapped, unknown("b"), unknown("c")]))
+        );
+        let body: Value = serde_json::from_str(sent[0]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            json!({"company": "ACME", "kind": "tag_target", "ids": ["gone", "t1"]})
+        );
+        // Nothing to confirm, so nothing is sent.
+        let (reply, _) = ask(request(json!([])), Value::Null, &[]);
+        assert_eq!(
+            reply,
+            data(
+                "resolve_tags",
+                json!([unknown("a"), unknown("b"), unknown("c")])
+            )
+        );
+        let vendor =
+            json!({"operation": "resolve_vendor", "input": {"vendor": "v", "candidate": null}});
+        assert_eq!(
+            ask(vendor, Value::Null, &[]).0,
+            data("resolve_vendor", Value::Null)
+        );
+    }
+
+    #[test]
+    fn bank_operations_are_unsupported() {
+        for operation in ["booked_transactions", "confirmed_allocations", "coverage"] {
+            let (reply, _) = ask(
+                json!({"operation": operation, "input": {}}),
+                Value::Null,
+                &[],
+            );
+            assert_eq!(reply, json!({"status": "unsupported"}));
+            assert!(!OPERATIONS.contains(&operation));
+        }
+    }
+}
