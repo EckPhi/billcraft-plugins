@@ -48,7 +48,8 @@ def vendor(name, **values):
 
 
 plan = env["account.analytic.plan"].create({"name": "Buildings"})
-tag = env["account.analytic.account"].create({"name": "House A", "plan_id": plan.id, "company_id": company.id})
+tag, other_tag = env["account.analytic.account"].create([
+    {"name": name, "plan_id": plan.id, "company_id": company.id} for name in ("House A", "House B")])
 for number in range(30):
     vendor(f"Supplier {number:02}")
 result = {
@@ -58,6 +59,7 @@ result = {
     "vendor": vendor("Example Energy", vat="ATU12345675", city="Vienna"),
     "other_vendor": vendor("Example Telecom"),
     "tag": str(tag.id),
+    "other_tag": str(other_tag.id),
     "currency": "EUR",
     "other_company": str(other.id),
     "other_company_vendor": vendor("Vendor of the other company", company_id=other.id),

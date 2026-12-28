@@ -62,7 +62,10 @@ def seed():
         companies=[{"company": OTHER_COMPANY}],
     )
     root = frappe.db.get_value("Cost Center", {"company": COMPANY, "is_group": 1})
-    tag = insert("Cost Center", cost_center_name="House A", parent_cost_center=root, company=COMPANY)
+    tag, other_tag = (
+        insert("Cost Center", cost_center_name=name, parent_cost_center=root, company=COMPANY)
+        for name in ("House A", "House B")
+    )
 
     insert("Role", role_name=ROLE)
     insert("Role", role_name="BillCraft Reader")
@@ -77,6 +80,7 @@ def seed():
         "vendor": supplier("Example & Co", tax_id="ATU00000000").billcraft_id,
         "other_vendor": supplier("Another Vendor").billcraft_id,
         "tag": tag.billcraft_id,
+        "other_tag": other_tag.billcraft_id,
         "currency": "EUR",
         "other_company": OTHER_COMPANY,
         "other_company_vendor": internal.billcraft_id,
@@ -120,6 +124,16 @@ def edit(id, due_date):
     frappe.db.commit()
 
 
+def cancel(id):
+    frappe.get_doc("Purchase Invoice", {"billcraft_id": id}).cancel()
+    frappe.db.commit()
+
+
+def delete(id):
+    frappe.delete_doc("Purchase Invoice", frappe.db.get_value("Purchase Invoice", {"billcraft_id": id}))
+    frappe.db.commit()
+
+
 def rename_vendor(id, label):
     doc = frappe.get_doc("Supplier", {"billcraft_id": id})
     doc.supplier_name = label
@@ -138,7 +152,8 @@ def connect():
 if __name__ == "__main__":
     connect()
     action, *values = sys.argv[1:]
-    result = {"seed": seed, "post": post, "edit": edit, "rename_vendor": rename_vendor}[action](*values)
+    actions = [seed, post, edit, cancel, delete, rename_vendor]
+    result = {function.__name__: function for function in actions}[action](*values)
     if result:
         # The last line, because ERPNext prints while it sets up.
         print("\n" + json.dumps(result))

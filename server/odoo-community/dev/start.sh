@@ -51,6 +51,8 @@ path, base_url, admin, password, seed = sys.argv[1:]
 command = [sys.executable, admin, base_url, password]
 with open(path, "w") as file:
     json.dump({"base_url": base_url, **json.loads(seed), "invoice_post_command": [*command, "post"],
-               "invoice_edit_command": [*command, "edit"], "rename_vendor_command": [*command, "rename_vendor"]}, file, indent=2)
+               "invoice_edit_command": [*command, "edit"], "invoice_cancel_command": [*command, "cancel"],
+               "invoice_delete_command": [*command, "delete"], "rename_vendor_command": [*command, "rename_vendor"]},
+              file, indent=2)
 PYTHON
 echo "$base_url (container $name, log in /tmp/odoo.log)" >&2
