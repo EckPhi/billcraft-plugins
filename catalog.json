@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generation": 8,
+  "generation": 9,
   "plugins": [
     {
       "id": "billcraft-lexware",
@@ -174,6 +174,22 @@
       "name": "Energie AG"
     },
     {
+      "id": "erpnext",
+      "kind": "financial-integration",
+      "releases": [
+        {
+          "version": "0.1.0",
+          "minBillCraftVersion": "2.10.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/erpnext-v0.1.0/erpnext.zip",
+          "sha256": "c984ef19a025db493f982ad7dc50f2186bee03cdf0e848bc7f6f8a9dc300b506",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        }
+      ],
+      "name": "ERPNext"
+    },
+    {
       "id": "firmenbuch-hvd",
       "kind": "supplier-data-provider",
       "releases": [
@@ -267,6 +283,22 @@
         }
       ],
       "name": "netcup"
+    },
+    {
+      "id": "odoo-community",
+      "kind": "financial-integration",
+      "releases": [
+        {
+          "version": "0.1.0",
+          "minBillCraftVersion": "2.10.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/odoo-community-v0.1.0/odoo-community.zip",
+          "sha256": "717ab4313aea201d31cb41c8cdc60593c58015c05f0abf9b79e45e57b86f69f8",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        }
+      ],
+      "name": "Odoo Community"
     },
     {
       "id": "oekostrom",
