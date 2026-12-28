@@ -183,15 +183,23 @@ class Session:
         actual = {key: value for key, value in record.items() if key != "timestamp" and value is not None}
         check(f"{what}: result", actual, expected)
 
-    def activate(self, **approvals):
-        """BillCraft 2.8.0 rejects unknown fields, so pass the ones for contract version 2 only if needed."""
+    def activation(self, **approvals):
+        """BillCraft 2.8.0 rejects unknown fields, so pass the ones for terms and contract version 2 only if needed."""
         providers = self.call("GET", "/api/supplier-providers")
         provider = next((entry for entry in providers if entry["id"] == self.entry_id), None)
         if provider is None:
             raise CheckFailed("BillCraft does not list the package as a supplier provider")
-        self.call("PUT", f"/api/supplier-providers/{self.entry_id}", {
+        return f"/api/supplier-providers/{self.entry_id}", {
             "enabled": True, "allow_transient_evidence": True, "monthly_limit": None,
-            "package_revision": provider["package_revision"], **approvals})
+            "package_revision": provider["package_revision"], **approvals}
+
+    def activate(self, **approvals):
+        self.call("PUT", *self.activation(**approvals))
+
+    def expect_terms_required(self):
+        status, reply = self.client.request("PUT", *self.activation())
+        if status != 400 or "terms" not in str(reply):
+            raise CheckFailed(f"activation without accepting the terms: got status {status}: {reply}")
 
     def look_up(self, what, seller, replies, requests):
         self.service.prepare(*replies)
@@ -342,6 +350,7 @@ def test_firmenbuch(session):
         <f:FI_DKZ02 f:AUFRECHT="true"><f:BEZEICHNUNG>Example &amp; Co</f:BEZEICHNUNG></f:FI_DKZ02>
         <f:FI_DKZ03 f:AUFRECHT="true"><f:STELLE>Example Lane 12</f:STELLE><f:PLZ>1010</f:PLZ>
         <f:ORT>Wien</f:ORT></f:FI_DKZ03></f:FIRMA>"""
+    session.expect_terms_required()
     session.activate(accept_terms=True)
     # The package allows six lookups per minute.
     result = session.lookup("match", seller, extract(company), request, "candidates", [{
