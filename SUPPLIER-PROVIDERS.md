@@ -27,12 +27,12 @@ All three interfaces are free. GISA requires BillCraft 2.8.0 or later. VIES requ
 
 The Austrian Ministry of Justice (BMJ) provides this data under its
 [reuse terms](https://justizonline.gv.at/jop/web/iwg/terms), last checked on 27 December 2026. This is
-a summary. Read the terms before you activate the provider. Version 0.2.0 is the first that shows them. If
-you installed an earlier version, update it.
+a summary. Read the terms before you activate the provider. Version 0.2.0 is the first that shows them.
+If you installed an earlier version, update it.
 
 - **Access:** [apply on JustizOnline](https://justizonline.gv.at/jop/web/iwg) for the Firmenbuch HVD
-  interface. The approval must cover your organization's intended use. After approval, your API key is in your JustizOnline profile under
-  **Informationsweiterverwendung**.
+  interface. The approval must cover your organization's intended use. After approval, your API key is in
+  your JustizOnline profile under **Informationsweiterverwendung**.
 - **Passing on data:** the right of use is not transferable. You may share the data with parent,
   subsidiary and other linked companies, as defined in § 189a Z 6–9 of the Austrian Commercial Code
   (UGB), only if they commit to the terms. Do not pass essentially unchanged raw data to other companies.
