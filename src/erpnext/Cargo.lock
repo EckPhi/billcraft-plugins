@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "billcraft-financial-guest"
+version = "0.1.0"
+dependencies = [
+ "billcraft-guest",
+ "serde_json",
+]
+
+[[package]]
 name = "billcraft-guest"
 version = "0.1.0"
 dependencies = [
@@ -13,7 +21,7 @@ dependencies = [
 name = "erpnext"
 version = "0.1.0"
 dependencies = [
- "billcraft-guest",
+ "billcraft-financial-guest",
 ]
 
 [[package]]

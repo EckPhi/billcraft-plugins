@@ -4,7 +4,7 @@ BillCraft's [financial contract](https://github.com/EckPhi/billcraft/blob/main/d
 needs endpoints that only create drafts, apply each key once and stay within one company. No ERP
 offers these itself, so each one needs a small server module from [`server/`](../server). All modules
 speak this protocol. The Wasm adapters share one translation of it to the contract, in
-[`financial.rs`](../shared/billcraft-guest/src/financial.rs), and differ only in their manifests.
+[`billcraft-financial-guest`](../shared/billcraft-financial-guest/src/lib.rs), and differ only in their manifests.
 
 ## Rules for every endpoint
 

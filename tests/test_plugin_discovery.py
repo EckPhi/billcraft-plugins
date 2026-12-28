@@ -32,6 +32,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 billcraft-guest = {{ path = "../../shared/billcraft-guest" }}
+billcraft-financial-guest = {{ path = "../../shared/billcraft-financial-guest" }}
 serde_json = "1"
 """
 EXPORTER = """
@@ -77,7 +78,7 @@ class DiscoveryTests(unittest.TestCase):
             self.example("example-exporter", "exporter", EXPORTER),
             self.example("example-supplier", "supplier-data-provider", SUPPLIER,
                          schemaVersion=2, capabilities={"jurisdiction": "AT"}),
-            self.example("example-erp", "financial-integration", "billcraft_guest::financial!();\n", endpoints=[]),
+            self.example("example-erp", "financial-integration", "billcraft_financial_guest::financial!();\n", endpoints=[]),
         ]
         # A shared crate may have dev dependencies, which the plugins' lockfiles do not contain.
         helper = self.root / "shared/example-dev"

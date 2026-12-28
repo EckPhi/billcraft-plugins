@@ -4,6 +4,11 @@
 //! drafts and apply each key once. Those modules all speak the protocol in
 //! `docs/erp-server-protocol.md`. This adapter translates it to BillCraft's contract, so that a
 //! plugin consists of a manifest with the ERP's endpoints and one [`financial!`] line.
+//!
+//! This is a crate of its own because any change to `billcraft-guest` changes the published packages of
+//! all exporters and supplier providers.
+#[doc(hidden)]
+pub use billcraft_guest;
 use serde_json::{json, Map, Value};
 
 /// The reply to one exchange: the response body, or the host's error code.
@@ -30,14 +35,14 @@ macro_rules! financial {
         const _: () = {
             #[no_mangle]
             pub extern "C" fn alloc(len: usize) -> *mut u8 {
-                $crate::allocate(len)
+                $crate::billcraft_guest::allocate(len)
             }
 
             #[no_mangle]
             pub unsafe extern "C" fn invoke(input: *const u8, len: usize) -> u64 {
-                $crate::pack($crate::financial::run(
+                $crate::billcraft_guest::pack($crate::run(
                     std::slice::from_raw_parts(input, len),
-                    $crate::financial::call,
+                    $crate::call,
                 ))
             }
         };

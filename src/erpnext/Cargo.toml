@@ -8,4 +8,4 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-billcraft-guest = { path = "../../shared/billcraft-guest" }
+billcraft-financial-guest = { path = "../../shared/billcraft-financial-guest" }

@@ -147,10 +147,12 @@ src/<plugin-id>/
   Cargo.lock
   src/lib.rs
 shared/billcraft-guest/
+shared/billcraft-financial-guest/
 ```
 
-`shared/billcraft-guest` contains the host calls and memory handling for all kinds. It is
-compiled into the plugins and is not published itself.
+`shared/billcraft-guest` contains the host calls and memory handling for exporters and supplier
+providers, and `shared/billcraft-financial-guest` those for ERP adapters. They are compiled into the
+plugins and are not published themselves.
 
 Pull request CI runs the collector, Python, and Rust tests, builds the Wasm packages and the
 index for review, and [tests the packages in BillCraft](#test-the-packages-in-billcraft). After a
@@ -193,7 +195,8 @@ The build finds plugins by their folders. Only the package tests need a new scen
    billcraft_guest::supplier!(include_str!("../manifest.json"), lookup);
 
    // ERP adapter: the endpoints are in the manifest, and the ERP follows docs/erp-server-protocol.md.
-   billcraft_guest::financial!();
+   // It depends on `billcraft-financial-guest` instead of `billcraft-guest`.
+   billcraft_financial_guest::financial!();
    ```
 
 4. Run `cargo generate-lockfile` in the folder and commit `Cargo.lock`.
