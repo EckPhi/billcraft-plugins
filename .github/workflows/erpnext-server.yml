@@ -1,0 +1,29 @@
+name: ERPNext server app
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - server/erpnext/**
+      - docs/erp-server-protocol.md
+      - .github/workflows/erpnext-server.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Start a disposable ERPNext
+        run: python3 server/erpnext/dev/start.py "$RUNNER_TEMP/erpnext.json"
+      - name: Check the protocol
+        run: python3 scripts/test-erp-server.py erpnext "$RUNNER_TEMP/erpnext.json"
+      - name: Run the ERPNext tests
+        run: python3 server/erpnext/dev/test.py "$RUNNER_TEMP/erpnext.json"
+      - if: always()
+        run: python3 server/erpnext/dev/stop.py
