@@ -59,13 +59,42 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(two["plugins"], [p for p in one["plugins"] if p["id"] == "other"])
         self.assertEqual(catalog.build_index(self.root, two, removed=removed), two)
 
-    def test_the_removal_list_must_contain_plugin_ids(self):
+    def test_a_removed_release_is_dropped_and_its_version_stays_reserved(self):
+        self.plugin("1.0.0")
+        one = catalog.build_index(self.root)
+        self.plugin("1.1.0")
+        two = catalog.build_index(self.root, one)
+        removed = frozenset({"vendor@1.0.0", "vendor@1.1.0"})
+        with self.assertRaisesRegex(ValueError, "vendor 1.1.0 is listed in catalog-removed.json"):
+            catalog.build_index(self.root, two, removed=removed)
+        path = self.plugin("1.2.0", floor="2.9.0")
+        three = catalog.build_index(self.root, two, removed=removed)
+        self.assertEqual(three["generation"], 3)
+        self.assertEqual([r["version"] for r in three["plugins"][0]["releases"]], ["1.2.0"])
+        self.assertEqual(catalog.build_index(self.root, three, removed=removed), three)
+        path.unlink()
+        self.assertEqual(catalog.build_index(self.root, three, removed=removed), three)
+
+    def test_a_removed_release_still_prevents_a_downgrade(self):
+        self.plugin("1.0.0")
+        one = catalog.build_index(self.root)
+        with self.assertRaisesRegex(ValueError, "downgrade"):
+            catalog.build_index(self.root, one, removed=frozenset({"vendor@1.1.0"}))
+
+    def test_removing_every_release_requires_removing_the_plugin(self):
+        path = self.plugin("1.0.0")
+        one = catalog.build_index(self.root)
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "vendor has no releases left"):
+            catalog.build_index(self.root, one, removed=frozenset({"vendor@1.0.0"}))
+
+    def test_the_removal_list_must_contain_plugin_ids_or_releases(self):
         path = self.root / "removed.json"
-        path.write_text('["vendor"]')
-        self.assertEqual(catalog.read_removed(path), {"vendor"})
-        for value in ('"vendor"', '{"vendor": true}', "[1]"):
+        path.write_text('["vendor", "other@1.0.0"]')
+        self.assertEqual(catalog.read_removed(path), {"vendor", "other@1.0.0"})
+        for value in ('"vendor"', '{"vendor": true}', "[1]", '["vendor@"]', '["vendor@1.0"]', '["vendor 1.0.0"]'):
             path.write_text(value)
-            with self.assertRaisesRegex(ValueError, "list of plugin IDs"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "list of plugin IDs"):
                 catalog.read_removed(path)
 
     def test_rejects_reuse_downgrade_and_changed_compatibility(self):

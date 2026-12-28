@@ -10,6 +10,7 @@ from zipfile import ZipFile
 REPOSITORY = "EckPhi/billcraft-plugins"
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", re.ASCII)
+REMOVED = re.compile(rf"[a-z][a-z0-9-]{{0,79}}(@{VERSION.pattern})?", re.ASCII)
 
 
 def version(value):
@@ -48,8 +49,10 @@ def assets(directory):
 
 def read_removed(path):
     removed = json.loads(path.read_bytes())
-    if not isinstance(removed, list) or not all(isinstance(plugin_id, str) for plugin_id in removed):
-        raise ValueError(f"{path.name} must be a list of plugin IDs")
+    if not isinstance(removed, list) or not all(
+        isinstance(entry, str) and REMOVED.fullmatch(entry) for entry in removed
+    ):
+        raise ValueError(f"{path.name} must be a list of plugin IDs, or releases such as vendor@1.0.0")
     return frozenset(removed)
 
 
@@ -64,6 +67,8 @@ def build_index(directory, previous=None, legacy=None, removed=frozenset()):
         plugin_id, release_version = manifest["id"], manifest["version"]
         if plugin_id in removed:
             raise ValueError(f"{plugin_id} is listed in catalog-removed.json but still has a package")
+        if f"{plugin_id}@{release_version}" in removed:
+            raise ValueError(f"{plugin_id} {release_version} is listed in catalog-removed.json but still has a package")
         kind = manifest.get("kind", "invoice-collector")
         floor = manifest.get("minBillCraftVersion")
         try:
@@ -92,7 +97,10 @@ def build_index(directory, previous=None, legacy=None, removed=frozenset()):
         if plugin["kind"] != kind:
             raise ValueError(f"{plugin_id} changed kind")
         history = plugin["releases"]
-        if history and version(release_version) < max(version(r["version"]) for r in history):
+        # Removed releases still count, so their versions are not reused.
+        used = [r["version"] for r in history]
+        used += [entry.split("@")[1] for entry in removed if entry.startswith(f"{plugin_id}@")]
+        if used and version(release_version) < max(map(version, used)):
             raise ValueError(f"{plugin_id} would downgrade from the current release")
         existing = next((r for r in history if r["version"] == release_version), None)
         if existing and existing != release:
@@ -101,6 +109,10 @@ def build_index(directory, previous=None, legacy=None, removed=frozenset()):
             history.append(release)
             history.sort(key=lambda r: version(r["version"]), reverse=True)
         plugin["name"] = manifest["name"]
+    for plugin_id, plugin in plugins.items():
+        plugin["releases"] = [r for r in plugin["releases"] if f'{plugin_id}@{r["version"]}' not in removed]
+        if not plugin["releases"]:
+            raise ValueError(f"{plugin_id} has no releases left. List its ID in catalog-removed.json instead")
     result = [plugins[plugin_id] for plugin_id in sorted(plugins)]
     generation = 1 if previous is None else previous["generation"] + (result != previous_plugins)
     return {"schemaVersion": 1, "generation": generation, "plugins": result}

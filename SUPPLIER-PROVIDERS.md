@@ -11,7 +11,7 @@
 4. Review the requested endpoint, select **Allow transient supplier evidence in invoice review**,
    and then select **Activate**. If the provider declares service terms, confirm that they permit
    your setup and use. Each organization accepts them separately, and again after every update.
-   See also the sections on [Firmenbuch HVD](#firmenbuch-hvd) and [VIES](#vies-vat-check).
+   See also the sections on [GISA](#gisa-v1), [Firmenbuch HVD](#firmenbuch-hvd) and [VIES](#vies-vat-check).
 5. In invoice review, open **Supplier evidence** in the vendor picker, choose the provider, enter
    the identifier, and select **Look up supplier**.
 
@@ -21,7 +21,34 @@
 | [Austrian Firmenbuch HVD](src/firmenbuch-hvd/manifest.json) | Firmenbuch number, including the check letter | Official legal name and registered business address from the current short extract |
 | [VIES VAT check](src/vies/manifest.json) | VAT number from an EU country or Northern Ireland, with its country prefix | Whether the number is valid, and the name, address or match results that the country supplies |
 
-All three interfaces are free. GISA requires BillCraft 2.8.0 or later. VIES requires 2.9.0 or later, and Firmenbuch HVD 0.2.0 requires 2.10.0 or later. Firmenbuch HVD also requires an approved JustizOnline application.
+All three interfaces are free. VIES requires 2.9.0 or later; GISA and Firmenbuch HVD 0.2.0 require 2.10.0 or later. Firmenbuch HVD also requires an approved JustizOnline application.
+
+## GISA v1
+
+[GISA](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html) is
+the Austrian business licence register. Its public v1 interface needs no account or key.
+
+- **Input:** enter the GISA number, which has up to 10 digits, and the holder's name. Use the registered
+  company name, or only the surname if the holder is a person. GISA tolerates small spelling
+  differences and also matches former names, so compare the returned name with the invoice.
+- **Returned evidence:** each lookup returns one trade with its number, holder and location. Trades of
+  the same holder stay separate records. BillCraft shows a Firmenbuch number only if GISA supplies it.
+- **Retention:** BillCraft uses the evidence only for the current review response and does not store it.
+- **Inconclusive results:** GISA returns no details if the trade is inactive or fully dormant, or if the
+  number and name do not match a record. Neither result says anything about the supplier's identity.
+- **Request limit:** GISA allows 100 requests per minute from one IP address, according to section 1.3 of
+  the [v1 specification](https://www.bmwet.gv.at/dam/jcr:7b9317cf-f5a6-462d-b441-84492e75c831/GISA%20Schnittstelle%20V1%20bf.pdf) (PDF, in German).
+  The provider allows 6 lookups per minute for each organization. All organizations on a server
+  share its IP address, and BillCraft does not limit their total.
+
+### GISA terms
+
+The [terms](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html)
+limit the interface to validating individual persons or businesses. Bulk queries, such as lists of
+industries or founders, are outside its purpose. You are responsible for meeting the data protection
+obligations that apply to your use. BillCraft shows the terms before a server administrator installs the
+package, and again when each organization activates the provider. Confirm that they permit your setup
+and use. Every package update asks each organization to accept them again.
 
 ## Firmenbuch HVD
 
@@ -136,6 +163,7 @@ keep conclusive VIES results in memory for up to 24 hours. It never stores them 
 The sources and synthetic tests are in `src/gisa-v1/`, `src/firmenbuch-hvd/` and `src/vies/`. See
 [Wasm plugins](README.md#wasm-plugins) for how to add, change, and build a provider.
 
-Sources are the [GISA public interface](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html),
+Sources are the [GISA public interface](https://www.bmwet.gv.at/en/Topics/Enterprise/GISA-Austrian-Business-Licence-Information-System/GISA-interface.html) and its
+[v1 specification](https://www.bmwet.gv.at/dam/jcr:7b9317cf-f5a6-462d-b441-84492e75c831/GISA%20Schnittstelle%20V1%20bf.pdf),
 the [BMJ HVD dataset and reuse terms](https://justizonline.gv.at/jop/web/iwg/terms),
 and the [VIES technical information](https://ec.europa.eu/taxation_customs/vies/#/technical-information).

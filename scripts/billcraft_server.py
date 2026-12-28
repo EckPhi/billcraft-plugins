@@ -1,5 +1,6 @@
 """Run a disposable BillCraft server on a loopback address, for the scripts that test plugins."""
 import contextlib
+import copy
 import http.cookiejar
 import json
 import os
@@ -23,6 +24,7 @@ class Client:
 
     def __init__(self, base):
         self.base = base
+        self.headers = {}
         # The server is on this computer, so never use a configured proxy.
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
@@ -32,12 +34,19 @@ class Client:
         if status != 200:
             raise ServerError(f"Could not sign in to the disposable BillCraft server: {reply}")
 
+    def for_organization(self, organization):
+        """Return a client with the same login whose requests apply to `organization`."""
+        client = copy.copy(self)
+        client.headers = {**self.headers, "X-Org": organization}
+        return client
+
     def request(self, method, path, body=None, content_type=JSON_TYPE):
         """Return the status and the parsed reply. An error status does not raise."""
         if body is not None and content_type == JSON_TYPE:
             body = json.dumps(body).encode()
         request = urllib.request.Request(
-            self.base + path, data=body, method=method, headers={"Content-Type": content_type})
+            self.base + path, data=body, method=method,
+            headers={**self.headers, "Content-Type": content_type})
         try:
             with self.opener.open(request, timeout=60) as response:
                 status, data = response.status, response.read()
