@@ -1,0 +1,9 @@
+[package]
+name = "billcraft-financial-guest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+billcraft-guest = { path = "../billcraft-guest" }
+serde_json = "1"

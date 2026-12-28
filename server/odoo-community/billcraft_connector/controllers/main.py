@@ -1,0 +1,196 @@
+import base64
+import hashlib
+import json
+from datetime import datetime, timezone
+
+from werkzeug.exceptions import BadRequest, Forbidden, Unauthorized
+
+from odoo import http, release
+from odoo.http import request
+from odoo.tools.sql import escape_psql
+
+from .. import draft, records
+
+MAX_ORIGINAL = 25 * 1024 * 1024
+MAX_MATCHES = 50
+PAGE = 25
+
+
+def route(name, method, max_content_length=1024 * 1024):
+    # Reads use the primary database as well (no `readonly`), because a replica can lag behind a write
+    # that BillCraft is checking. `max_content_length` takes precedence over web.max_file_upload_size.
+    return http.route(
+        f"/billcraft/v1/{name}", type="http", auth="bearer", methods=[method], csrf=False, save_session=False,
+        max_content_length=max_content_length)
+
+
+def env_for(company):
+    """The environment of the service account, limited to one company."""
+    # A repeated attempt starts again.
+    request.billcraft_done = False
+    # Without this header, auth="bearer" falls back to a browser session.
+    if not request.httprequest.headers.get("Authorization", "").lower().startswith("bearer "):
+        raise Unauthorized("The API key is missing.")
+    allowed = {str(found): found for found in request.env.user.company_ids.ids}
+    if not isinstance(company, str) or company not in allowed:
+        raise Forbidden("The account cannot use this company.")
+    request.update_context(allowed_company_ids=[allowed[company]])
+    return request.env
+
+
+def query(name):
+    return clean(draft.text(request.httprequest.args.get(name), name))
+
+
+def idempotency_key():
+    return draft.text(request.httprequest.headers.get("Idempotency-Key"), "Idempotency-Key")
+
+
+def clean(value):
+    # PostgreSQL cannot store this character.
+    if "\0" in value:
+        raise BadRequest("The request contains a null character.")
+    return value
+
+
+def body():
+    """The JSON object in the request. Odoo keeps the raw data, so a repeated attempt can read it again."""
+    if request.httprequest.mimetype != "application/json":
+        raise BadRequest("The body must be JSON.")
+    try:
+        data = json.loads(request.httprequest.get_data())
+        # Also refuses half of a surrogate pair, which has no UTF-8 encoding.
+        json.dumps(data, ensure_ascii=False).encode()
+    except (ValueError, RecursionError):
+        raise BadRequest("The body is not valid JSON.")
+    if not isinstance(data, dict):
+        raise BadRequest("The body must be a JSON object.")
+    if "\\u0000" in json.dumps(data):
+        raise BadRequest("The request contains a null character.")
+    return data
+
+
+def digest(*values):
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+
+def reply(data):
+    # Errors after this point must not look like a refused request, see ir_http.py.
+    request.billcraft_done = True
+    return request.make_json_response(data)
+
+
+class BillcraftController(http.Controller):
+    @route("health", "GET")
+    def health(self, **_query):
+        env = env_for(query("company"))
+        Journal = env["account.journal"]
+        ready = (env["account.move"].has_access("create") and Journal.has_access("read")
+                 and Journal.search_count([*Journal._check_company_domain(env.company), ("type", "=", "purchase")]))
+        return reply({
+            "state": "ready" if ready else "degraded",
+            "provider_version": f"Odoo {release.version}",
+            "observed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        })
+
+    @route("draft", "POST")
+    def draft(self, **_query):
+        data = body()
+        env = env_for(data.get("company"))
+        # Checked first, because a saved reply needs the same rights as the write.
+        env["account.move"].check_access("create")
+        try:
+            values = draft.parse(data)
+        except (KeyError, TypeError, ValueError):
+            raise BadRequest("A field of the draft is missing or invalid.")
+
+        def save():
+            bill = env["account.move"]._billcraft_save(values)
+            return {"id": str(bill.id), "revision": bill._billcraft_snapshot()["revision"]}
+
+        return reply({"invoice": env["billcraft.request"]._once(
+            "draft", idempotency_key(), values["document"], digest(data), save)})
+
+    @route("draft_result", "GET")
+    def draft_result(self, **_query):
+        env = env_for(query("company"))
+        env["account.move"].check_access("read")
+        return reply({"invoice": env["billcraft.request"]._saved_reply(
+            "draft", idempotency_key(), query("document"))})
+
+    # Slightly more than the limit, so that Odoo reads a file that is too large and can answer.
+    @route("original", "POST", max_content_length=MAX_ORIGINAL + 1024 * 1024)
+    def original(self, **_query):
+        env = env_for(query("company"))
+        env["account.move"].check_access("write")
+        document, invoice, file_name = query("document"), query("invoice"), query("file_name")
+        if request.httprequest.mimetype != "application/pdf":
+            raise BadRequest("The body must be a PDF.")
+        content = request.httprequest.get_data()
+        if len(content) > MAX_ORIGINAL:
+            raise BadRequest("The file is larger than 25 MiB.")
+        sha256 = hashlib.sha256(content)
+        expected = f"sha-256=:{base64.b64encode(sha256.digest()).decode()}:"
+        if request.httprequest.headers.get("Content-Digest") != expected:
+            raise BadRequest("Content-Digest does not match the body.")
+        sha256 = sha256.hexdigest()
+
+        def attach():
+            bill = env["account.move"]._billcraft_editable(invoice, document)
+            return {"id": str(bill._billcraft_attach(file_name, content, sha256).id), "sha256": sha256}
+
+        return reply({"attachment": env["billcraft.request"]._once(
+            "original", idempotency_key(), document, digest(document, invoice, file_name, sha256), attach)})
+
+    @route("invoice", "GET")
+    def invoice(self, **_query):
+        env = env_for(query("company"))
+        bill = env["account.move"]._billcraft_find([("id", "=", records.number(query("id")))])
+        return reply({"invoice": bill._billcraft_snapshot() if bill else None})
+
+    @route("invoices", "GET")
+    def invoices(self, **_query):
+        env = env_for(query("company"))
+        document, invoice_number = query("document"), query("invoice_number").strip()
+        Move = env["account.move"]
+        same_document = Move._billcraft_find([("billcraft_document", "=", document)])
+        # The database finds a few too many. BillCraft ignores case and surrounding spaces in the same way.
+        domain = [("id", "not in", same_document.ids), ("ref", "ilike", escape_psql(invoice_number))]
+        if "vendor" in request.httprequest.args:
+            domain.append(("commercial_partner_id", "=", records.number(query("vendor"))))
+        same_number = Move._billcraft_find(
+            domain, lambda bill: bill.ref.strip().lower() == invoice_number.lower())
+        matches = [*(("document", bill) for bill in same_document), *(("invoice_number", bill) for bill in same_number)]
+        return reply({"matches": [
+            {"basis": basis, "invoice": bill._billcraft_snapshot()} for basis, bill in matches[:MAX_MATCHES]]})
+
+    @route("search", "GET")
+    def search(self, **_query):
+        env = env_for(query("company"))
+        kind = query("kind")
+        domain = records.domain(env, kind)
+        if text := clean(request.httprequest.args.get("text", "")).strip():
+            pattern = escape_psql(text)
+            if kind == "vendor":
+                domain += ["|", ("vat", "ilike", pattern)]
+            domain.append(("name", "ilike", pattern))
+        if "cursor" in request.httprequest.args:
+            after = records.number(query("cursor"))
+            if not after:
+                raise BadRequest("Invalid cursor.")
+            domain.append(("id", ">", after))
+        # The ID is the only order that a rename does not change.
+        found = env[records.MODELS[kind]].search(domain, order="id", limit=PAGE + 1)
+        page = found[:PAGE]
+        return reply({"items": [records.describe(record) for record in page],
+                      "next_cursor": str(page[-1].id) if len(found) > PAGE else None})
+
+    @route("records", "POST")
+    def records(self, **_query):
+        data = body()
+        env = env_for(data.get("company"))
+        kind, ids = data.get("kind"), data.get("ids")
+        if not isinstance(kind, str) or not isinstance(ids, list):
+            raise BadRequest("kind or ids is invalid.")
+        records.domain(env, kind)
+        return reply({"records": [records.describe(record) for record in records.find(env, kind, ids)]})

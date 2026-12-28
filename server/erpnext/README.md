@@ -1,0 +1,129 @@
+# BillCraft Connector for ERPNext
+
+A Frappe app that lets [BillCraft](https://github.com/EckPhi/billcraft) create draft Purchase Invoices
+in ERPNext. The [`erpnext`](../../src/erpnext) plugin calls it through the
+[ERP server protocol](../../docs/erp-server-protocol.md). It never submits an invoice, registers a
+payment or creates a bank account.
+
+Tested with ERPNext 15.129.5, Frappe 15.132.1 and MariaDB 10.6. It needs MariaDB. PostgreSQL is not
+supported.
+
+## Install
+
+The app is a folder of this repository, so `bench get-app` cannot install it. Run this in the bench folder:
+
+```bash
+cp -R /path/to/billcraft-plugins/server/erpnext apps/billcraft_connector
+./env/bin/pip install -e apps/billcraft_connector
+printf '\nbillcraft_connector\n' >> sites/apps.txt
+bench --site <site> install-app billcraft_connector
+```
+
+Then restart the bench. With Docker, add the app to your image, because containers do not keep it.
+
+- Installing adds the fields **BillCraft ID** (Supplier, Cost Center, Purchase Invoice), and **BillCraft
+  Document** and **Values Reviewed in BillCraft** (Purchase Invoice). Existing records get an ID.
+- Set a **Default Expense Account** in each company that BillCraft uses. Otherwise the connection test
+  reports `degraded`, and new drafts are refused.
+- A PDF can have 25 MiB. The limits of the site (`max_file_size`) and the web server must allow that.
+- The web server must pass on the `Host` header with its port, and `X-Forwarded-Proto`. BillCraft
+  refuses links to another address.
+
+## Service account
+
+Create a role in **Role List**, and give it only these permissions in **Role Permissions Manager**:
+
+| DocType | Permissions |
+| --- | --- |
+| Company | Read |
+| Supplier | Read |
+| Cost Center | Read |
+| Account | Select |
+| Purchase Invoice | Read, Write, Create |
+
+Do not add **Submit**. Create a user with only this role, and add a **User Permission** for each company
+that BillCraft may use. Without one, the account can use every company. Further User Permissions, for
+example for suppliers, also apply. They must not hide invoices of the company: if a lookup finds one that
+the account cannot read, it fails with 403, because BillCraft would otherwise take it for missing.
+
+Generate the API key in the user's settings, and enter it in BillCraft as `key:secret`. The company ID in
+BillCraft is the exact company name in ERPNext.
+
+## How values are stored
+
+| BillCraft | ERPNext |
+| --- | --- |
+| Vendor | Supplier. Disabled suppliers do not appear, nor do internal suppliers that cannot transact with the company. |
+| Tag | Cost center of the line. Only enabled cost centers of the company that are not groups appear. |
+| Invoice number and date | Supplier Invoice No and Supplier Invoice Date |
+| Posting date | Posting Date. Without one, ERPNext uses the day on which someone submits the invoice, and BillCraft sees no date until then. |
+| Due date | Due Date. It takes priority over the supplier's payment terms. Without one, ERPNext calculates it. |
+| Total | One line without an item, on the default expense account, plus taxes. The rounded total is disabled. If someone enables it, BillCraft gets the rounded total. |
+| Original PDF | Private file. A code is added to its name, so that it cannot replace another file. |
+| Subtotal, taxes, service period, payment details | **Values Reviewed in BillCraft**, as text |
+
+- **Cost centers:** a line has only one, so a draft with several is refused. The app does not split
+  amounts. Without a tag, the cost center stays empty, and someone must choose it before submitting.
+- **Taxes:** the app adds a tax row for each tax if exactly one account fits. It looks in the company's
+  default Purchase Taxes and Charges Template, or in all accounts of the type **Tax** if there is no
+  default. An account with a tax rate only fits that rate. If an account or amount is missing, or the
+  subtotal and taxes do not add up to the total, the line contains the gross total. An accountant then has to
+  enter the taxes, using the reviewed values on the invoice.
+- **Currencies:** another currency needs an exchange rate in ERPNext, either stored or from its
+  configured service. For a supplier without postings, ERPNext also requires a payable account in that
+  currency, or the setting **Allow multi-currency invoices against single party account**. Otherwise the
+  draft is refused. An update gets a new rate if the currency or the reviewed posting date changes.
+  Without a posting date, the rate of the draft stays.
+- **Decimal digits:** ERPNext rounds to **Currency Precision** in the System Settings, or else to the site's
+  number format. The app refuses an amount that ERPNext would round. For a currency with three digits, such
+  as KWD, set the precision to 3. BillCraft then gets three digits for every currency.
+- **Edits in ERPNext:** BillCraft receives the current values. The reviewed subtotal and taxes are only
+  returned for a draft whose vendor and amounts are unchanged. After that, BillCraft gets ERPNext's net total
+  and tax rows. The service period and payment details always come from the last draft, because ERPNext has no
+  fields for them.
+- **Updates from BillCraft** keep the lines if the amounts and cost center are the same. If they differ and
+  someone has split the line, the update is refused.
+- **Payment terms and installments** stay if the vendor, total and due date are the same. If one of them
+  changes and the payment has several installments, the update is refused, even if they come from the
+  supplier's payment terms.
+- **Cancelled invoices** still count as the invoice of their document. Amend them in ERPNext, or delete them
+  before sending the document again.
+
+ERPNext's own rules also apply, for example for due dates, closed periods and duplicate supplier invoice
+numbers. If one of them refuses a request, BillCraft gets a 400 without details. The reason is in
+ERPNext's **Error Log**. ERPNext refuses PDFs that contain scripts or that it cannot read.
+
+**BillCraft Request** stores the first reply to each request key. Do not delete entries while a transfer
+is unfinished, because BillCraft uses them to find out whether an interrupted request succeeded.
+
+## Not supported
+
+- Bank transactions, allocations and bank coverage
+- Several cost centers on one invoice, and other accounting dimensions
+- Credit notes and negative totals
+- Attachments that another app keeps outside the site's own file storage
+
+Requests that Frappe rejects before it calls the app, such as invalid JSON, get Frappe's own error
+reply. BillCraft does not send such requests.
+
+## Upgrade and uninstall
+
+To upgrade, replace `apps/billcraft_connector`, run `bench --site <site> migrate` and restart the bench.
+
+`bench --site <site> uninstall-app billcraft_connector` removes the fields from the forms and deletes the
+request log. Invoices and files stay. The database columns also stay, so records have the same IDs if
+you install the app again. Disable the connection in BillCraft first, and finish all transfers.
+
+## Tests
+
+Docker is required. This starts a disposable ERPNext with made-up data on a free local port:
+
+```bash
+python3 server/erpnext/dev/start.py /tmp/erpnext.json
+python3 scripts/test-erp-server.py erpnext /tmp/erpnext.json
+python3 server/erpnext/dev/test.py /tmp/erpnext.json
+python3 server/erpnext/dev/stop.py
+```
+
+The first script checks the protocol with every ERP. The second one checks what only ERPNext can show, such
+as simultaneous edits, user permissions and rounding.

@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Check a running ERP server module against docs/erp-server-protocol.md.
+
+The same checks run against every ERP. The module's `dev/start` script starts a disposable server with
+synthetic data and writes the settings file that this script reads. Never use a real ERP, because the
+checks create and post invoices.
+"""
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import unittest
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+# ERPNext refuses a PDF that it cannot parse. The last line is a comment, so tests can append content.
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
+       b"trailer<</Root 1 0 R/Size 3>>\nstartxref\n0\n%%EOF\n%")
+SNAPSHOT = {"id", "revision", "state", "document", "url", "vendor", "tags", "invoice_number", "invoice_date",
+            "posting_date", "due_date", "service_period", "total", "subtotal", "taxes", "payment", "attachments"}
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+OPENER = build_opener(NoRedirect)
+SETTINGS = {}
+ENDPOINTS = {}
+
+
+def new(prefix):
+    return f"{prefix}-{uuid.uuid4().hex[:12]}"
+
+
+def send(operation, query=None, body=None, key=None, headers=None, authorization=None):
+    """Return the status and the parsed reply. BillCraft sends requests in the same way."""
+    endpoint = ENDPOINTS[operation]
+    url = SETTINGS["base_url"].rstrip("/") + endpoint["path"]
+    if query:
+        unknown = set(query) - set(endpoint.get("queryFields", []))
+        assert not unknown, f"{operation} does not declare {unknown}"
+        url += "?" + urlencode(query)
+    sent = {"Authorization": SETTINGS["authorization"] if authorization is None else authorization,
+            **({"Idempotency-Key": key} if key else {}), **(headers or {})}
+    if not sent["Authorization"]:
+        del sent["Authorization"]
+    if isinstance(body, dict):
+        body = json.dumps(body, sort_keys=True).encode()
+        sent["Content-Type"] = "application/json"
+    request = Request(url, data=body, method=endpoint["method"], headers=sent)
+    try:
+        with OPENER.open(request, timeout=60) as response:
+            return response.status, json.loads(response.read())
+    except HTTPError as error:
+        with error:
+            return error.code, error.read().decode(errors="replace")
+
+
+class ServerTests(unittest.TestCase):
+    maxDiff = None
+
+    def ok(self, operation, *args, **kwargs):
+        status, reply = send(operation, *args, **kwargs)
+        self.assertEqual(status, 200, f"{operation}: {str(reply)[:500]}")
+        self.assertIsInstance(reply, dict)
+        return reply
+
+    def refused(self, statuses, operation, *args, **kwargs):
+        status, reply = send(operation, *args, **kwargs)
+        self.assertIn(status, statuses, f"{operation}: {str(reply)[:500]}")
+        self.assertNotIn("Traceback", str(reply))
+
+    def money(self, amount):
+        return {"amount": amount, "currency": SETTINGS["currency"], "scale": 2}
+
+    def draft(self, **changes):
+        return {
+            "company": SETTINGS["company"], "document": new("doc"), "document_sha256": "a" * 64, "expected": None,
+            "vendor": SETTINGS["vendor"], "tags": [SETTINGS["tag"]], "invoice_number": new("R"),
+            "invoice_date": "2026-12-01", "posting_date": None, "due_date": "2026-12-15",
+            "service_period": {"from": "2026-11-01", "through": "2026-11-30"},
+            "total": self.money("120.10"), "subtotal": None, "taxes": [], "payment": None, **changes}
+
+    def create(self, **changes):
+        draft = self.draft(**changes)
+        return draft, self.ok("upsert_invoice", body=draft, key=new("key"))["invoice"]
+
+    def read(self, invoice):
+        return self.ok("read_invoice", {"company": SETTINGS["company"], "id": invoice})["invoice"]
+
+    def upload(self, draft, invoice, content, key=None, digest=None, **query):
+        digest = digest or hashlib.sha256(content).digest()
+        return dict(
+            operation="attach_original", body=content, key=key or new("key"),
+            query={"company": SETTINGS["company"], "document": draft["document"], "invoice": invoice,
+                   "file_name": "R-1.pdf", **query},
+            headers={"Content-Type": "application/pdf",
+                     "Content-Digest": f"sha-256=:{base64.b64encode(digest).decode()}:"})
+
+    def post(self, invoice):
+        subprocess.run([*SETTINGS["invoice_post_command"], invoice], check=True, stdout=subprocess.DEVNULL)
+
+    def test_health(self):
+        found = self.ok("health", {"company": SETTINGS["company"]})
+        self.assertEqual(found["state"], "ready")
+        self.assertTrue(found["provider_version"])
+        self.assertRegex(found["observed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|\+00:00)$")
+
+    def test_accounts_and_companies_are_checked(self):
+        query = {"company": SETTINGS["company"]}
+        for authorization in ["", SETTINGS["authorization"] + "x"]:
+            self.refused({401, 403}, "health", query, authorization=authorization)
+            self.refused({401, 403}, "upsert_invoice", body=self.draft(), key=new("key"), authorization=authorization)
+        for company in [SETTINGS["other_company"], "no-such-company", "999999"]:
+            self.refused({403}, "health", {"company": company})
+            self.refused({403}, "upsert_invoice", body=self.draft(company=company), key=new("key"))
+            self.refused({403}, "search_records", {"company": company, "kind": "vendor", "text": ""})
+        self.refused({403}, "upsert_invoice", body=self.draft(), key=new("key"),
+                     authorization=SETTINGS["readonly_authorization"])
+
+    def test_a_draft_holds_the_reviewed_values(self):
+        draft, sent = self.create()
+        found = self.read(sent["id"])
+        self.assertEqual(set(found), SNAPSHOT)
+        self.assertEqual(found["revision"], sent["revision"])
+        self.assertEqual(found["state"], "draft")
+        for name in ("document", "vendor", "tags", "invoice_number", "invoice_date", "due_date", "total",
+                     "service_period"):
+            self.assertEqual(found[name], draft[name], name)
+        self.assertEqual(found["attachments"], [])
+        if found["url"] is not None:
+            self.assertTrue(found["url"].startswith("https://"))
+
+    def test_totals_with_tax_stay_exact(self):
+        for total, net, tax, rate in [("120.10", "100.08", "20.02", "20"), ("0.03", "0.02", "0.01", "20"),
+                                      ("1234567.89", "1028806.58", "205761.31", "20"), ("10.00", "10.00", "0.00", "0")]:
+            line = {"rate": rate, "taxable": self.money(net), "amount": self.money(tax)}
+            _, sent = self.create(total=self.money(total), subtotal=self.money(net), taxes=[line])
+            self.assertEqual(self.read(sent["id"])["total"], self.money(total))
+
+    def test_amounts_can_have_fewer_digits_than_the_currency(self):
+        for amount, scale, stored in [("119.5", 1, "119.50"), ("120", 0, "120.00")]:
+            total = {"amount": amount, "currency": SETTINGS["currency"], "scale": scale}
+            _, sent = self.create(total=total)
+            self.assertEqual(self.read(sent["id"])["total"], self.money(stored))
+
+    def test_invalid_drafts_leave_nothing(self):
+        for changes in [
+            {"vendor": "no-such-vendor"}, {"tags": ["no-such-tag"]}, {"total": self.money("1.234")},
+            {"total": {**self.money("1.00"), "currency": "XXX"}}, {"total": self.money("1e2")},
+            {"vendor": SETTINGS["other_company_vendor"]},
+        ]:
+            with self.subTest(changes=changes):
+                draft, key = self.draft(**changes), new("key")
+                self.refused({400}, "upsert_invoice", body=draft, key=key)
+                query = {"company": SETTINGS["company"], "document": draft["document"]}
+                self.assertEqual(self.ok("lookup_invoice_write", query, key=key), {"invoice": None})
+                found = self.ok("find_invoices", {**query, "invoice_number": draft["invoice_number"]})
+                self.assertEqual(found, {"matches": []})
+        self.refused({400}, "upsert_invoice", body=self.draft())  # no key
+
+    def test_keys_apply_once(self):
+        draft, key = self.draft(), new("key")
+        query = {"company": SETTINGS["company"], "document": draft["document"]}
+        self.assertEqual(self.ok("lookup_invoice_write", query, key=key), {"invoice": None})
+        first = self.ok("upsert_invoice", body=draft, key=key)
+        self.assertEqual(self.ok("upsert_invoice", body=draft, key=key), first)
+        self.assertEqual(self.ok("lookup_invoice_write", query, key=key), first)
+        other = {**query, "document": new("doc")}
+        self.assertEqual(self.ok("lookup_invoice_write", other, key=key), {"invoice": None})
+        # The same key for another request, and another key for the same document.
+        self.refused({409}, "upsert_invoice", body={**draft, "invoice_number": new("R")}, key=key)
+        self.refused({409}, "upsert_invoice", body=draft, key=new("key"))
+        # A replay returns the first reply even after an update.
+        update = {**draft, "expected": first["invoice"], "invoice_number": new("R")}
+        second = self.ok("upsert_invoice", body=update, key=new("key"))
+        self.assertNotEqual(second["invoice"]["revision"], first["invoice"]["revision"])
+        self.assertEqual(self.ok("upsert_invoice", body=draft, key=key), first)
+        self.assertEqual(self.read(first["invoice"]["id"])["invoice_number"], update["invoice_number"])
+
+    def test_simultaneous_requests_create_one_invoice(self):
+        with ThreadPoolExecutor(4) as pool:
+            draft, key = self.draft(), new("key")
+            same = list(pool.map(lambda _: send("upsert_invoice", body=draft, key=key), range(4)))
+            self.assertEqual([status for status, _ in same], [200] * 4, same)
+            self.assertEqual(len({reply["invoice"]["id"] for _, reply in same}), 1)
+            draft = self.draft()
+            keys = list(pool.map(lambda _: send("upsert_invoice", body=draft, key=new("key")), range(4)))
+            self.assertEqual(sorted(status for status, _ in keys), [200, 409, 409, 409], keys)
+
+    def test_updates_need_the_current_revision_and_a_draft(self):
+        draft, sent = self.create()
+        update = {**draft, "expected": sent, "total": self.money("99.90"), "tags": []}
+        stale = {**update, "expected": {**sent, "revision": "other"}}
+        self.refused({409}, "upsert_invoice", body=stale, key=new("key"))
+        self.refused({409}, "upsert_invoice", body={**update, "document": new("doc")}, key=new("key"))
+        changed = self.ok("upsert_invoice", body=update, key=new("key"))["invoice"]
+        self.assertEqual(changed["id"], sent["id"])
+        found = self.read(sent["id"])
+        self.assertEqual((found["total"], found["tags"], found["revision"]),
+                         (self.money("99.90"), [], changed["revision"]))
+        self.refused({409}, "upsert_invoice", body=update, key=new("key"))
+        self.post(sent["id"])
+        posted = self.read(sent["id"])
+        self.assertEqual(posted["state"], "posted")
+        self.assertNotEqual(posted["revision"], changed["revision"])
+        late = {**update, "expected": {"id": sent["id"], "revision": posted["revision"]}}
+        self.refused({409}, "upsert_invoice", body=late, key=new("key"))
+        self.refused({409}, **self.upload(draft, sent["id"], PDF + b"late"))
+
+    def test_originals_are_verified_and_stored_once(self):
+        draft, sent = self.create()
+        content, key = PDF + new("file").encode() + b"\x00\xff", new("key")
+        digest = hashlib.sha256(content).hexdigest()
+        self.refused({400}, **self.upload(draft, sent["id"], content, digest=b"\0" * 32))
+        self.refused({409}, **self.upload(draft, sent["id"], content, document=new("doc")))
+        first = self.ok(**self.upload(draft, sent["id"], content, key))
+        self.assertEqual(first["attachment"]["sha256"], digest)
+        self.assertEqual(self.ok(**self.upload(draft, sent["id"], content, key)), first)
+        self.assertEqual(self.ok(**self.upload(draft, sent["id"], content)), first)
+        other = self.ok(**self.upload(draft, sent["id"], content + b"other"))
+        found = self.read(sent["id"])
+        self.assertCountEqual(found["attachments"], [first["attachment"], other["attachment"]])
+        self.assertEqual(found["revision"], sent["revision"])
+
+    def test_a_large_original_is_accepted(self):
+        draft, sent = self.create()
+        content = PDF + b"\0" * (25 * 1024 * 1024 - len(PDF))
+        self.ok(**self.upload(draft, sent["id"], content))
+        self.refused({400, 413}, **self.upload(draft, sent["id"], content + b"\0"))
+
+    def test_missing_invoices_are_null(self):
+        for invoice in ["no-such-invoice", "999999999"]:
+            self.assertIsNone(self.read(invoice))
+
+    def test_invoices_are_found_by_document_or_number(self):
+        number = new("R")
+        draft, first = self.create(invoice_number=number)
+        _, second = self.create(invoice_number=number, vendor=SETTINGS["other_vendor"])
+
+        def find(document, text, **vendor):
+            query = {"company": SETTINGS["company"], "document": document, "invoice_number": text, **vendor}
+            return [(match["basis"], match["invoice"]["id"]) for match in self.ok("find_invoices", query)["matches"]]
+
+        by_document = ("document", first["id"])
+        self.assertEqual(find(draft["document"], new("R")), [by_document])
+        self.assertEqual(find(draft["document"], f" {number.lower()} "), [by_document, ("invoice_number", second["id"])])
+        self.assertEqual(find(new("doc"), number, vendor=SETTINGS["vendor"]), [("invoice_number", first["id"])])
+        self.assertEqual(find(new("doc"), number.replace("R-", "%")), [])
+
+    def test_records_are_searched_in_pages(self):
+        for kind, expected in [("vendor", SETTINGS["vendor"]), ("tag_target", SETTINGS["tag"])]:
+            seen, cursor = [], None
+            for _ in range(100):
+                query = {"company": SETTINGS["company"], "kind": kind, "text": "", **({"cursor": cursor} if cursor else {})}
+                page = self.ok("search_records", query)
+                self.assertLessEqual(len(page["items"]), 25)
+                seen += page["items"]
+                cursor = page["next_cursor"]
+                if cursor is None:
+                    break
+            ids = [item["id"] for item in seen]
+            self.assertIsNone(cursor)
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertIn(expected, ids)
+            self.assertNotIn(SETTINGS["other_company_vendor"], ids)
+            label = next(item["label"] for item in seen if item["id"] == expected)
+            found = self.ok("search_records", {"company": SETTINGS["company"], "kind": kind, "text": label[1:].upper()})
+            self.assertIn(expected, [item["id"] for item in found["items"]])
+            none = self.ok("search_records", {"company": SETTINGS["company"], "kind": kind, "text": "%_%"})
+            self.assertEqual(none, {"items": [], "next_cursor": None})
+
+    def test_ids_survive_a_rename(self):
+        def records(ids, kind="vendor", operation="resolve_vendor"):
+            body = {"company": SETTINGS["company"], "kind": kind, "ids": ids}
+            return self.ok(operation, body=body)["records"]
+
+        vendor = SETTINGS["other_vendor"]
+        label = new("Renamed vendor")
+        subprocess.run([*SETTINGS["rename_vendor_command"], vendor, label], check=True, stdout=subprocess.DEVNULL)
+        [found] = records([vendor, "no-such-vendor", SETTINGS["other_company_vendor"]])
+        self.assertEqual((found["id"], found["label"]), (vendor, label))
+        [tag] = records([SETTINGS["tag"]], "tag_target", "resolve_tags")
+        self.assertEqual(tag["id"], SETTINGS["tag"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("plugin", help="plugin ID, whose manifest declares the endpoints")
+    parser.add_argument("settings", type=Path, help="file written by the module's start script")
+    args = parser.parse_args()
+    manifest = json.loads((ROOT / "src" / args.plugin / "manifest.json").read_text())
+    ENDPOINTS.update((endpoint["name"], endpoint) for endpoint in manifest["endpoints"])
+    SETTINGS.update(json.loads(args.settings.read_text()))
+    unittest.main(argv=["test-erp-server"], verbosity=2)
+
+
+if __name__ == "__main__":
+    main()

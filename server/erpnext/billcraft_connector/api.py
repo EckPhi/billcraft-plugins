@@ -1,0 +1,214 @@
+"""The endpoints of docs/erp-server-protocol.md."""
+
+import base64
+import functools
+import hashlib
+import json
+import re
+from datetime import datetime, timezone
+
+import erpnext
+import frappe
+from werkzeug.wrappers import Response
+
+from billcraft_connector import mapped_records, purchase_invoices
+from billcraft_connector.errors import Refused
+
+LOG = "BillCraft Request"
+MAX_ORIGINAL = 25 * 1024 * 1024
+DRAFT = (
+    "company", "document", "document_sha256", "expected", "vendor", "tags", "invoice_number", "invoice_date",
+    "posting_date", "due_date", "service_period", "total", "subtotal", "taxes", "payment",
+)  # fmt: skip
+
+
+def endpoint(method):
+    """Serve a function at its path. Frappe itself would wrap the reply and add messages to it."""
+
+    def decorate(action):
+        @frappe.whitelist(methods=[method])
+        @functools.wraps(action)
+        def handle():
+            status, reply = answer(action)
+            return Response(json.dumps(reply), status, mimetype="application/json")
+
+        return handle
+
+    return decorate
+
+
+def answer(action):
+    attempts = 3
+    while True:
+        attempts -= 1
+        try:
+            return 200, action()
+        except Exception as error:
+            # Frappe commits every POST that returns a response.
+            frappe.db.rollback()
+            frappe.local.flags.commit = False
+            # Another request was faster. The next attempt sees what it has stored.
+            if attempts and isinstance(error, (frappe.QueryDeadlockError, frappe.DuplicateEntryError)):
+                continue
+            return failure(error)
+
+
+def failure(error):
+    if isinstance(error, Refused):
+        return error.status, {"error": str(error)}
+    if isinstance(error, (frappe.DuplicateEntryError, frappe.TimestampMismatchError)):
+        return 409, {"error": "Another request changed the same record."}
+    if isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError)):
+        return 503, {"error": "The database is busy."}
+    # The details can contain record contents, so they only go to ERPNext's own log.
+    frappe.log_error("BillCraft Connector", frappe.get_traceback())
+    frappe.local.flags.commit = True
+    if isinstance(error, frappe.PermissionError):
+        return 403, {"error": "The account has no permission for this. See the Error Log."}
+    status = getattr(error, "http_status_code", 500)
+    if isinstance(error, frappe.ValidationError) and status < 500 and status != 429:
+        status = 400
+    return status, {"error": "ERPNext refused the request. See the Error Log."}
+
+
+def body():
+    try:
+        request = json.loads(frappe.request.get_data())
+    except ValueError:
+        request = None
+    if not isinstance(request, dict):
+        raise Refused(400, "The body must be a JSON object.")
+    return request
+
+
+def allowed_company(name):
+    # get_list applies the account's User Permissions.
+    if not isinstance(name, str) or name not in frappe.get_list("Company", {"name": name}, pluck="name"):
+        raise Refused(403, "The account cannot use this company.")
+    return name
+
+
+def log_name(company):
+    key = frappe.get_request_header("Idempotency-Key")
+    if not key:
+        raise Refused(400, "The Idempotency-Key header is missing.")
+    # A digest, because MariaDB would treat keys that differ only in case as the same.
+    return purchase_invoices.digest([company, key])
+
+
+def once(company, operation, document, request, change):
+    """Apply a change and store its reply, or return the stored reply of the same key."""
+    name = log_name(company)
+    fingerprint = purchase_invoices.digest([operation, request])
+    # One change at a time for each company. The lock comes first in a new transaction, because
+    # MariaDB hides everything that others commit after the first normal read.
+    frappe.db.rollback()
+    frappe.db.sql("select name from tabCompany where name = %s for update", company)
+    saved = frappe.db.get_value(LOG, name, ["fingerprint", "reply"], as_dict=True)
+    if saved:
+        if saved.fingerprint != fingerprint:
+            raise Refused(409, "The key belongs to another request.")
+        return json.loads(saved.reply)
+    reply = change()
+    frappe.get_doc(
+        {
+            "doctype": LOG,
+            "company": company,
+            "operation": operation,
+            "document": document,
+            "fingerprint": fingerprint,
+            "reply": json.dumps(reply),
+        }
+    ).insert(ignore_permissions=True, set_name=name)
+    return reply
+
+
+@endpoint("GET")
+def health():
+    company = allowed_company(frappe.request.args.get("company"))
+    ready = frappe.has_permission(purchase_invoices.INVOICE, "create") and frappe.get_cached_value(
+        "Company", company, "default_expense_account"
+    )
+    return {
+        "state": "ready" if ready else "degraded",
+        "provider_version": f"ERPNext {erpnext.__version__}",
+        "observed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+@endpoint("POST")
+def draft():
+    request = body()
+    company = allowed_company(request.get("company"))
+    frappe.has_permission(purchase_invoices.INVOICE, "create", throw=True)
+    if missing := [name for name in DRAFT if name not in request]:
+        raise Refused(400, f"{missing[0]} is missing.")
+    document = purchase_invoices.text(request, "document")
+    return once(
+        company, "draft", document, request, lambda: {"invoice": purchase_invoices.save_draft(company, request)}
+    )
+
+
+@endpoint("GET")
+def draft_result():
+    query = frappe.request.args
+    company = allowed_company(query.get("company"))
+    frappe.has_permission(purchase_invoices.INVOICE, "read", throw=True)
+    found = frappe.db.get_value(LOG, log_name(company), ["operation", "document", "reply"], as_dict=True)
+    if not found or found.operation != "draft" or found.document != query.get("document"):
+        return {"invoice": None}
+    return json.loads(found.reply)
+
+
+@endpoint("POST")
+def original():
+    query = frappe.request.args
+    company = allowed_company(query.get("company"))
+    frappe.has_permission(purchase_invoices.INVOICE, "write", throw=True)
+    names = {name: purchase_invoices.text(query, name) for name in ("document", "invoice", "file_name")}
+    content = frappe.request.get_data()
+    if not content or len(content) > MAX_ORIGINAL:
+        raise Refused(400, "The file is empty or larger than 25 MiB.")
+    sha256 = hashlib.sha256(content)
+    sent = re.search(r"sha-256=:([^:]*):", frappe.get_request_header("Content-Digest") or "")
+    if not sent or sent[1] != base64.b64encode(sha256.digest()).decode():
+        raise Refused(400, "The file does not match its Content-Digest.")
+    return once(
+        company,
+        "original",
+        names["document"],
+        {**names, "sha256": sha256.hexdigest()},
+        lambda: {
+            "attachment": purchase_invoices.attach(
+                company, names["document"], names["invoice"], names["file_name"], content
+            )
+        },
+    )
+
+
+@endpoint("GET")
+def invoice():
+    query = frappe.request.args
+    return {"invoice": purchase_invoices.read(allowed_company(query.get("company")), query.get("id"))}
+
+
+@endpoint("GET")
+def invoices():
+    query = frappe.request.args
+    company = allowed_company(query.get("company"))
+    number = query.get("invoice_number", "")
+    return {"matches": purchase_invoices.find(company, query.get("document"), number, query.get("vendor"))}
+
+
+@endpoint("GET")
+def search():
+    query = frappe.request.args
+    company = allowed_company(query.get("company"))
+    return mapped_records.search(company, query.get("kind"), query.get("text", ""), query.get("cursor"))
+
+
+@endpoint("POST")
+def records():
+    request = body()
+    company = allowed_company(request.get("company"))
+    return {"records": mapped_records.resolve(company, request.get("kind"), request.get("ids"))}

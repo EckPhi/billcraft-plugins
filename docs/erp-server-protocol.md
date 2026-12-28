@@ -1,0 +1,113 @@
+# ERP server protocol 1
+
+BillCraft's [financial contract](https://github.com/EckPhi/billcraft/blob/main/docs/financial-integrations.md)
+needs endpoints that only create drafts, apply each key once and stay within one company. No ERP
+offers these itself, so each one needs a small server module from [`server/`](../server). All modules
+speak this protocol. The Wasm adapters share one translation of it to the contract, in
+[`billcraft-financial-guest`](../shared/billcraft-financial-guest/src/lib.rs), and differ only in their manifests.
+
+## Rules for every endpoint
+
+- The service account signs in with the `Authorization` header. The module applies the ERP's own access
+  rules of that account and never raises its rights. The account needs no right to post or pay.
+- Every request names the `company`, by the ERP's own ID. Reject a company that is unknown or that
+  the account cannot use with 403. Never return or change a record of another company. Treat such a
+  record like one that does not exist.
+- An invoice of this company that the account may not read is a 403, for lookups by ID as well as for
+  matches. BillCraft takes null, or a missing match, as proof that there is no such invoice.
+- Replies are JSON objects without an envelope. Dates are `YYYY-MM-DD`. Amounts are
+  `{"amount": "120.10", "currency": "EUR", "scale": 2}` with an exact decimal string. Never convert
+  them to floating point. `scale` in a request is the number of digits that BillCraft has, which can be
+  less than the currency has, such as `119.5` with scale 1. Replies use the digits of the currency.
+- IDs are strings that stay the same when a person renames the record.
+- Failures use the HTTP status: 400 for an invalid request, 401 or 403 for a rejected account, 409 for a
+  conflict, 429 for a limit and 5xx otherwise. BillCraft takes a 4xx as proof that nothing was stored, so
+  use 5xx for an error after the commit. Any other failure leaves nothing behind. Do not send 404 for a
+  record that does not exist, because it means that the module is missing. The body can hold a short
+  `error` for the ERP's administrator, without credentials or record contents. BillCraft does not show it.
+- Never post an invoice, register a payment or change bank data.
+
+## Endpoints
+
+The manifests assign a path to each operation.
+
+| Operation | Method | Request | Reply |
+| --- | --- | --- | --- |
+| `health` | GET | query `company` | `state` (`ready`, `degraded`, `unavailable`), `provider_version`, `observed_at` (UTC, RFC 3339) |
+| `upsert_invoice` | POST | `Idempotency-Key` header and a [draft](#drafts) | `{"invoice": {"id", "revision"}}` |
+| `lookup_invoice_write` | GET | `Idempotency-Key` header, query `company`, `document` | `{"invoice": {"id", "revision"}}` or `{"invoice": null}` |
+| `attach_original` | POST | `Idempotency-Key` and `Content-Digest` headers, query `company`, `document`, `invoice`, `file_name`, and the PDF as the body | `{"attachment": {"id", "sha256"}}` |
+| `read_invoice` | GET | query `company`, `id` | `{"invoice": <snapshot>}` or `{"invoice": null}` |
+| `find_invoices` | GET | query `company`, `document`, `invoice_number`, optional `vendor` | `{"matches": [{"basis", "invoice": <snapshot>}]}` |
+| `search_records` | GET | query `company`, `kind` (`vendor`, `tag_target`), `text`, optional `cursor` | `{"items": [<record>], "next_cursor"}` |
+| `resolve_vendor`, `resolve_tags` | POST | `{"company", "kind", "ids"}` | `{"records": [<record>]}`, without IDs that do not exist |
+
+A record is `{"id", "label", "detail", "url"}`. `detail` tells records with the same label apart and can
+be null. `url` is null or an HTTPS link on the ERP's own address.
+
+### Drafts
+
+```json
+{
+  "company": "1", "document": "billcraft-document-id", "document_sha256": "<64 hex digits>",
+  "expected": null, "vendor": "17", "tags": ["3"],
+  "invoice_number": "R-2026/1", "invoice_date": "2026-12-01", "posting_date": null,
+  "due_date": "2026-12-15", "service_period": {"from": "2026-11-01", "through": "2026-11-30"},
+  "total": {"amount": "120.10", "currency": "EUR", "scale": 2},
+  "subtotal": {"amount": "100.08", "currency": "EUR", "scale": 2},
+  "taxes": [{"rate": "20", "taxable": {"amount": "100.08", "currency": "EUR", "scale": 2},
+             "amount": {"amount": "20.02", "currency": "EUR", "scale": 2}}],
+  "payment": {"payee": "Example & Co", "iban": null, "bic": null, "reference": "R-2026/1", "remittance": null}
+}
+```
+
+- Every key is present. `expected`, `posting_date`, `due_date`, `service_period`, `subtotal` and `payment`
+  can be null, and so can each value of a tax line and of `payment`.
+- Store the document ID on the invoice. Without `expected`, create an invoice. If the company already has
+  one for this document, reply 409.
+- With `expected`, update that invoice only if it is still a draft, belongs to this document and has
+  this revision. Compare and update under one lock. Otherwise reply 409.
+- The total of the draft must equal `total`. If the ERP would store another total, reply 400 and keep
+  nothing. Keep reviewed values that the ERP has no field for in a field of the module, or
+  leave them out of the snapshot. Never replace them with a guess. Once the invoice is posted or a
+  person has changed its vendor, total or taxes, the snapshot has only the values that the ERP holds.
+- Keep what a person has entered in the ERP, such as accounts, split lines or installments, while the
+  values it depends on stay the same. If the update would destroy it, reply 409.
+- Payment details are evidence. Do not create a bank account or a payment from them.
+
+### Keys
+
+- Save the key with the company, the operation, a digest of the request and the reply, in the same
+  transaction as the change. A unique constraint must stop two simultaneous requests.
+- The same key and request return the first reply, even if the invoice has changed since or no
+  longer exists. The same key with another request is a 409.
+- `lookup_invoice_write` returns the first reply of a draft key with this document, and null for an unknown key.
+
+### Originals
+
+- Check the `Content-Digest` header (`sha-256=:<base64>:`) against the body. Reply 400 if it differs or if
+  the file is larger than 25 MiB. The ERP can also refuse a file by its own upload rules with 400, for
+  example a PDF that it cannot read.
+- The invoice must be a draft for `document`. Otherwise reply 409.
+- Store the file as a private attachment, and never replace another file. The same file on the same
+  invoice is stored once, even under another key.
+
+### Snapshots
+
+A snapshot has `id`, `revision`, `state` (`draft`, `posted`, `cancelled`), `document`, `url`, `vendor`, `tags`
+(record IDs), `invoice_number`, `invoice_date`, `posting_date`, `due_date`, `service_period`, `total`,
+`subtotal`, `taxes`, `payment` and `attachments` (`[{"id", "sha256"}]`). Send null for a value that the ERP does
+not have, and an empty list for lists. A tax rate is never negative: for a withholding tax, send null and the signed
+amount. A service period never ends before it starts. BillCraft refuses the whole reply for one invalid invoice.
+
+`revision` changes whenever one of these values except `url` and `attachments` changes. It stays the same
+for anything else, such as a comment or an upload. A digest of the values meets both.
+
+### Finding and searching
+
+- `find_invoices` returns invoices of every state whose stored document ID is `document`, with the basis `document`, and those
+  with the same number, with the basis `invoice_number`. Ignore case and surrounding spaces in the
+  number. With `vendor`, the second kind must be from that vendor. List each invoice once, `document` matches first,
+  and at most 50.
+- `search_records` returns up to 25 records whose label or tax number contains `text`, in an order that
+  a rename does not change, such as by ID. Empty text lists all of them. `next_cursor` is an opaque string, or null on the last page.

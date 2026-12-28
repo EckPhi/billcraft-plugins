@@ -90,6 +90,12 @@ jobs:
           MINIMUM: ${{ matrix.billcraft.minimum }}
           PACKAGES: ${{ runner.temp }}/billcraft-wasm-catalog/plugins-v2
         run: python3 scripts/test-wasm-packages.py billcraft/target/release/billcraft "$PACKAGES" --minimum "$MINIMUM"
+      # The contract tests are part of BillCraft's source, so main has the newest ones.
+      - name: Run BillCraft's contract tests on the ERP adapters
+        if: matrix.billcraft.minimum == ''
+        env:
+          PACKAGES: ${{ runner.temp }}/billcraft-wasm-catalog/plugins-v2
+        run: python3 scripts/test-financial-adapters.py billcraft "$PACKAGES"
 
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

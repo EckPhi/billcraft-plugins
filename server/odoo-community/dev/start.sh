@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Starts a disposable Odoo with the module and synthetic data, and writes its settings to a JSON file.
+# Usage: start.sh <settings.json>
+set -euo pipefail
+
+mkdir -p "$(dirname "$1")"
+settings="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+dev="$(cd "$(dirname "$0")" && pwd)"
+name="billcraft-odoo-$(openssl rand -hex 4)"
+password="$(openssl rand -hex 16)"
+# stop.sh finds everything by this label.
+label="billcraft-odoo-dev=$settings"
+options="-d billcraft --db-filter=^billcraft\$ --max-cron-threads=0"
+trap '"$dev/stop.sh" "$settings"' ERR
+
+"$dev/stop.sh" "$settings"
+docker network create --label "$label" "$name" > /dev/null
+docker run -d --name "$name-db" --network "$name" --label "$label" \
+    -e POSTGRES_USER=odoo -e POSTGRES_PASSWORD=odoo -e POSTGRES_DB=postgres \
+    postgres:16.16 > /dev/null
+docker run -d --name "$name" --network "$name" --label "$label" -p 127.0.0.1::8069 -e HOST="$name-db" \
+    -v "$dev/../billcraft_connector:/mnt/extra-addons/billcraft_connector:ro" \
+    --entrypoint sleep odoo:18.0-20261215 infinity > /dev/null
+
+echo "Installing the module" >&2
+docker exec "$name" /entrypoint.sh odoo $options -i billcraft_connector --without-demo=all --stop-after-init \
+    --log-level=warn
+# An installed copy for the module's own tests.
+docker exec "$name-db" createdb -U odoo -T billcraft tests
+docker exec "$name" cp -r /var/lib/odoo/filestore/billcraft /var/lib/odoo/filestore/tests
+# The last line of the output is the JSON with the synthetic records. Odoo warns about flushing fields
+# while it loads the charts of accounts, also without this module.
+seed="$(docker exec -i -e ADMIN_PASSWORD="$password" "$name" /entrypoint.sh odoo shell $options --no-http \
+    --log-level=error < "$dev/seed.py" | tail -n 1)"
+docker exec -d "$name" sh -c "/entrypoint.sh odoo $options > /tmp/odoo.log 2>&1"
+
+base_url="http://$(docker port "$name" 8069/tcp | head -n 1)"
+for _ in $(seq 60); do
+    if curl -sf -o /dev/null "$base_url/web/login"; then ready=1; break; fi
+    sleep 1
+done
+if [ -z "${ready:-}" ]; then
+    docker exec "$name" tail -n 50 /tmp/odoo.log >&2
+    false
+fi
+python3 - "$settings" "$base_url" "$dev/admin.py" "$password" "$seed" <<'PYTHON'
+import json
+import sys
+
+path, base_url, admin, password, seed = sys.argv[1:]
+command = [sys.executable, admin, base_url, password]
+with open(path, "w") as file:
+    json.dump({"base_url": base_url, **json.loads(seed), "invoice_post_command": [*command, "post"],
+               "rename_vendor_command": [*command, "rename_vendor"]}, file, indent=2)
+PYTHON
+echo "$base_url (container $name, log in /tmp/odoo.log)" >&2
