@@ -37,6 +37,8 @@ def main():
         **json.loads(seeded.splitlines()[-1]),
         "invoice_post_command": [*ADMIN, "post"],
         "invoice_edit_command": [*ADMIN, "edit"],
+        "invoice_cancel_command": [*ADMIN, "cancel"],
+        "invoice_delete_command": [*ADMIN, "delete"],
         "rename_vendor_command": [*ADMIN, "rename_vendor"],
     }
     for _ in range(60):

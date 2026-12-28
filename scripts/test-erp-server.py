@@ -105,8 +105,13 @@ class ServerTests(unittest.TestCase):
             headers={"Content-Type": "application/pdf",
                      "Content-Digest": f"sha-256=:{base64.b64encode(digest).decode()}:"})
 
-    def post(self, invoice):
-        subprocess.run([*SETTINGS["invoice_post_command"], invoice], check=True, stdout=subprocess.DEVNULL)
+    def accountant(self, action, *values):
+        subprocess.run([*SETTINGS[f"invoice_{action}_command"], *values], check=True, stdout=subprocess.DEVNULL)
+
+    def find(self, draft):
+        return self.ok("find_invoices", {
+            "company": SETTINGS["company"], "document": draft["document"],
+            "invoice_number": draft["invoice_number"]})["matches"]
 
     def test_health(self):
         found = self.ok("health", {"company": SETTINGS["company"]})
@@ -208,13 +213,54 @@ class ServerTests(unittest.TestCase):
         self.assertEqual((found["total"], found["tags"], found["revision"]),
                          (self.money("99.90"), [], changed["revision"]))
         self.refused({409}, "upsert_invoice", body=update, key=new("key"))
-        self.post(sent["id"])
+        self.accountant("post", sent["id"])
         posted = self.read(sent["id"])
         self.assertEqual(posted["state"], "posted")
         self.assertNotEqual(posted["revision"], changed["revision"])
         late = {**update, "expected": {"id": sent["id"], "revision": posted["revision"]}}
         self.refused({409}, "upsert_invoice", body=late, key=new("key"))
         self.refused({409}, **self.upload(draft, sent["id"], PDF + b"late"))
+
+    def test_a_replay_keeps_an_edit_in_the_erp(self):
+        draft, create, change = self.draft(), new("key"), new("key")
+        created = self.ok("upsert_invoice", body=draft, key=create)
+        update = {**draft, "expected": created["invoice"], "total": self.money("99.90")}
+        updated = self.ok("upsert_invoice", body=update, key=change)
+        self.accountant("edit", updated["invoice"]["id"], "2026-12-28")
+        edited = self.read(updated["invoice"]["id"])
+        self.assertEqual(edited["due_date"], "2026-12-28")
+        self.assertNotEqual(edited["revision"], updated["invoice"]["revision"])
+        # The saved reply comes before the check of `expected`, which is outdated by now.
+        self.assertEqual(self.ok("upsert_invoice", body=update, key=change), updated)
+        self.assertEqual(self.ok("upsert_invoice", body=draft, key=create), created)
+        self.assertEqual([match["invoice"] for match in self.find(draft)], [edited])
+        # The same content with a new key is a new update, based on the version before the edit.
+        late = {**update, "expected": updated["invoice"]}
+        self.refused({409}, "upsert_invoice", body=late, key=new("key"))
+        self.assertEqual(self.read(edited["id"]), edited)
+
+    def test_an_update_replaces_the_tag(self):
+        draft, sent = self.create()
+        update = {**draft, "expected": sent, "tags": [SETTINGS["other_tag"]]}
+        self.assertEqual(self.ok("upsert_invoice", body=update, key=new("key"))["invoice"]["id"], sent["id"])
+        self.assertEqual(self.read(sent["id"])["tags"], [SETTINGS["other_tag"]])
+
+    def test_cancelled_and_deleted_invoices_are_not_updated(self):
+        draft, sent = self.create()
+        self.accountant("post", sent["id"])
+        self.accountant("cancel", sent["id"])
+        cancelled = self.read(sent["id"])
+        self.assertEqual(cancelled["state"], "cancelled")
+        # With the current revision, only the state can stop the update.
+        expected = {name: cancelled[name] for name in ("id", "revision")}
+        self.refused({409}, "upsert_invoice", body={**draft, "expected": expected}, key=new("key"))
+        self.assertEqual([match["invoice"] for match in self.find(draft)], [cancelled])
+
+        draft, sent = self.create()
+        self.accountant("delete", sent["id"])
+        self.assertIsNone(self.read(sent["id"]))
+        self.refused({409}, "upsert_invoice", body={**draft, "expected": sent}, key=new("key"))
+        self.assertEqual(self.find(draft), [])
 
     def test_originals_are_verified_and_stored_once(self):
         draft, sent = self.create()
