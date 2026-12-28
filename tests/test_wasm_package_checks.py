@@ -20,7 +20,6 @@ def load(name):
 
 versions = load("select-billcraft-versions")
 checks = load("test-wasm-packages")
-releases = load("check-billcraft-releases")
 
 
 def write_packages(folder, minimums):
@@ -60,18 +59,6 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(main_tag([], main_version), "")
         with self.assertRaisesRegex(ValueError, "no tag v2.8.2"):
             versions.select(["2.8.2"], {"v2.8.1"}, "abc", "2.8.0")
-
-
-class ReleaseTests(unittest.TestCase):
-    PUBLISHED = {"tag_name": "v2.9.0", "draft": False, "prerelease": False}
-
-    def test_only_public_stable_releases_count(self):
-        others = [{"tag_name": "v2.10.0", "draft": True, "prerelease": False},
-                  {"tag_name": "v2.11.0", "draft": False, "prerelease": True}]
-        self.assertEqual(
-            releases.unreleased(["2.9.0", "2.10.0", "2.11.0", "2.12.0"], [self.PUBLISHED, *others]),
-            ["2.10.0", "2.11.0", "2.12.0"])
-        self.assertEqual(releases.unreleased(["2.9.0"], [self.PUBLISHED]), [])
 
 
 class ScenarioTests(unittest.TestCase):

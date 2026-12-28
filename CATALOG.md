@@ -94,9 +94,6 @@ They verify the Sigstore bundles before trusting the index or running an artifac
 
 The packages are published only after the `test-packages` job has installed and run the same ZIP
 files in BillCraft. See [Test the packages in BillCraft](README.md#test-the-packages-in-billcraft).
-The `publish` job also stops if a package needs a BillCraft version without a public GitHub release.
-Nothing in the catalog changes then, and later commits are not published either. After BillCraft is
-released, run the whole workflow again so that the packages are also tested with that release.
 
 Enable immutable releases in the repository settings to have GitHub enforce asset and tag
 immutability. The publisher signs and stages each complete candidate on the `catalog-pending` branch

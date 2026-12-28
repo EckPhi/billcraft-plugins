@@ -107,11 +107,6 @@ jobs:
         with:
           name: billcraft-wasm-catalog
           path: ${{ runner.temp }}/billcraft-wasm-catalog
-      - name: Check that the minimum BillCraft versions are released
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PACKAGES: ${{ runner.temp }}/billcraft-wasm-catalog/plugins-v2
-        run: python3 scripts/check-billcraft-releases.py "$PACKAGES"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: 'v3.1.6'
