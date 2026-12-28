@@ -136,6 +136,14 @@ class Session:
     def call(self, method, path, body=None):
         return call(self.client, method, path, body)
 
+    def new_organization(self):
+        """Return a session for a new organization, which has its own activation and lookup allowance."""
+        organization = self.call("POST", "/api/orgs", {"name": "Second organization"})["id"]
+        client = self.client.for_organization(organization)
+        document = add_document(client)
+        call(client, "POST", "/api/documents/status", {"ids": [document], "status": "pending"})
+        return Session(client, self.service, self.plugin, self.entry_id, document)
+
     def destination(self, fields):
         """Every delivery gets its own destination, so an earlier result cannot affect it."""
         # Without `manual_only`, BillCraft would also send the document when it is accepted again.
@@ -314,22 +322,30 @@ def test_gisa(session):
     session.lookup("match", seller, (200, match), request, "candidates", [{
         "id": "123", "holder": "123456a", "fields": {
             "identifier": "000123", "legal_name": "Example & Co", "trade_location": "Example Lane 12, 4020 Linz"}}])
-    # Another trade of the same holder is a separate record. GISA sends missing values as empty elements.
-    other = {**seller, "identifier": {"namespace": "gisa", "value": "456"}}
-    unlinked = match.replace("<GISAZahl>123<", "<GISAZahl>456<").replace(
-        "<FBNummer>123456a</FBNummer>", "<FBNummer/>").replace("Linz", "Leonding")
-    session.lookup("second trade without a Firmenbuch number", other, (200, unlinked),
-                   {**request, "body": request["body"].replace("000123", "456")}, "candidates", [{
-                       "id": "456", "holder": None, "fields": {
-                           "identifier": "456", "legal_name": "Example & Co",
-                           "trade_location": "Example Lane 12, 4020 Leonding"}}])
-    # The package allows six lookups per minute, which this scenario uses up.
+
+    def look_up_trade(what, number, reply, holder):
+        session.lookup(what, {**seller, "identifier": {"namespace": "gisa", "value": number}},
+                       (200, reply.replace("<GISAZahl>123<", f"<GISAZahl>{number}<").replace("Linz", "Leonding")),
+                       {**request, "body": request["body"].replace("000123", number)}, "candidates", [{
+                           "id": number, "holder": holder, "fields": {
+                               "identifier": number, "legal_name": "Example & Co",
+                               "trade_location": "Example Lane 12, 4020 Leonding"}}])
+
+    # Another trade with the same Firmenbuch number is a separate record.
+    look_up_trade("second trade of the same holder", "456", match, "123456a")
+    # GISA sends missing values as empty elements.
+    look_up_trade("trade without a Firmenbuch number", "789",
+                  match.replace("<FBNummer>123456a</FBNummer>", "<FBNummer/>"), None)
     session.lookup("inactive trade", seller,
                    (200, "<GewerbeResponse><Status><Code>1</Code></Status></GewerbeResponse>"),
                    request, "inactive")
     session.lookup("no result", seller,
                    (200, "<GewerbeResponse><Status><Code>2</Code></Status></GewerbeResponse>"),
                    request, "no_result")
+    # The package allows six lookups per minute for each organization, which also accepts the terms itself.
+    session = session.new_organization()
+    session.expect_terms_required()
+    session.activate(accept_terms=True)
     session.lookup("server error", seller, (500, "down"), request, "service_error")
     session.lookup("malformed reply", seller, (200, "<html/>"), request, "service_error")
 
@@ -375,7 +391,8 @@ def test_firmenbuch(session):
 
 
 def test_vies(session):
-    [organization] = session.call("GET", "/api/orgs")
+    # Other scenarios may have added organizations after the first one.
+    organization = session.call("GET", "/api/orgs")[0]
     session.call("PATCH", f"/api/orgs/{organization['id']}", {"vat_number": "ATU 0000 0009"})
     details = ["legal_name", "street", "postal_code", "city", "company_type"]
     session.activate(accept_terms=True, approved_fields={"match_fields": details, "requester_vat": True})
