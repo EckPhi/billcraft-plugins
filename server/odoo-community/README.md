@@ -1,11 +1,11 @@
-# BillCraft Connector for Odoo Community 18.0
+# BillCraft Connector for Odoo Community 20.0
 
 This Odoo module serves the [ERP server protocol](../../docs/erp-server-protocol.md) that BillCraft's
 **Odoo Community** adapter uses. BillCraft can create and update draft vendor bills, attach the original
 PDF, and read bills, vendors and analytic accounts. The module cannot post a bill, register a payment or
 create a bank account.
 
-Tested with Odoo Community `18.0-20261215`, PostgreSQL 16.16 and the modules that `account` installs. Other
+Tested with Odoo Community `20.0-20261215`, PostgreSQL 16.16 and the modules that `account` installs. Other
 versions and Odoo Enterprise are not tested.
 
 ## Install
@@ -97,11 +97,6 @@ the address of the company's page, for example `1`.
 To upgrade, replace the folder, restart Odoo, and upgrade the module in **Apps** or with
 `odoo -d <database> -u billcraft_connector --stop-after-init`.
 
-Version 18.0.1.0.0 did not record which due dates came from BillCraft. If the due date of such a draft is
-removed in BillCraft, the first update after the upgrade therefore keeps the date in Odoo, because a person
-could have entered it. Remove it in Odoo if it is wrong. Once an update has sent a due date, later removals
-work as described above.
-
 Uninstalling keeps the bills and attached files, but deletes the values in the **BillCraft** tab, including the
 document IDs, and the replies saved for each key. After a new installation, BillCraft finds the old bills only
 by their number. Finish or cancel all pending transfers first.
@@ -124,4 +119,12 @@ The scripts need Docker, Python 3 and `openssl`:
 dev/test.sh                    # all tests, in a disposable Odoo
 dev/start.sh /tmp/odoo.json    # Odoo with synthetic data, for scripts/test-erp-server.py
 dev/stop.sh /tmp/odoo.json     # removes its containers, volumes and network
+```
+
+`scripts/test-erp-transfer.py` sends invoices from BillCraft itself through the adapter to this ERP. It checks
+that a lost reply creates no second draft or file, and that BillCraft notices edits and posting. It needs the
+built packages and a BillCraft binary with the `package-test` feature:
+
+```bash
+python3 scripts/test-erp-transfer.py billcraft/target/release/billcraft dist/plugins-v2 odoo-community /tmp/odoo.json
 ```

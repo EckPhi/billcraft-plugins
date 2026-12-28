@@ -36,6 +36,7 @@ def main():
         "base_url": f"http://{address}",
         **json.loads(seeded.splitlines()[-1]),
         "invoice_post_command": [*ADMIN, "post"],
+        "invoice_edit_command": [*ADMIN, "edit"],
         "rename_vendor_command": [*ADMIN, "rename_vendor"],
     }
     for _ in range(60):

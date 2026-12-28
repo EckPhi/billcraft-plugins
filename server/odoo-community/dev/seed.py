@@ -16,6 +16,10 @@ def load_accounts(company):
 load_accounts(company)
 other = env["res.company"].create({"name": "Other Example", "country_id": company.country_id.id})
 load_accounts(other)
+# Records keep the models from before the reload, so get them again.
+env.cr.commit()
+env = env()
+company, other = env["res.company"].browse(company.id), env["res.company"].browse(other.id)
 for found in (company, other):
     found.currency_id = EUR
     group = env["account.tax.group"].with_company(found).create({
@@ -27,15 +31,15 @@ for found in (company, other):
 company.name = "Example"
 env.ref("base.user_admin").write({
     "password": os.environ["ADMIN_PASSWORD"], "company_ids": [Command.link(other.id)],
-    "groups_id": [Command.link(env.ref("account.group_account_manager").id)]})
+    "group_ids": [Command.link(env.ref("account.group_account_manager").id)]})
 
 
 def account(login, *groups):
     user = env["res.users"].with_context(no_reset_password=True).create({
         "name": login, "login": login, "company_id": company.id, "company_ids": [Command.set(company.ids)],
-        "groups_id": [Command.set([env.ref(group).id for group in groups])]})
+        "group_ids": [Command.set([env.ref(group).id for group in groups])]})
     # sudo allows a key without an expiry date.
-    key = env["res.users.apikeys"].with_user(user).sudo()._generate(None, "BillCraft", False)
+    key = env["res.users.apikeys"].with_user(user).sudo()._generate("rpc", "BillCraft", False)
     return f"Bearer {key}"
 
 

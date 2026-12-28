@@ -113,6 +113,13 @@ def post(id):
     frappe.db.commit()
 
 
+def edit(id, due_date):
+    invoice = frappe.get_doc("Purchase Invoice", {"billcraft_id": id})
+    invoice.update({"due_date": due_date, "payment_schedule": []})
+    invoice.save()
+    frappe.db.commit()
+
+
 def rename_vendor(id, label):
     doc = frappe.get_doc("Supplier", {"billcraft_id": id})
     doc.supplier_name = label
@@ -131,7 +138,7 @@ def connect():
 if __name__ == "__main__":
     connect()
     action, *values = sys.argv[1:]
-    result = {"seed": seed, "post": post, "rename_vendor": rename_vendor}[action](*values)
+    result = {"seed": seed, "post": post, "edit": edit, "rename_vendor": rename_vendor}[action](*values)
     if result:
         # The last line, because ERPNext prints while it sets up.
         print("\n" + json.dumps(result))

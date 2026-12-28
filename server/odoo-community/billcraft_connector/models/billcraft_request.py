@@ -23,9 +23,7 @@ class BillcraftRequest(models.Model):
     digest = fields.Char(required=True, readonly=True)
     reply = fields.Text(readonly=True)
 
-    _sql_constraints = [
-        ("key_unique", "UNIQUE(company_id, operation, key)", "This key was already used."),
-    ]
+    _key_unique = models.Constraint("UNIQUE(company_id, operation, key)", "This key was already used.")
 
     def _once(self, operation, key, document, digest, action):
         """Runs `action` and saves its reply under the key, or returns the reply that is already saved."""

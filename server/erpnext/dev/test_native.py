@@ -247,8 +247,13 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(self.read(sent)["total"], total)
             self.assertEqual(self.doc(sent).conversion_rate, rate)
         self.refused(400, send("draft", body=self.draft(vendor=self.foreign, total=money("1.5", "JPY", 1)), key=new("key")))
-        # ERPNext rounds new lines to the digits of the site, which are two here.
-        self.refused(400, send("draft", body=self.draft(vendor=self.foreign, total=money("5.125", "KWD", 3)), key=new("key")))
+        exact = self.draft(vendor=self.foreign, total=money("5.125", "KWD", 3))
+        reply = send("draft", body=exact, key=new("key"))
+        if frappe.__version__.startswith("15."):
+            # ERPNext 15 rounds new lines to the digits of the site, which are two here.
+            self.refused(400, reply)
+        else:
+            self.assertEqual(self.read(reply[1]["invoice"])["total"], exact["total"])
 
     def test_the_payable_amount_is_not_rounded(self):
         with self.changed("Currency", "EUR", smallest_currency_fraction_value=0.05):
@@ -459,13 +464,15 @@ class NativeTests(unittest.TestCase):
 
     def test_taxes_of_erpnext_include_the_discount(self):
         _, sent = self.create()
-        account = frappe.db.get_value("Account", {"company": SETTINGS["company"], "root_type": "Expense", "is_group": 0})
+        # ERPNext 16 uses the last rate for all rows of the same account.
+        filters = {"company": SETTINGS["company"], "root_type": "Expense", "is_group": 0}
+        accounts = frappe.get_all("Account", filters, pluck="name", limit=3)
         invoice = self.doc(sent)
-        row = {"category": "Total", "account_head": account, "description": "Tax", "cost_center": invoice.items[0].cost_center}
+        row = {"category": "Total", "description": "Tax", "cost_center": invoice.items[0].cost_center}
         invoice.items[0].rate = 100
-        invoice.append("taxes", {**row, "charge_type": "On Net Total", "rate": 20, "add_deduct_tax": "Add"})
-        invoice.append("taxes", {**row, "charge_type": "Actual", "tax_amount": 5, "add_deduct_tax": "Deduct"})
-        invoice.append("taxes", {**row, "charge_type": "On Net Total", "rate": 10, "add_deduct_tax": "Deduct"})
+        invoice.append("taxes", {**row, "account_head": accounts[0], "charge_type": "On Net Total", "rate": 20, "add_deduct_tax": "Add"})
+        invoice.append("taxes", {**row, "account_head": accounts[1], "charge_type": "Actual", "tax_amount": 5, "add_deduct_tax": "Deduct"})
+        invoice.append("taxes", {**row, "account_head": accounts[2], "charge_type": "On Net Total", "rate": 10, "add_deduct_tax": "Deduct"})
         invoice.update({"apply_discount_on": "Net Total", "discount_amount": 10, "payment_schedule": []})
         invoice.save()
         frappe.db.commit()
@@ -480,7 +487,9 @@ class NativeTests(unittest.TestCase):
         frappe.db.commit()
         found = self.read(sent)
         self.assertEqual((found["total"], found["subtotal"]), (money("108.00"), money("90.00")))
-        self.assertEqual(found["taxes"], [tax("18.00", "90.00")])
+        # ERPNext 16 does not keep the taxable amount here.
+        [row] = found["taxes"]
+        self.assertIn(row, [tax("18.00", "90.00"), {**tax("18.00", "90.00"), "taxable": None}])
 
     def test_reviewed_taxes_are_only_reported_for_the_draft_of_the_vendor(self):
         # The amounts do not add up, so ERPNext holds one gross line.
@@ -790,7 +799,8 @@ class NativeTests(unittest.TestCase):
         self.assertIsNone(self.read(sent)["url"])
         name = self.doc(sent).name
         found = self.read(sent, headers={"X-Forwarded-Proto": "https"})
-        self.assertEqual(found["url"], f"https://127.0.0.1:8000/app/purchase-invoice/{name}")
+        # "app" in ERPNext 15 and "desk" in ERPNext 16.
+        self.assertRegex(found["url"], f"^https://127.0.0.1:8000/(app|desk)/purchase-invoice/{name}$")
 
     def test_files_are_private_and_never_replaced(self):
         first_draft, first = self.create()

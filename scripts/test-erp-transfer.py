@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Send invoices from a disposable BillCraft server to a running ERP, and follow them there.
+
+The module's `dev/start` script starts a disposable ERP with synthetic data and writes the settings file that
+this script reads. Never use a real ERP, because the test creates and posts invoices. BillCraft must be built
+with `--no-default-features --features package-test`. That build accepts the ERP's local address without a
+certificate, so this test does not cover TLS.
+"""
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
+import importlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
+import uuid
+
+import billcraft_server
+
+packages = importlib.import_module("test-wasm-packages")
+erp_server = importlib.import_module("test-erp-server")
+call, check = packages.call, packages.check
+HOST = "erp.example.test"
+# Longer than BillCraft waits for the reply to a draft.
+LOST_REPLY = 12
+
+
+class Proxy:
+    """Stands in for the HTTPS proxy of the ERP. It can lose the reply to a request that the ERP has handled."""
+
+    def __init__(self, target):
+        self.requests = []
+        self.lose = {}
+        proxy, opener = self, build_opener(ProxyHandler({}), erp_server.NoRedirect)
+
+        class Handler(BaseHTTPRequestHandler):
+            def handle_request(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                path = self.path.split("?")[0]
+                proxy.requests.append((path, self.headers.get("Idempotency-Key")))
+                headers = {name: value for name, value in self.headers.items() if name.lower() != "connection"}
+                # ERPNext finds its site by the host name, unless this header names it.
+                headers.update({"Host": HOST, "X-Forwarded-Host": HOST, "X-Forwarded-Proto": "https",
+                                "X-Frappe-Site-Name": "127.0.0.1"})
+                request = Request(target + self.path, data=body or None, method=self.command, headers=headers)
+                try:
+                    with opener.open(request, timeout=60) as response:
+                        status, reply = response.status, response.read()
+                except HTTPError as error:
+                    with error:
+                        status, reply = error.code, error.read()
+                wait = proxy.lose.pop(path, None)
+                if wait is not None:
+                    time.sleep(wait)
+                    self.close_connection = True
+                    return
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(reply)))
+                self.end_headers()
+                self.wfile.write(reply)
+
+            do_GET = do_POST = handle_request
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def keys(self, path):
+        return [key for seen, key in self.requests if seen == path]
+
+
+class Transfer:
+    def __init__(self, client, settings, proxy, paths, plugin):
+        self.client, self.settings, self.proxy, self.paths, self.plugin = client, settings, proxy, paths, plugin
+
+    def call(self, method, path, body=None):
+        return call(self.client, method, path, body)
+
+    def revision(self):
+        return self.call("GET", "/api/erp-connection")["connection"]["revision"]
+
+    def connect(self):
+        secret = self.settings["authorization"].split(" ", 1)[1]
+        adapter = next(entry for entry in self.call("GET", "/api/erp-connection")["adapters"]
+                       if entry["id"] == self.plugin)
+        self.call("PUT", "/api/erp-connection", {
+            "revision": None, "package": self.plugin, "origin": f"https://{HOST}", "company": self.settings["company"]})
+        self.call("PUT", "/api/erp-connection/credential", {"revision": self.revision(), "credential": secret})
+        self.call("PUT", "/api/erp-connection/enabled", {
+            "enabled": True, "revision": self.revision(), "package_revision": adapter["package_revision"]})
+        tested = self.call("POST", "/api/erp-connection/test", {"revision": self.revision()})
+        check("connection test", tested["connection"]["last_test"]["outcome"], "connected")
+
+    def add_invoice(self, number, tag=None):
+        # The comment at the end makes each file different.
+        content = erp_server.PDF + number.encode()
+        boundary = uuid.uuid4().hex
+        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{number}.pdf"\r\n'
+                "Content-Type: application/pdf\r\n\r\n").encode() + content + f"\r\n--{boundary}--\r\n".encode()
+        self.call_upload(body, boundary)
+        document = next(doc["id"] for doc in self.call("GET", "/api/documents") if doc["invoice_id"] == number)
+        self.call("PATCH", f"/api/documents/{document}", {
+            "type": "invoice", "invoice_id": number, "vendor": "Example vendor", "date": "2026-12-01", "amount": 120.1,
+            "currency": self.settings["currency"]})
+        if tag:
+            self.call("POST", f"/api/documents/{document}/tags", {"tag_id": tag})
+        self.call("POST", "/api/documents/status", {"ids": [document], "status": "accepted"})
+        return document, hashlib.sha256(content).hexdigest()
+
+    def call_upload(self, body, boundary):
+        call(self.client, "POST", "/api/documents/upload", body, f"multipart/form-data; boundary={boundary}")
+
+    def map(self, subject, id, text, target):
+        found = self.call("POST", "/api/erp-mappings/search", {
+            "revision": self.revision(), "subject": subject, "text": text})["items"]
+        if target not in [record["id"] for record in found]:
+            raise packages.CheckFailed(f"{subject} search does not find the record: {found}")
+        self.call("PUT", "/api/erp-mappings", {
+            "revision": self.revision(), "subject": subject, "id": id, "target": target})
+
+    def preview(self, document):
+        [row] = self.call("POST", "/api/erp-preview", {"revision": self.revision(), "ids": [document]})["invoices"]
+        return row
+
+    def send(self, document):
+        row = self.preview(document)
+        if row["status"] != "ready" or not row.get("transfer_token"):
+            raise packages.CheckFailed(f"preview: the invoice is not ready: {row}")
+        self.call("POST", "/api/erp-transfers", {"tokens": [row["transfer_token"]]})
+        view = self.wait(f"/api/erp-transfers/{document}", lambda view: not view["working"])
+        check("transfer", (view["phase"], view["error"]), ("complete", None))
+        return view
+
+    def wait(self, path, done):
+        deadline = time.monotonic() + 90
+        while not done(view := self.call("GET", path)):
+            if time.monotonic() > deadline:
+                raise packages.CheckFailed(f"{path}: no result after 90 seconds: {view}")
+            time.sleep(0.1)
+        return view
+
+    def in_erp(self, document, number):
+        """What the ERP itself has for the document."""
+        status, reply = erp_server.send("find_invoices", {
+            "company": self.settings["company"], "document": document, "invoice_number": number})
+        check("search in the ERP: status", status, 200)
+        [match] = reply["matches"]
+        return match["invoice"]
+
+    def check_link(self, document, status):
+        path = f"/api/erp-links/{document}"
+        # BillCraft first reads a new draft by itself.
+        before = self.wait(path, lambda view: view and view["status"] != "updating" and view["checked_at"])
+        check("ERP record before the change", before["status"], "in_sync")
+        self.call("POST", path, {"action": "check", "version": before["version"]})
+        return self.wait(path, lambda view: view["status"] == status)
+
+    def accountant(self, command, *values):
+        subprocess.run([*self.settings[command], *values], check=True, stdout=subprocess.DEVNULL)
+
+
+def run(transfer):
+    settings, proxy, paths = transfer.settings, transfer.proxy, transfer.paths
+    transfer.connect()
+    print("connection: passed", flush=True)
+
+    tag = transfer.call("POST", "/api/tags", {"name": "House"})["id"]
+    first, second = (erp_server.new("R") for _ in range(2))
+    document, digest = transfer.add_invoice(first, tag)
+    vendor = next(doc["vendor_id"] for doc in transfer.call("GET", "/api/documents") if doc["id"] == document)
+    check("preview without mappings", transfer.preview(document)["status"], "blocked")
+    transfer.map("vendor", vendor, "Example", settings["vendor"])
+    transfer.map("tag", tag, "House", settings["tag"])
+    view = transfer.send(document)
+    found = transfer.in_erp(document, first)
+    total = {"amount": "120.10", "currency": settings["currency"], "scale": 2}
+    check("draft in the ERP", {name: found[name] for name in ("id", "state", "vendor", "tags", "invoice_number", "invoice_date", "total")},
+          {"id": view["record"], "state": "draft", "vendor": settings["vendor"], "tags": [settings["tag"]],
+           "invoice_number": first, "invoice_date": "2026-12-01", "total": total})
+    check("PDF in the ERP", [file["sha256"] for file in found["attachments"]], [digest])
+    if not (view["url"] or "").startswith(f"https://{HOST}/"):
+        raise packages.CheckFailed(f"link to the ERP: {view['url']}")
+    print("mappings, draft and PDF: passed", flush=True)
+
+    # The ERP stores the draft and the PDF, but BillCraft gets neither reply.
+    proxy.requests.clear()
+    proxy.lose = {paths["upsert_invoice"]: LOST_REPLY, paths["attach_original"]: 0}
+    other, digest = transfer.add_invoice(second, tag)
+    view = transfer.send(other)
+    check("lost replies", proxy.lose, {})
+    if not proxy.keys(paths["lookup_invoice_write"]):
+        raise packages.CheckFailed("BillCraft did not look up the draft after the timeout")
+    for name in ("upsert_invoice", "attach_original"):
+        check(f"{name} after a lost reply: different keys", len(set(proxy.keys(paths[name]))), 1)
+    # This fails if there are two.
+    found = transfer.in_erp(other, second)
+    check("draft after a timeout", (found["id"], [file["sha256"] for file in found["attachments"]]), (view["record"], [digest]))
+    print("timeout without a duplicate: passed", flush=True)
+
+    record = transfer.in_erp(document, first)["id"]
+    transfer.accountant("invoice_edit_command", record, "2026-12-30")
+    view = transfer.check_link(document, "edited")
+    changed = [(edit["field"], edit["after"]) for edit in view["edits"]]
+    if ("due_date", "2026-12-30") not in changed:
+        raise packages.CheckFailed(f"edit in the ERP: BillCraft shows {view['edits']}")
+    check("edited draft: BillCraft can update it without a decision", view["can_send"], False)
+    check("edited draft: due date in the ERP", transfer.in_erp(document, first)["due_date"], "2026-12-30")
+    print("edit in the ERP: passed", flush=True)
+
+    transfer.accountant("invoice_post_command", transfer.in_erp(other, second)["id"])
+    view = transfer.check_link(other, "posted")
+    check("posted invoice: state", view["state"], "posted")
+    print("posting in the ERP: passed", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("binary", type=Path, help="BillCraft built with the package-test feature")
+    parser.add_argument("packages", type=Path, help="directory containing the built ZIP files")
+    parser.add_argument("plugin", help="plugin ID of the ERP")
+    parser.add_argument("settings", type=Path, help="file written by the module's start script")
+    args = parser.parse_args()
+    try:
+        binary, folder = args.binary.resolve(strict=True), args.packages.resolve(strict=True)
+        settings = json.loads(args.settings.read_text())
+        path, manifest = next(item for item in packages.read_packages(folder).items() if item[1]["id"] == args.plugin)
+        paths = {endpoint["name"]: endpoint["path"] for endpoint in manifest["endpoints"]}
+        erp_server.SETTINGS.update(settings)
+        erp_server.ENDPOINTS.update((endpoint["name"], endpoint) for endpoint in manifest["endpoints"])
+        packages.require_test_build(binary)
+        proxy = Proxy(settings["base_url"])
+        env = {packages.ENDPOINTS: json.dumps({f"https://{HOST}": proxy.origin})}
+        with tempfile.TemporaryDirectory(prefix="billcraft-erp-transfer-") as data:
+            with billcraft_server.run(binary, data, env) as client:
+                source = call(client, "POST", "/api/plugin-sources", {
+                    "name": "Built packages", "source_type": "local", "location": str(folder)})["id"]
+                plugin = packages.install(client, source, path.name, manifest, False)
+                run(Transfer(client, settings, proxy, paths, plugin["id"]))
+    except (ValueError, OSError, StopIteration, packages.CheckFailed, billcraft_server.ServerError,
+            subprocess.CalledProcessError) as error:
+        sys.exit(f"error: {error!r}" if not str(error) else f"error: {error}")
+
+
+if __name__ == "__main__":
+    main()

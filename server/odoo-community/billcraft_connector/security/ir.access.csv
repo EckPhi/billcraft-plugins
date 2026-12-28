@@ -1,0 +1,13 @@
+id,name,model_id,group_id/id,operation,domain
+request_admin,BillCraft requests: administrators read,billcraft.request,base.group_system,r,
+connector_move_read,BillCraft Connector: read vendor bills,account.move,group_connector,r,"[('move_type', '=', 'in_invoice')]"
+connector_move_write,BillCraft Connector: write draft vendor bills,account.move,group_connector,cu,"[('move_type', '=', 'in_invoice'), ('state', '=', 'draft')]"
+connector_move_line_read,BillCraft Connector: read lines of vendor bills,account.move.line,group_connector,r,"[('move_id.move_type', '=', 'in_invoice')]"
+connector_move_line_write,BillCraft Connector: write lines of draft vendor bills,account.move.line,group_connector,cud,"[('move_id.move_type', '=', 'in_invoice'), ('move_id.state', '=', 'draft')]"
+connector_journal,BillCraft Connector: read account.journal,account.journal,group_connector,r,
+connector_account,BillCraft Connector: read account.account,account.account,group_connector,r,
+connector_account_tag,BillCraft Connector: read account.account.tag,account.account.tag,group_connector,r,
+connector_fiscal_position,BillCraft Connector: read account.fiscal.position,account.fiscal.position,group_connector,r,
+connector_analytic_account,BillCraft Connector: read account.analytic.account,account.analytic.account,group_connector,r,
+connector_analytic_plan,BillCraft Connector: read account.analytic.plan,account.analytic.plan,group_connector,r,
+connector_partial_reconcile,BillCraft Connector: read account.partial.reconcile,account.partial.reconcile,group_connector,r,

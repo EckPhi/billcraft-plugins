@@ -96,6 +96,52 @@ jobs:
         env:
           PACKAGES: ${{ runner.temp }}/billcraft-wasm-catalog/plugins-v2
         run: python3 scripts/test-financial-adapters.py billcraft "$PACKAGES"
+      - uses: actions/upload-artifact@v7
+        if: matrix.billcraft.minimum == ''
+        with:
+          name: billcraft-package-test
+          path: billcraft/target/release/billcraft
+          if-no-files-found: error
+
+  test-erp-transfer:
+    name: Send invoices from BillCraft to ${{ matrix.plugin }}
+    needs: test-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - plugin: erpnext
+            start: python3 server/erpnext/dev/start.py
+          - plugin: odoo-community
+            start: server/odoo-community/dev/start.sh
+    env:
+      ERPNEXT_VERSION: v16.64.1
+      MARIADB_VERSION: 11.8.10
+      SETTINGS: ${{ github.workspace }}/erp.json
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: billcraft-wasm-catalog
+          path: ${{ runner.temp }}/billcraft-wasm-catalog
+      - uses: actions/download-artifact@v8
+        with:
+          name: billcraft-package-test
+          path: ${{ runner.temp }}/billcraft
+      - name: Start a disposable ERP
+        run: ${{ matrix.start }} "$SETTINGS"
+      - name: Send, repeat, edit and post invoices
+        env:
+          BILLCRAFT: ${{ runner.temp }}/billcraft/billcraft
+          PACKAGES: ${{ runner.temp }}/billcraft-wasm-catalog/plugins-v2
+          PLUGIN: ${{ matrix.plugin }}
+        run: |
+          chmod +x "$BILLCRAFT"
+          python3 scripts/test-erp-transfer.py "$BILLCRAFT" "$PACKAGES" "$PLUGIN" "$SETTINGS"
 
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

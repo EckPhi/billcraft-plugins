@@ -47,6 +47,13 @@ def upload(document, invoice, content):
                 content, Content_Type="application/pdf", Content_Digest=f"sha-256=:{digest}:", Idempotency_Key=new("key"))
 
 
+def upload_when_free(*args):
+    """Odoo gives up after five conflicts. BillCraft then repeats the upload, too."""
+    while (reply := upload(*args))[0] == 503:
+        pass
+    return reply
+
+
 def together(*actions):
     barrier = Barrier(len(actions))
 
@@ -98,7 +105,7 @@ class ConcurrencyTests(unittest.TestCase):
         invoice = save(draft)[1]["invoice"]["id"]
         # Large enough to show that a repeated attempt has the whole body.
         content = b"%PDF-1.7 " + bytes(5_000_000)
-        replies = together(*[lambda: upload(draft["document"], invoice, content)] * REQUESTS)
+        replies = together(*[lambda: upload_when_free(draft["document"], invoice, content)] * REQUESTS)
         self.assertEqual(replies, [(200, replies[0][1])] * REQUESTS)
         self.assertEqual(bills(draft)[0]["attachments"], [replies[0][1]["attachment"]])
 

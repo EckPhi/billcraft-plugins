@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 from odoo import Command, fields
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.sql_db import TestCursor
 from odoo.tests import HttpCase, tagged
+from odoo.tests.test_cursor import TestCursor
 from odoo.tools import config, mute_logger
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
@@ -40,16 +40,20 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         return cls.env["res.users"].with_context(no_reset_password=True).create({
             "name": login, "login": login, "password": login + "-password", "company_id": cls.company.id,
             "company_ids": [Command.set(cls.company.ids)],
-            "groups_id": [Command.set([cls.env.ref(group).id for group in groups])]})
+            "group_ids": [Command.set([cls.env.ref(group).id for group in groups])]})
 
     @classmethod
     def _key(cls, user):
-        return cls.env["res.users.apikeys"].with_user(user).sudo()._generate(None, "test", False)
+        return cls.env["res.users.apikeys"].with_user(user).sudo()._generate("rpc", "test", False)
 
     @classmethod
     def _tax(cls, amount, **values):
         return cls.env["account.tax"].create({
             "name": cls.new("Purchases"), "amount": amount, "type_tax_use": "purchase", **values})
+
+    def _position_without_tax(self):
+        exempt = self._tax(0, original_tax_ids=[Command.link(self.tax.id)])
+        return self.env["account.fiscal.position"].create({"name": "Abroad", "tax_ids": [Command.link(exempt.id)]})
 
     def call(self, method, name, key=None, status=200, **options):
         headers = {"Authorization": f"Bearer {key or self.key}", **options.pop("headers", {})}
@@ -124,8 +128,7 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertIn("Subtotal: 100.09", bill.billcraft_reviewed)
 
     def test_an_ambiguous_or_mapped_tax_is_not_used(self):
-        position = self.env["account.fiscal.position"].create({"name": "Abroad", "tax_ids": [
-            Command.create({"tax_src_id": self.tax.id, "tax_dest_id": self._tax(0).id})]})
+        position = self._position_without_tax()
         self.vendor.property_account_position_id = position
         self.assertFalse(self.create_bill(**self.taxed()).invoice_line_ids.tax_ids)
         self.vendor.property_account_position_id = False
@@ -341,8 +344,7 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.update(bill, draft, total=self.money("99.00"), subtotal=None, taxes=[], status=409)
 
     def test_a_new_vendor_gets_its_own_tax(self):
-        position = self.env["account.fiscal.position"].create({"name": "Abroad", "tax_ids": [
-            Command.create({"tax_src_id": self.tax.id, "tax_dest_id": self._tax(0).id})]})
+        position = self._position_without_tax()
         abroad, neighbour = self.env["res.partner"].create([
             {"name": "Abroad", "is_company": True, "property_account_position_id": position.id},
             {"name": "Neighbour", "is_company": True}])
@@ -478,7 +480,7 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         invoice = self.init_invoice("out_invoice", amounts=[10])
         self.assertFalse(invoice.with_user(self.service).has_access("read"))
         self.assertFalse(self.env["billcraft.request"].with_user(self.service).has_access("read"))
-        self.assertFalse(self.env["res.partner"].with_user(self.service).has_access("write"))
+        self.assertFalse(self.vendor.with_user(self.service).has_access("write"))
         self.assertEqual(bill.sudo().state, "draft")
 
     def test_the_service_account_only_writes_drafts_through_other_apis(self):
@@ -582,9 +584,10 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
     def test_record_rules_apply(self):
         bill = self.create_bill()
         document, number, invoice = bill.billcraft_document, bill.ref, self.read(bill)
-        self.env["ir.rule"].create({
+        # Without a group, this restricts everyone.
+        self.env["ir.access"].create({
             "name": "Hidden", "model_id": self.env.ref("account.model_account_move").id,
-            "domain_force": [("ref", "!=", bill.ref)]})
+            "operation": "crud", "domain": [("ref", "!=", bill.ref)]})
         self.read(bill, status=403)
         company = {"company": str(self.company.id)}
         for params, status in [
@@ -758,12 +761,11 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         found = self.upload(bill)["attachment"]
         file = self.env["ir.attachment"].browse(int(found["id"]))
         file.raw = file.raw
-        file.datas = file.datas
-        self.env["ir.config_parameter"].set_param("ir_attachment.location", "db")
+        self.env["ir.config_parameter"].set_str("ir_attachment.location", "db")
         file._migrate()
         self.assertTrue(file.db_datas)
         self.assertEqual(self.read(bill)["attachments"], [found])
-        file.datas = base64.b64encode(b"%PDF-1.7 other")
+        file.raw = b"%PDF-1.7 other"
         self.assertEqual(self.read(bill)["attachments"], [])
 
     def test_errors_after_the_commit_are_server_errors(self):
@@ -797,7 +799,7 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
             self.send(self.draft(), status=400)
 
     def test_large_uploads_ignore_the_general_limit(self):
-        self.env["ir.config_parameter"].set_param("web.max_file_upload_size", 1000)
+        self.env["ir.config_parameter"].set_int("web.max_file_upload_size", 1000)
         self.upload(self.create_bill(), b"%PDF" + bytes(5000))
 
     def test_serialization_failures_are_retried(self):
@@ -811,6 +813,6 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
             return original(records, *args)
 
         with patch.object(type(self.env["billcraft.request"]), "_once", once), \
-                patch("odoo.service.model.time.sleep"):
+                patch("odoo.http.retrying.time.sleep"):
             self.create_bill()
             self.assertEqual(len(attempts), 2)
