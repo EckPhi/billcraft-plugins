@@ -77,6 +77,10 @@ BillCraft offers the newest compatible release, so also list older releases that
 offered instead. If the remaining releases need a newer BillCraft, older versions name the version to
 install. Installed copies of a removed release keep working.
 
+A removal takes effect on a server after its next successful catalog refresh. If the refresh fails,
+BillCraft shows a warning and uses the last index it verified. The server can then still install a
+removed release that this index lists.
+
 Keep the entries in the list and do not reuse a removed ID or version. The GitHub releases stay
 available for existing links.
 
