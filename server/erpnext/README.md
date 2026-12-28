@@ -5,7 +5,7 @@ in ERPNext. The [`erpnext`](../../src/erpnext) plugin calls it through the
 [ERP server protocol](../../docs/erp-server-protocol.md). It never submits an invoice, registers a
 payment or creates a bank account.
 
-Tested with ERPNext 15.129.5, Frappe 15.132.1 and MariaDB 10.6. It needs MariaDB. PostgreSQL is not
+Tested with ERPNext 16.64.1 and MariaDB 11.8.10, and with ERPNext 15.129.5 and MariaDB 10.6. It needs MariaDB. PostgreSQL is not
 supported.
 
 ## Install
@@ -74,7 +74,7 @@ BillCraft is the exact company name in ERPNext.
   currency, or the setting **Allow multi-currency invoices against single party account**. Otherwise the
   draft is refused. An update gets a new rate if the currency or the reviewed posting date changes.
   Without a posting date, the rate of the draft stays.
-- **Decimal digits:** ERPNext rounds to **Currency Precision** in the System Settings, or else to the site's
+- **Decimal digits:** ERPNext 15 rounds to **Currency Precision** in the System Settings, or else to the site's
   number format. The app refuses an amount that ERPNext would round. For a currency with three digits, such
   as KWD, set the precision to 3. BillCraft then gets three digits for every currency.
 - **Edits in ERPNext:** BillCraft receives the current values. The reviewed subtotal and taxes are only
@@ -126,4 +126,13 @@ python3 server/erpnext/dev/stop.py
 ```
 
 The first script checks the protocol with every ERP. The second one checks what only ERPNext can show, such
-as simultaneous edits, user permissions and rounding.
+as simultaneous edits, user permissions and rounding. Set `ERPNEXT_VERSION=v16.64.1` and
+`MARIADB_VERSION=11.8.10` for ERPNext 16.
+
+`scripts/test-erp-transfer.py` sends invoices from BillCraft itself through the adapter to this ERP. It checks
+that a lost reply creates no second draft or file, and that BillCraft notices edits and posting. It needs the
+built packages and a BillCraft binary with the `package-test` feature:
+
+```bash
+python3 scripts/test-erp-transfer.py billcraft/target/release/billcraft dist/plugins-v2 erpnext /tmp/erpnext.json
+```

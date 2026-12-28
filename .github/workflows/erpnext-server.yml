@@ -17,6 +17,15 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {erpnext: v15.129.5, mariadb: "10.6"}
+          - {erpnext: v16.64.1, mariadb: 11.8.10}
+    env:
+      ERPNEXT_VERSION: ${{ matrix.erpnext }}
+      MARIADB_VERSION: ${{ matrix.mariadb }}
     steps:
       - uses: actions/checkout@v6
         with:

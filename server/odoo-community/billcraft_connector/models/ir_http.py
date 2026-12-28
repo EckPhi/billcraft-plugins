@@ -6,7 +6,8 @@ from werkzeug.exceptions import HTTPException
 
 from odoo import models
 from odoo.exceptions import AccessDenied, AccessError, UserError
-from odoo.http import SessionExpiredException, request
+from odoo.http import request
+from odoo.http.session import SessionExpiredException
 
 _logger = logging.getLogger(__name__)
 

@@ -25,7 +25,7 @@ def route(name, method, max_content_length=1024 * 1024):
     # that BillCraft is checking. `max_content_length` takes precedence over web.max_file_upload_size.
     return http.route(
         f"/billcraft/v1/{name}", type="http", auth="bearer", methods=[method], csrf=False, save_session=False,
-        max_content_length=max_content_length)
+        max_content_length=max_content_length, bearer_scope="rpc")
 
 
 def env_for(company):

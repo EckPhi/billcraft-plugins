@@ -17,6 +17,8 @@ from urllib.request import Request, urlopen
 import uuid
 
 REQUESTS = 6
+# How often a request is sent while Odoo is busy.
+ATTEMPTS = 10
 SETTINGS = json.loads(Path(sys.argv[1]).read_text())
 COMPANY = SETTINGS["company"]
 
@@ -42,9 +44,15 @@ def save(draft, key=None):
 
 
 def upload(document, invoice, content):
+    """Odoo gives up after five conflicts. Like BillCraft, repeat the upload with the same key then."""
+    key = new("key")
     digest = base64.b64encode(hashlib.sha256(content).digest()).decode()
-    return call("original", {"company": COMPANY, "document": document, "invoice": invoice, "file_name": "R.pdf"},
-                content, Content_Type="application/pdf", Content_Digest=f"sha-256=:{digest}:", Idempotency_Key=new("key"))
+    for _ in range(ATTEMPTS):
+        reply = call("original", {"company": COMPANY, "document": document, "invoice": invoice, "file_name": "R.pdf"},
+                     content, Content_Type="application/pdf", Content_Digest=f"sha-256=:{digest}:", Idempotency_Key=key)
+        if reply[0] != 503:
+            break
+    return reply
 
 
 def together(*actions):

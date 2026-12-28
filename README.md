@@ -122,7 +122,7 @@ original PDF. They never post an invoice or pay it. Each one consists of two par
 
 - the package that you install in BillCraft 2.10.0 or later, from `src/erpnext` or `src/odoo-community`
 - a module for the ERP, which accepts nothing but drafts from the service account. See the instructions
-  for [ERPNext 15](server/erpnext/README.md) and [Odoo Community 18.0](server/odoo-community/README.md).
+  for [ERPNext 15 and 16](server/erpnext/README.md) and [Odoo Community 20.0](server/odoo-community/README.md).
 
 Both ERP modules follow the same [server protocol](docs/erp-server-protocol.md), so BillCraft's contract
 tests run unchanged against both adapters, and `scripts/test-erp-server.py` runs unchanged against both

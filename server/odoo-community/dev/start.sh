@@ -10,7 +10,7 @@ name="billcraft-odoo-$(openssl rand -hex 4)"
 password="$(openssl rand -hex 16)"
 # stop.sh finds everything by this label.
 label="billcraft-odoo-dev=$settings"
-options="-d billcraft --db-filter=^billcraft\$ --max-cron-threads=0"
+options="-d billcraft --proxy-mode --db-filter=^billcraft\$ --max-cron-threads=0"
 trap '"$dev/stop.sh" "$settings"' ERR
 
 "$dev/stop.sh" "$settings"
@@ -20,10 +20,10 @@ docker run -d --name "$name-db" --network "$name" --label "$label" \
     postgres:16.16 > /dev/null
 docker run -d --name "$name" --network "$name" --label "$label" -p 127.0.0.1::8069 -e HOST="$name-db" \
     -v "$dev/../billcraft_connector:/mnt/extra-addons/billcraft_connector:ro" \
-    --entrypoint sleep odoo:18.0-20261215 infinity > /dev/null
+    --entrypoint sleep odoo:20.0-20261215 infinity > /dev/null
 
 echo "Installing the module" >&2
-docker exec "$name" /entrypoint.sh odoo $options -i billcraft_connector --without-demo=all --stop-after-init \
+docker exec "$name" /entrypoint.sh odoo $options -i billcraft_connector --without-demo=True --stop-after-init \
     --log-level=warn
 # An installed copy for the module's own tests.
 docker exec "$name-db" createdb -U odoo -T billcraft tests
@@ -51,6 +51,6 @@ path, base_url, admin, password, seed = sys.argv[1:]
 command = [sys.executable, admin, base_url, password]
 with open(path, "w") as file:
     json.dump({"base_url": base_url, **json.loads(seed), "invoice_post_command": [*command, "post"],
-               "rename_vendor_command": [*command, "rename_vendor"]}, file, indent=2)
+               "invoice_edit_command": [*command, "edit"], "rename_vendor_command": [*command, "rename_vendor"]}, file, indent=2)
 PYTHON
 echo "$base_url (container $name, log in /tmp/odoo.log)" >&2

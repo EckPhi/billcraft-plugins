@@ -41,10 +41,8 @@ class AccountMove(models.Model):
     billcraft_tax_summary = fields.Json("Reviewed Tax Summary", readonly=True, copy=False)
     billcraft_reviewed = fields.Text("Reviewed Values", compute="_compute_billcraft_reviewed")
 
-    _sql_constraints = [
-        ("billcraft_document_unique", "UNIQUE(company_id, billcraft_document)",
-         "The company already has a bill for this BillCraft document."),
-    ]
+    _billcraft_document_unique = models.Constraint(
+        "UNIQUE(company_id, billcraft_document)", "The company already has a bill for this BillCraft document.")
 
     @api.constrains("billcraft_service_from", "billcraft_service_through")
     def _check_billcraft_service_period(self):

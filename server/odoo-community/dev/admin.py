@@ -2,6 +2,7 @@
 """Does in the disposable Odoo what an accountant would do there.
 
 Usage: admin.py <base_url> <password> post <invoice>
+       admin.py <base_url> <password> edit <invoice> <due date>
        admin.py <base_url> <password> rename_vendor <vendor> <name>
 """
 import sys
@@ -12,6 +13,8 @@ user = ServerProxy(f"{base_url}/xmlrpc/2/common").authenticate("billcraft", "adm
 call = ServerProxy(f"{base_url}/xmlrpc/2/object", allow_none=True).execute_kw
 if action == "post":
     call("billcraft", user, password, "account.move", "action_post", [[int(record)]])
+elif action == "edit":
+    call("billcraft", user, password, "account.move", "write", [[int(record)], {"invoice_date_due": values[0]}])
 elif action == "rename_vendor":
     call("billcraft", user, password, "res.partner", "write", [[int(record)], {"name": values[0]}])
 else:

@@ -1,7 +1,7 @@
 # A disposable ERPNext with synthetic data. start.py fills it and stop.py removes it.
 services:
   db:
-    image: mariadb:10.6
+    image: mariadb:${MARIADB_VERSION:-10.6}
     command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_unicode_ci, --skip-character-set-client-handshake]
     environment:
       MARIADB_ROOT_PASSWORD: disposable
