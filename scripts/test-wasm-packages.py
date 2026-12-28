@@ -223,6 +223,7 @@ class Session:
             "fields": {field["field"]: field["value"] for field in candidate["fields"]},
         } for candidate in result.get("candidates", [])]
         check(f"{what}: result", (result["status"], result.get("reason"), found), (status, None, list(candidates)))
+        return result
 
 
 def call(client, method, path, body=None, content_type=billcraft_server.JSON_TYPE):
@@ -365,12 +366,12 @@ def test_firmenbuch(session):
         "request": "POST /jop/api/at.gv.justiz.fbw/ws", "body": body,
         "headers": {"Content-Type": "application/soap+xml; charset=utf-8", "Authorization": None, "X-Api-Key": KEY}}
 
-    def extract(content):
+    def extract(content, number="12345 a"):
         def reply(body):
             # The register repeats the requested day.
             day = ElementTree.fromstring(body).findtext(f".//{{{FIRMENBUCH}Request}}STICHTAG")
             return f"""<s:Envelope xmlns:s="{SOAP}" xmlns:f="{FIRMENBUCH}Response"><s:Body>
-                <f:AUSZUG_V2_RESPONSE f:FNR="12345 a" f:STICHTAG="{day}">{content}</f:AUSZUG_V2_RESPONSE>
+                <f:AUSZUG_V2_RESPONSE f:FNR="{number}" f:STICHTAG="{day}">{content}</f:AUSZUG_V2_RESPONSE>
                 </s:Body></s:Envelope>"""
         return 200, reply
 
@@ -379,15 +380,25 @@ def test_firmenbuch(session):
         <f:FI_DKZ02 f:AUFRECHT="true"><f:BEZEICHNUNG>Example &amp; Co</f:BEZEICHNUNG></f:FI_DKZ02>
         <f:FI_DKZ03 f:AUFRECHT="true"><f:STELLE>Example Lane 12</f:STELLE><f:PLZ>1010</f:PLZ>
         <f:ORT>Wien</f:ORT></f:FI_DKZ03></f:FIRMA>"""
-    session.activate()
-    session.lookup("match", seller, extract(company), request, "candidates", [{
+    session.expect_terms_required()
+    session.activate(accept_terms=True)
+    # The package allows six lookups per minute.
+    result = session.lookup("match", seller, extract(company), request, "candidates", [{
         "id": "12345a", "holder": None, "fields": {
             "identifier": "FN 012345 a", "legal_name": "Example & Co",
             "registered_office": "Example Lane 12, 1010 Wien"}}])
+    [candidate] = result["candidates"]
+    # The reuse terms require the credit and a visible note of changes and additions.
+    check("match: source", candidate["record"]["source"],
+          "Republic of Austria, represented by the Ministry of Justice (BMJ), Firmenbuch HVD. "
+          "Changed: number format, address joined into one line. Comparison added by BillCraft")
+    check("match: VAT evidence", result["vat"], None)
+    session.lookup("another company", seller, extract(company, "12345 b"), request, "service_error")
     # The plugin has no separate outcome for a reply without the requested company.
     session.lookup("no result", seller, extract(""), request, "service_error")
-    session.lookup("server error", seller, (500, "down"), request, "service_error")
-    session.lookup("malformed reply", seller, (200, "<html/>"), request, "service_error")
+    # BillCraft reports every HTTP error except 429 the same way.
+    for what, code in [("rejected key", 401), ("denied access", 403), ("unavailable service", 503)]:
+        session.lookup(what, seller, (code, "error"), request, "service_error")
 
 
 def test_vies(session):

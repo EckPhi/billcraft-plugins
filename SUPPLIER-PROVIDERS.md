@@ -6,12 +6,12 @@
 2. Select the organization and open **Organization settings** on the installed provider.
    BillCraft 2.8.0 calls this **Organization activation**.
 3. For Firmenbuch HVD, enter your JustizOnline HVD key under **API key** and select
-   **Save API key**. Each organization has its own key. BillCraft 2.8.0 does not have this field, so
-   [provide the key through the server](#provide-the-firmenbuch-key-through-the-server) instead.
+   **Save API key**. Each organization has its own key. You can also
+   [provide the key through the server](#provide-the-firmenbuch-key-through-the-server).
 4. Review the requested endpoint, select **Allow transient supplier evidence in invoice review**,
-   and then select **Activate**.
-   GISA and VIES also show the terms of their service, which each organization accepts separately.
-   Read the [GISA](#gisa-v1) or [VIES](#vies-vat-check) section first.
+   and then select **Activate**. If the provider declares service terms, confirm that they permit
+   your setup and use. Each organization accepts them separately, and again after every update.
+   See also the sections on [GISA](#gisa-v1), [Firmenbuch HVD](#firmenbuch-hvd) and [VIES](#vies-vat-check).
 5. In invoice review, open **Supplier evidence** in the vendor picker, choose the provider, enter
    the identifier, and select **Look up supplier**.
 
@@ -21,7 +21,7 @@
 | [Austrian Firmenbuch HVD](src/firmenbuch-hvd/manifest.json) | Firmenbuch number, including the check letter | Official legal name and registered business address from the current short extract |
 | [VIES VAT check](src/vies/manifest.json) | VAT number from an EU country or Northern Ireland, with its country prefix | Whether the number is valid, and the name, address or match results that the country supplies |
 
-All three interfaces are free. Firmenbuch HVD requires BillCraft 2.8.0 or later, VIES requires 2.9.0 or later, and GISA requires 2.10.0 or later. Firmenbuch HVD also requires a [JustizOnline IWG grant](https://justizonline.gv.at/jop/web/iwg) for the intended use.
+All three interfaces are free. VIES requires 2.9.0 or later; GISA and Firmenbuch HVD 0.2.0 require 2.10.0 or later. Firmenbuch HVD also requires an approved JustizOnline application.
 
 ## GISA v1
 
@@ -49,6 +49,38 @@ industries or founders, are outside its purpose. You are responsible for meeting
 obligations that apply to your use. BillCraft shows the terms before a server administrator installs the
 package, and again when each organization activates the provider. Confirm that they permit your setup
 and use. Every package update asks each organization to accept them again.
+
+## Firmenbuch HVD
+
+The Austrian Ministry of Justice (BMJ) provides this data under its
+[reuse terms](https://justizonline.gv.at/jop/web/iwg/terms), last checked on 27 December 2026. This is
+a summary. Read the terms before you activate the provider. Version 0.2.0 is the first that shows them.
+If you installed an earlier version, update it.
+
+- **Access:** [apply on JustizOnline](https://justizonline.gv.at/jop/web/iwg) for the Firmenbuch HVD
+  interface. The approval must cover your organization's intended use. After approval, your API key is in
+  your JustizOnline profile under **Informationsweiterverwendung**.
+- **Passing on data:** the right of use is not transferable. You may share the data with parent,
+  subsidiary and other linked companies, as defined in § 189a Z 6–9 of the Austrian Commercial Code
+  (UGB), only if they commit to the terms. Do not pass essentially unchanged raw data to other companies.
+- **Reuse:** name the Republic of Austria, represented by the BMJ, as the source. Mark every change or
+  addition so that end users can clearly see it. Comply with data protection law.
+- **Checks and termination:** the BMJ may ask for free access to check your use, limited to 60 samples
+  per calendar year. It may end the use with 30 days' notice for good cause.
+
+### Read the Firmenbuch result
+
+The first line of a result names the source and what was changed. The provider shows the Firmenbuch
+number as you entered it and joins the address into one line. It returns a result only if the register
+sent the same number, including the check letter.
+
+BillCraft adds the comparison with the invoice, such as **matching** or **conflicting**. It does not come
+from the register. The extract applies only to the day of the lookup, so BillCraft shows **inconclusive**
+if the invoice has another date. Compare the values yourself then. The result contains no VAT evidence.
+
+If BillCraft shows "The provider could not complete the lookup", the cause can be a rejected API key, an
+outage, an unknown number or an unreadable reply. BillCraft shows the same message for each of them.
+Check the number and the key first, and then try again later.
 
 ## VIES VAT check
 
@@ -104,10 +136,10 @@ number 3 times in 24 hours.
 
 ## Provide the Firmenbuch key through the server
 
-In BillCraft 2.8.0, or to keep the key in deployment secrets, configure the following entry in
+To keep the key in deployment secrets, configure the following entry in
 BillCraft's host-only `BILLCRAFT_SUPPLIER_HTTPS_GRANTS` environment variable and restart BillCraft.
-`GET /api/orgs` returns the organization ID. In versions after 2.8.0, a key saved in the settings
-takes precedence over this variable.
+`GET /api/orgs` returns the organization ID. A key saved in the settings takes precedence over this
+variable.
 
 ```json
 [
