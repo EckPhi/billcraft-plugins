@@ -31,10 +31,11 @@ a summary. Read the terms before you activate the provider. Version 0.2.0 is the
 you installed an earlier version, update it.
 
 - **Access:** [apply on JustizOnline](https://justizonline.gv.at/jop/web/iwg) for the Firmenbuch HVD
-  interface. After approval, your API key is in your JustizOnline profile under
+  interface. The approval must cover your organization's intended use. After approval, your API key is in your JustizOnline profile under
   **Informationsweiterverwendung**.
-- **Passing on data:** the right of use is not transferable, except to affiliated companies that commit
-  to the terms. Do not pass essentially unchanged raw data to unaffiliated companies.
+- **Passing on data:** the right of use is not transferable. You may share the data with parent,
+  subsidiary and other linked companies, as defined in § 189a Z 6–9 of the Austrian Commercial Code
+  (UGB), only if they commit to the terms. Do not pass essentially unchanged raw data to other companies.
 - **Reuse:** name the Republic of Austria, represented by the BMJ, as the source. Mark every change or
   addition so that end users can clearly see it. Comply with data protection law.
 - **Checks and termination:** the BMJ may ask for free access to check your use, limited to 60 samples
