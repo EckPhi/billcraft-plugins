@@ -1,5 +1,8 @@
 [
   "billcraft-email",
   "billcraft-folder",
-  "billcraft-webhook"
+  "billcraft-webhook",
+  "firmenbuch-hvd@0.1.1",
+  "firmenbuch-hvd@0.1.2",
+  "firmenbuch-hvd@0.1.3"
 ]

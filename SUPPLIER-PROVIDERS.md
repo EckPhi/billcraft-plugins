@@ -21,13 +21,14 @@
 | [Austrian Firmenbuch HVD](src/firmenbuch-hvd/manifest.json) | Firmenbuch number, including the check letter | Official legal name and registered business address from the current short extract |
 | [VIES VAT check](src/vies/manifest.json) | VAT number from an EU country or Northern Ireland, with its country prefix | Whether the number is valid, and the name, address or match results that the country supplies |
 
-All three interfaces are free. GISA requires BillCraft 2.8.0 or later. VIES requires 2.9.0 or later, and Firmenbuch HVD requires 2.10.0 or later. Firmenbuch HVD also requires an approved JustizOnline application.
+All three interfaces are free. GISA requires BillCraft 2.8.0 or later. VIES requires 2.9.0 or later, and Firmenbuch HVD 0.2.0 requires 2.10.0 or later. Firmenbuch HVD also requires an approved JustizOnline application.
 
 ## Firmenbuch HVD
 
 The Austrian Ministry of Justice (BMJ) provides this data under its
 [reuse terms](https://justizonline.gv.at/jop/web/iwg/terms), last checked on 27 December 2026. This is
-a summary. Read the terms before you activate the provider.
+a summary. Read the terms before you activate the provider. Version 0.2.0 is the first that shows them. If
+you installed an earlier version, update it.
 
 - **Access:** [apply on JustizOnline](https://justizonline.gv.at/jop/web/iwg) for the Firmenbuch HVD
   interface. After approval, your API key is in your JustizOnline profile under
