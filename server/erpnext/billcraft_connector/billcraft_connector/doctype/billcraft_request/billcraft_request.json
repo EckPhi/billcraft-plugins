@@ -1,0 +1,27 @@
+{
+ "actions": [],
+ "autoname": "prompt",
+ "creation": "2026-12-28 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["company", "operation", "document", "fingerprint", "reply"],
+ "fields": [
+  {"fieldname": "company", "fieldtype": "Data", "in_list_view": 1, "label": "Company", "read_only": 1, "reqd": 1},
+  {"fieldname": "operation", "fieldtype": "Data", "in_list_view": 1, "label": "Operation", "read_only": 1, "reqd": 1},
+  {"fieldname": "document", "fieldtype": "Data", "in_list_view": 1, "label": "BillCraft Document", "read_only": 1, "reqd": 1},
+  {"fieldname": "fingerprint", "fieldtype": "Data", "label": "Request Digest", "read_only": 1, "reqd": 1},
+  {"fieldname": "reply", "fieldtype": "Small Text", "label": "Reply", "read_only": 1, "reqd": 1}
+ ],
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "BillCraft Connector",
+ "name": "BillCraft Request",
+ "naming_rule": "Set by user",
+ "owner": "Administrator",
+ "permissions": [{"read": 1, "report": 1, "role": "System Manager"}],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

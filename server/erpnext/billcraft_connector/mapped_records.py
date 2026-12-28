@@ -1,0 +1,132 @@
+"""Suppliers and cost centers, addressed by an ID that survives a rename."""
+
+import base64
+import uuid
+
+import frappe
+from frappe.utils import get_absolute_url
+
+from billcraft_connector.errors import Refused
+
+# The DocType and label field of each protocol kind.
+KINDS = {
+    "vendor": ("Supplier", "supplier_name"),
+    "tag_target": ("Cost Center", "cost_center_name"),
+}
+PAGE = 25
+
+
+def keep_id(doc, method=None):
+    """Give each new record its own ID, and never let a save change it.
+
+    Amending copies even fields that are marked as not to be copied.
+    """
+    stored = None if doc.is_new() else frappe.db.get_value(doc.doctype, doc.name, "billcraft_id")
+    doc.billcraft_id = stored or str(uuid.uuid4())
+
+
+def record_id(doctype, name):
+    """The ID of a record. One that was written past Frappe's hooks gets its ID now."""
+    if not name:
+        return None
+    if found := frappe.db.get_value(doctype, name, "billcraft_id"):
+        return found
+    frappe.db.sql(
+        f"update `tab{doctype}` set billcraft_id = %s where name = %s and ifnull(billcraft_id, '') = ''",
+        (str(uuid.uuid4()), name),
+    )
+    # Frappe would roll a GET back.
+    frappe.local.flags.commit = True
+    # Another request can have been faster. Only a locking read sees its value.
+    return frappe.db.get_value(doctype, name, "billcraft_id", for_update=True)
+
+
+def search(company, kind, text, cursor):
+    doctype, label = kind_of(kind)
+    filters = usable(doctype, company)
+    if cursor:
+        try:
+            after = base64.urlsafe_b64decode(cursor.encode()).decode()
+        except ValueError:
+            raise Refused(400, "The cursor is invalid.")
+        filters.append(["name", ">", after])
+    if text:
+        # get_list cannot escape wildcards, so it only decides which matches the account may see.
+        columns = [label, "tax_id"] if doctype == "Supplier" else [label]
+        pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        matches = frappe.db.sql_list(
+            f"select name from `tab{doctype}` where "
+            + " or ".join(f"`{column}` like %(pattern)s" for column in columns),
+            {"pattern": pattern},
+        )
+        # An empty name matches nothing.
+        filters.append(["name", "in", matches or [""]])
+    found = rows(doctype, label, filters, PAGE + 1)
+    page = found[:PAGE]
+    last = page[-1].name if len(found) > PAGE else None
+    return {
+        "items": [summary(doctype, row) for row in page],
+        "next_cursor": last and base64.urlsafe_b64encode(last.encode()).decode(),
+    }
+
+
+def resolve(company, kind, ids):
+    doctype, label = kind_of(kind)
+    if not isinstance(ids, list) or not all(isinstance(id, str) for id in ids):
+        raise Refused(400, "ids must be a list of strings.")
+    filters = [*usable(doctype, company), ["billcraft_id", "in", ids or [""]]]
+    return [summary(doctype, row) for row in rows(doctype, label, filters, 0)]
+
+
+def name_of(company, kind, id):
+    """The current name of a usable record, or None."""
+    doctype, _ = kind_of(kind)
+    filters = [*usable(doctype, company), ["billcraft_id", "=", id]]
+    return next(iter(frappe.get_list(doctype, filters=filters, pluck="name")), None)
+
+
+def kind_of(kind):
+    if kind not in KINDS:
+        raise Refused(400, "kind must be vendor or tag_target.")
+    return KINDS[kind]
+
+
+def usable(doctype, company):
+    """Filters for the records that an invoice of this company can use."""
+    if doctype == "Cost Center":
+        return [["company", "=", company], ["is_group", "=", 0], ["disabled", "=", 0]]
+    # Suppliers are shared. Only internal ones are limited to the companies in their list.
+    barred = frappe.db.sql_list(
+        """select name from tabSupplier supplier
+        where is_internal_supplier = 1 and not exists (
+            select 1 from `tabAllowed To Transact With`
+            where parenttype = 'Supplier' and parent = supplier.name and company = %s)""",
+        company,
+    )
+    return [["disabled", "=", 0], *([["name", "not in", barred]] if barred else [])]
+
+
+def rows(doctype, label, filters, limit):
+    fields = ["name", f"{label} as label"]
+    if doctype == "Supplier":
+        fields.append("tax_id")
+    return frappe.get_list(
+        doctype, filters=filters, fields=fields, order_by="name asc", limit_page_length=limit
+    )
+
+
+def summary(doctype, row):
+    label = row.label or row.name
+    return {
+        "id": record_id(doctype, row.name),
+        "label": label,
+        # The name is unique, so it tells records with the same label apart.
+        "detail": row.get("tax_id") or (row.name if row.name != label else None),
+        "url": url(doctype, row.name),
+    }
+
+
+def url(doctype, name):
+    """A link on the address that BillCraft used, because it refuses any other origin."""
+    scheme = frappe.get_request_header("X-Forwarded-Proto") or frappe.request.scheme
+    return f"https://{frappe.request.host}{get_absolute_url(doctype, name)}" if scheme == "https" else None
