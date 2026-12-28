@@ -200,10 +200,10 @@ def run(transfer):
     other, digest = transfer.add_invoice(second, tag)
     view = transfer.send(other)
     check("successful writes without a reply", set(proxy.lost), {paths["upsert_invoice"], paths["attach_original"]})
-    if not proxy.keys(paths["lookup_invoice_write"]):
-        raise packages.CheckFailed("BillCraft did not look up the draft after the timeout")
     for name in ("upsert_invoice", "attach_original"):
         check(f"{name} after a lost reply: different keys", len(set(proxy.keys(paths[name]))), 1)
+    check("draft lookup after a timeout", set(proxy.keys(paths["lookup_invoice_write"])),
+          set(proxy.keys(paths["upsert_invoice"])))
     # This fails if there are two.
     found = transfer.in_erp(other, second)
     check("draft after a timeout", (found["id"], [file["sha256"] for file in found["attachments"]]), (view["record"], [digest]))
