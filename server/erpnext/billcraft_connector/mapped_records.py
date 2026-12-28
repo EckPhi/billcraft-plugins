@@ -53,11 +53,10 @@ def search(company, kind, text, cursor):
     if text:
         # get_list cannot escape wildcards, so it only decides which matches the account may see.
         columns = [label, "tax_id"] if doctype == "Supplier" else [label]
-        pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         matches = frappe.db.sql_list(
             f"select name from `tab{doctype}` where "
             + " or ".join(f"`{column}` like %(pattern)s" for column in columns),
-            {"pattern": pattern},
+            {"pattern": containing(text)},
         )
         # An empty name matches nothing.
         filters.append(["name", "in", matches or [""]])
@@ -85,6 +84,20 @@ def name_of(company, kind, id):
     return next(iter(frappe.get_list(doctype, filters=filters, pluck="name")), None)
 
 
+def supplier_of(company, id):
+    """The supplier with this ID, even if it is disabled now, or None."""
+    name = frappe.db.get_value("Supplier", {"billcraft_id": id})
+    if not name or name in barred(company):
+        return None
+    frappe.has_permission("Supplier", "read", name, throw=True)
+    return name
+
+
+def containing(text):
+    """A LIKE pattern for values that contain the literal text."""
+    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
 def kind_of(kind):
     if kind not in KINDS:
         raise Refused(400, "kind must be vendor or tag_target.")
@@ -95,15 +108,19 @@ def usable(doctype, company):
     """Filters for the records that an invoice of this company can use."""
     if doctype == "Cost Center":
         return [["company", "=", company], ["is_group", "=", 0], ["disabled", "=", 0]]
-    # Suppliers are shared. Only internal ones are limited to the companies in their list.
-    barred = frappe.db.sql_list(
+    excluded = barred(company)
+    return [["disabled", "=", 0], *([["name", "not in", excluded]] if excluded else [])]
+
+
+def barred(company):
+    """Suppliers are shared. Only internal ones are limited to the companies in their list."""
+    return frappe.db.sql_list(
         """select name from tabSupplier supplier
         where is_internal_supplier = 1 and not exists (
             select 1 from `tabAllowed To Transact With`
             where parenttype = 'Supplier' and parent = supplier.name and company = %s)""",
         company,
     )
-    return [["disabled", "=", 0], *([["name", "not in", barred]] if barred else [])]
 
 
 def rows(doctype, label, filters, limit):

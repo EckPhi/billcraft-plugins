@@ -43,8 +43,11 @@ Create a role in **Role List**, and give it only these permissions in **Role Per
 
 Do not add **Submit**. Create a user with only this role, and add a **User Permission** for each company
 that BillCraft may use. Without one, the account can use every company. Further User Permissions, for
-example for suppliers, also apply. Generate the API key in the user's settings, and enter it in BillCraft
-as `key:secret`. The company ID in BillCraft is the exact company name in ERPNext.
+example for suppliers, also apply. They must not hide invoices of the company: if a lookup finds one that
+the account cannot read, it fails with 403, because BillCraft would otherwise take it for missing.
+
+Generate the API key in the user's settings, and enter it in BillCraft as `key:secret`. The company ID in
+BillCraft is the exact company name in ERPNext.
 
 ## How values are stored
 
@@ -55,7 +58,8 @@ as `key:secret`. The company ID in BillCraft is the exact company name in ERPNex
 | Invoice number and date | Supplier Invoice No and Supplier Invoice Date |
 | Posting date | Posting Date. Without one, ERPNext uses the day on which someone submits the invoice, and BillCraft sees no date until then. |
 | Due date | Due Date. It takes priority over the supplier's payment terms. Without one, ERPNext calculates it. |
-| Total | One line without an item, on the default expense account, plus taxes. The rounded total is disabled. |
+| Total | One line without an item, on the default expense account, plus taxes. The rounded total is disabled. If someone enables it, BillCraft gets the rounded total. |
+| Original PDF | Private file. A code is added to its name, so that it cannot replace another file. |
 | Subtotal, taxes, service period, payment details | **Values Reviewed in BillCraft**, as text |
 
 - **Cost centers:** a line has only one, so a draft with several is refused. The app does not split
@@ -68,16 +72,20 @@ as `key:secret`. The company ID in BillCraft is the exact company name in ERPNex
 - **Currencies:** another currency needs an exchange rate in ERPNext, either stored or from its
   configured service. For a supplier without postings, ERPNext also requires a payable account in that
   currency, or the setting **Allow multi-currency invoices against single party account**. Otherwise the
-  draft is refused.
+  draft is refused. An update gets a new rate if the currency or the reviewed posting date changes.
+  Without a posting date, the rate of the draft stays.
 - **Decimal digits:** ERPNext rounds to **Currency Precision** in the System Settings, or else to the site's
   number format. The app refuses an amount that ERPNext would round. For a currency with three digits, such
   as KWD, set the precision to 3. BillCraft then gets three digits for every currency.
 - **Edits in ERPNext:** BillCraft receives the current values. The reviewed subtotal and taxes are only
-  returned while the amounts in ERPNext are unchanged. After that, BillCraft gets ERPNext's net total and
-  tax rows. The service period and payment details always come from the last draft, because ERPNext has no
+  returned for a draft whose vendor and amounts are unchanged. After that, BillCraft gets ERPNext's net total
+  and tax rows. The service period and payment details always come from the last draft, because ERPNext has no
   fields for them.
 - **Updates from BillCraft** keep the lines if the amounts and cost center are the same. If they differ and
   someone has split the line, the update is refused.
+- **Payment terms and installments** stay if the vendor, total and due date are the same. If one of them
+  changes and the payment has several installments, the update is refused, even if they come from the
+  supplier's payment terms.
 - **Cancelled invoices** still count as the invoice of their document. Amend them in ERPNext, or delete them
   before sending the document again.
 

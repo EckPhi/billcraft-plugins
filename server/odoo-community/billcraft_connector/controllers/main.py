@@ -7,7 +7,6 @@ from werkzeug.exceptions import BadRequest, Forbidden, Unauthorized
 
 from odoo import http, release
 from odoo.http import request
-from odoo.tools import SQL
 from odoo.tools.sql import escape_psql
 
 from .. import draft, records
@@ -27,6 +26,8 @@ def route(name, method, max_content_length=1024 * 1024):
 
 def env_for(company):
     """The environment of the service account, limited to one company."""
+    # A repeated attempt starts again.
+    request.billcraft_done = False
     # Without this header, auth="bearer" falls back to a browser session.
     if not request.httprequest.headers.get("Authorization", "").lower().startswith("bearer "):
         raise Unauthorized("The API key is missing.")
@@ -74,6 +75,8 @@ def digest(*values):
 
 
 def reply(data):
+    # Errors after this point must not look like a refused request, see ir_http.py.
+    request.billcraft_done = True
     return request.make_json_response(data)
 
 
@@ -142,8 +145,7 @@ class BillcraftController(http.Controller):
     @route("invoice", "GET")
     def invoice(self, **_query):
         env = env_for(query("company"))
-        Move = env["account.move"]
-        bill = Move.search([("id", "=", records.number(query("id"))), *Move._billcraft_domain()])
+        bill = env["account.move"]._billcraft_find([("id", "=", records.number(query("id")))])
         return reply({"invoice": bill._billcraft_snapshot() if bill else None})
 
     @route("invoices", "GET")
@@ -151,18 +153,16 @@ class BillcraftController(http.Controller):
         env = env_for(query("company"))
         document, invoice_number = query("document"), query("invoice_number").strip()
         Move = env["account.move"]
-        same_document = Move.search([*Move._billcraft_domain(), ("billcraft_document", "=", document)])
-        # The last condition can use Odoo's index on the reference. The one below it is exact.
-        domain = [*Move._billcraft_domain(), ("id", "not in", same_document.ids),
-                  ("ref", "ilike", escape_psql(invoice_number))]
+        same_document = Move._billcraft_find([("billcraft_document", "=", document)])
+        # The database finds a few too many. BillCraft ignores case and surrounding spaces in the same way.
+        domain = [("id", "not in", same_document.ids), ("ref", "ilike", escape_psql(invoice_number))]
         if "vendor" in request.httprequest.args:
             domain.append(("commercial_partner_id", "=", records.number(query("vendor"))))
-        found = Move._search(domain, limit=MAX_MATCHES - len(same_document), order="id DESC")
-        found.add_where(SQL("lower(btrim(account_move.ref, %s)) = lower(%s)", " \t\r\n\u00a0", invoice_number))
+        same_number = Move._billcraft_find(
+            domain, lambda bill: bill.ref.strip().lower() == invoice_number.lower())
+        matches = [*(("document", bill) for bill in same_document), *(("invoice_number", bill) for bill in same_number)]
         return reply({"matches": [
-            {"basis": basis, "invoice": bill._billcraft_snapshot()}
-            for basis, bills in (("document", same_document), ("invoice_number", Move.browse(found)))
-            for bill in bills]})
+            {"basis": basis, "invoice": bill._billcraft_snapshot()} for basis, bill in matches[:MAX_MATCHES]]})
 
     @route("search", "GET")
     def search(self, **_query):

@@ -13,13 +13,16 @@ speak this protocol. The Wasm adapters share one translation of it to the contra
 - Every request names the `company`, by the ERP's own ID. Reject a company that is unknown or that
   the account cannot use with 403. Never return or change a record of another company. Treat such a
   record like one that does not exist.
+- An invoice of this company that the account may not read is a 403, for lookups by ID as well as for
+  matches. BillCraft takes null, or a missing match, as proof that there is no such invoice.
 - Replies are JSON objects without an envelope. Dates are `YYYY-MM-DD`. Amounts are
   `{"amount": "120.10", "currency": "EUR", "scale": 2}` with an exact decimal string. Never convert
   them to floating point. `scale` in a request is the number of digits that BillCraft has, which can be
   less than the currency has, such as `119.5` with scale 1. Replies use the digits of the currency.
 - IDs are strings that stay the same when a person renames the record.
 - Failures use the HTTP status: 400 for an invalid request, 401 or 403 for a rejected account, 409 for a
-  conflict, 429 for a limit and 5xx otherwise. A failure leaves nothing behind. Do not send 404 for a
+  conflict, 429 for a limit and 5xx otherwise. BillCraft takes a 4xx as proof that nothing was stored, so
+  use 5xx for an error after the commit. Any other failure leaves nothing behind. Do not send 404 for a
   record that does not exist, because it means that the module is missing. The body can hold a short
   `error` for the ERP's administrator, without credentials or record contents. BillCraft does not show it.
 - Never post an invoice, register a payment or change bank data.
@@ -66,7 +69,10 @@ be null. `url` is null or an HTTPS link on the ERP's own address.
   this revision. Compare and update under one lock. Otherwise reply 409.
 - The total of the draft must equal `total`. If the ERP would store another total, reply 400 and keep
   nothing. Keep reviewed values that the ERP has no field for in a field of the module, or
-  leave them out of the snapshot. Never replace them with a guess.
+  leave them out of the snapshot. Never replace them with a guess. Once the invoice is posted or a
+  person has changed its vendor, total or taxes, the snapshot has only the values that the ERP holds.
+- Keep what a person has entered in the ERP, such as accounts, split lines or installments, while the
+  values it depends on stay the same. If the update would destroy it, reply 409.
 - Payment details are evidence. Do not create a bank account or a payment from them.
 
 ### Keys

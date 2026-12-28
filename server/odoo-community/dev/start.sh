@@ -25,6 +25,9 @@ docker run -d --name "$name" --network "$name" --label "$label" -p 127.0.0.1::80
 echo "Installing the module" >&2
 docker exec "$name" /entrypoint.sh odoo $options -i billcraft_connector --without-demo=all --stop-after-init \
     --log-level=warn
+# An installed copy for the module's own tests.
+docker exec "$name-db" createdb -U odoo -T billcraft tests
+docker exec "$name" cp -r /var/lib/odoo/filestore/billcraft /var/lib/odoo/filestore/tests
 # The last line of the output is the JSON with the synthetic records. Odoo warns about flushing fields
 # while it loads the charts of accounts, also without this module.
 seed="$(docker exec -i -e ADMIN_PASSWORD="$password" "$name" /entrypoint.sh odoo shell $options --no-http \

@@ -23,7 +23,12 @@ class IrHttp(models.AbstractModel):
         """
         if not request.httprequest.path.startswith("/billcraft/v1/"):
             return super()._handle_error(exception)
-        status, error = _describe(exception)
+        if getattr(request, "billcraft_done", False):
+            # The transaction may already be committed, and BillCraft takes a 4xx as proof that it is not.
+            _logger.info("BillCraft request failed after its action: %s", exception)
+            status, error = 500, "Odoo failed after the action. Its log has the reason."
+        else:
+            status, error = _describe(exception)
         return request.make_json_response({"error": error}, status=status)
 
 

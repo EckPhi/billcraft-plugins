@@ -6,6 +6,7 @@ import hashlib
 import json
 import sys
 import threading
+import time
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -87,9 +88,9 @@ class NativeTests(unittest.TestCase):
             "total": money("120.10"), "subtotal": None, "taxes": [], "payment": None, **changes,
         }  # fmt: skip
 
-    def create(self, **changes):
+    def create(self, authorization=None, **changes):
         draft = self.draft(**changes)
-        status, reply = send("draft", body=draft, key=new("key"))
+        status, reply = send("draft", body=draft, key=new("key"), authorization=authorization)
         self.assertEqual(status, 200, reply)
         return draft, reply["invoice"]
 
@@ -110,11 +111,11 @@ class NativeTests(unittest.TestCase):
         frappe.db.rollback()
         return frappe.get_doc(INVOICE, {"billcraft_id": sent["id"]})
 
-    def upload(self, draft, sent, content, file_name="R-1.pdf"):
+    def upload(self, draft, sent, content, file_name="R-1.pdf", authorization=None):
         query = {"company": draft["company"], "document": draft["document"], "invoice": sent["id"], "file_name": file_name}
         checksum = base64.b64encode(hashlib.sha256(content).digest()).decode()
         headers = {"Content-Type": "application/pdf", "Content-Digest": f"sha-256=:{checksum}:"}
-        return send("original", query, content, new("key"), headers)
+        return send("original", query, content, new("key"), headers, authorization)
 
     # Simultaneous requests
 
@@ -149,6 +150,25 @@ class NativeTests(unittest.TestCase):
         request.join()
         self.refused(409, replies[0])
         self.assertEqual(self.read(sent)["invoice_number"], "edited")
+
+    def test_an_invoice_that_disappears_while_waiting_is_a_conflict(self):
+        for again in (False, True):
+            draft, sent = self.create()
+            invoice = self.doc(sent)
+            name = invoice.name
+            invoice.delete()
+            if again:
+                # ERPNext gives the number, and here also the document, to another draft.
+                copy = frappe.copy_doc(invoice)
+                copy.insert()
+                self.assertEqual(copy.name, name)
+            with ThreadPoolExecutor(2) as pool:
+                replies = [pool.submit(self.update, draft, sent), pool.submit(self.upload, draft, sent, PDF)]
+                time.sleep(2)
+                self.assertFalse(any(reply.done() for reply in replies))
+                frappe.db.commit()
+            for reply in replies:
+                self.refused(409, reply.result())
 
     def test_the_database_refuses_a_second_log_entry(self):
         self.create()
@@ -209,33 +229,26 @@ class NativeTests(unittest.TestCase):
     # Amounts
 
     def test_amounts_follow_the_currency_and_need_a_rate(self):
-        for currency in ("JPY", "KWD"):
-            frappe.db.set_value("Currency", currency, "enabled", 1)
-        frappe.db.set_single_value("Currency Exchange Settings", "disabled", 1)
-        frappe.db.set_single_value("System Settings", "use_number_format_from_currency", 1)
-        self.addCleanup(self.commit)
-        # ERPNext only checks the payable account of suppliers without postings.
-        vendor = admin.supplier(new("Foreign")).billcraft_id
+        self.allow_currencies()
+        setting = "allow_multi_currency_invoices_against_single_party_account"
+        frappe.db.set_single_value("Accounts Settings", setting, 0)
         self.commit()
-        self.refused(400, send("draft", body=self.draft(vendor=vendor, total=money("5.125", "KWD", 3)), key=new("key")))
+        self.refused(400, send("draft", body=self.draft(vendor=self.foreign, total=money("5.125", "KWD", 3)), key=new("key")))
         for currency, rate in [("JPY", 0.0061), ("KWD", 2.8)]:
-            rate = admin.insert("Currency Exchange", date="2026-01-01", from_currency=currency, to_currency="EUR",
-                                exchange_rate=rate, for_buying=1)
-            self.addCleanup(rate.delete)
+            admin.insert("Currency Exchange", date="2026-01-01", from_currency=currency, to_currency="EUR",
+                         exchange_rate=rate, for_buying=1)
         self.commit()
         # ERPNext needs a payable account in the currency, or this setting.
-        self.refused(400, send("draft", body=self.draft(vendor=vendor, total=money("12000", "JPY", 0)), key=new("key")))
-        frappe.db.set_single_value("Accounts Settings", "allow_multi_currency_invoices_against_single_party_account", 1)
-        self.addCleanup(frappe.db.set_single_value, "Accounts Settings",
-                        "allow_multi_currency_invoices_against_single_party_account", 0)
+        self.refused(400, send("draft", body=self.draft(vendor=self.foreign, total=money("12000", "JPY", 0)), key=new("key")))
+        frappe.db.set_single_value("Accounts Settings", setting, 1)
         self.commit()
         for total, rate in [(money("12000", "JPY", 0), 0.0061), (money("5.120", "KWD", 3), 2.8)]:
-            _, sent = self.create(vendor=vendor, total=total)
+            _, sent = self.create(vendor=self.foreign, total=total)
             self.assertEqual(self.read(sent)["total"], total)
             self.assertEqual(self.doc(sent).conversion_rate, rate)
-        self.refused(400, send("draft", body=self.draft(vendor=vendor, total=money("1.5", "JPY", 1)), key=new("key")))
+        self.refused(400, send("draft", body=self.draft(vendor=self.foreign, total=money("1.5", "JPY", 1)), key=new("key")))
         # ERPNext rounds new lines to the digits of the site, which are two here.
-        self.refused(400, send("draft", body=self.draft(vendor=vendor, total=money("5.125", "KWD", 3)), key=new("key")))
+        self.refused(400, send("draft", body=self.draft(vendor=self.foreign, total=money("5.125", "KWD", 3)), key=new("key")))
 
     def test_the_payable_amount_is_not_rounded(self):
         with self.changed("Currency", "EUR", smallest_currency_fraction_value=0.05):
@@ -331,6 +344,168 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(self.read(dated)["due_date"], "2026-12-15")
         self.assertEqual(self.read(undated)["due_date"], "2027-01-30")
 
+    def test_an_update_keeps_an_unaffected_payment_schedule(self):
+        draft, sent = self.create()
+        invoice = self.doc(sent)
+        invoice.set("payment_schedule", [])
+        for due_date, portion in [("2026-12-10", 40), ("2026-12-15", 60)]:
+            invoice.append("payment_schedule", {"due_date": due_date, "invoice_portion": portion})
+        invoice.save()
+        frappe.db.commit()
+        self.assertEqual(self.read(sent)["revision"], sent["revision"])
+        status, reply = self.update(draft, sent, invoice_number="N-2")
+        self.assertEqual(status, 200, reply)
+        portions = [row.invoice_portion for row in self.doc(sent).payment_schedule]
+        self.assertEqual(portions, [40, 60])
+        for change in [{"total": money("99.00")}, {"due_date": "2026-12-20"}, {"due_date": None},
+                       {"vendor": SETTINGS["other_vendor"]}]:
+            self.refused(409, self.update(draft, reply["invoice"], **change))
+        self.assertEqual([row.invoice_portion for row in self.doc(sent).payment_schedule], portions)
+
+    def test_an_update_keeps_the_payment_terms_while_no_due_date_is_known(self):
+        draft, sent = self.create(due_date=None)
+        terms = admin.insert("Payment Terms Template", template_name=new("Terms"),
+                             terms=[{"invoice_portion": 100, "credit_days": 40,
+                                     "due_date_based_on": "Day(s) after invoice date"}])
+        self.commit()
+        invoice = self.doc(sent)
+        invoice.update({"payment_terms_template": terms.name, "due_date": None, "payment_schedule": []})
+        invoice.save()
+        frappe.db.commit()
+        edited = self.read(sent)
+        self.assertEqual(edited["due_date"], "2027-01-10")
+        expected = {"id": sent["id"], "revision": edited["revision"]}
+        status, reply = self.update(draft, expected, invoice_number="N-2")
+        self.assertEqual(status, 200, reply)
+        invoice = self.doc(sent)
+        self.assertEqual((str(invoice.due_date), invoice.payment_terms_template), ("2027-01-10", terms.name))
+        # A known due date takes priority again.
+        status, reply = self.update(draft, reply["invoice"], due_date="2026-12-15")
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(self.read(sent)["due_date"], "2026-12-15")
+
+    def test_a_new_posting_date_gets_its_own_exchange_rate(self):
+        self.allow_currencies()
+        for day, rate in [("2026-12-01", 0.005), ("2026-12-10", 0.006)]:
+            admin.insert("Currency Exchange", date=day, from_currency="JPY", to_currency="EUR", exchange_rate=rate,
+                         for_buying=1)
+        self.commit()
+        draft, sent = self.create(vendor=self.foreign, total=money("12000", "JPY", 0), posting_date="2026-12-05")
+        self.assertEqual(self.doc(sent).conversion_rate, 0.005)
+        status, reply = self.update(draft, sent, posting_date="2026-12-12")
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(self.doc(sent).conversion_rate, 0.006)
+        # A rate that a person has entered stays while the date does.
+        invoice = self.doc(sent)
+        invoice.conversion_rate = 0.0055
+        invoice.save()
+        frappe.db.commit()
+        status, reply = self.update(draft, reply["invoice"], posting_date="2026-12-12", invoice_number="N-2")
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(self.doc(sent).conversion_rate, 0.0055)
+        # The digits also follow a new currency.
+        status, reply = self.update(draft, reply["invoice"], total=money("5.12"), posting_date="2026-12-12")
+        self.assertEqual(status, 200, reply)
+        found = self.read(sent)
+        self.assertEqual((found["total"], found["revision"]), (money("5.12"), reply["invoice"]["revision"]))
+        status, reply = self.update(draft, reply["invoice"], posting_date="2026-12-12")
+        self.assertEqual(status, 200, reply)
+        found = self.read(sent)
+        self.assertEqual((found["total"], found["revision"]), (draft["total"], reply["invoice"]["revision"]))
+
+    def test_an_entered_exchange_rate_stays_while_the_posting_date_is_open(self):
+        self.allow_currencies()
+        admin.insert("Currency Exchange", date="2026-12-01", from_currency="JPY", to_currency="EUR", exchange_rate=0.005,
+                     for_buying=1)
+        self.commit()
+        draft, sent = self.create(vendor=self.foreign, total=money("12000", "JPY", 0), posting_date=None)
+        invoice = self.doc(sent)
+        invoice.conversion_rate = 0.0055
+        invoice.save()
+        # As if the update came on a later day.
+        invoice.db_set("posting_date", frappe.utils.add_days(frappe.utils.nowdate(), -1))
+        frappe.db.commit()
+        status, reply = self.update(draft, sent, invoice_number="N-2")
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(self.doc(sent).conversion_rate, 0.0055)
+
+    def allow_currencies(self):
+        """Use other currencies with their own digits, stored rates only, and a new supplier."""
+        self.addCleanup(self.commit)
+        self.addCleanup(frappe.db.delete, "Currency Exchange")
+        self.addCleanup(frappe.db.set_single_value, "Accounts Settings",
+                        "allow_multi_currency_invoices_against_single_party_account", 0)
+        # ERPNext only checks the payable account of suppliers without postings.
+        self.foreign = admin.supplier(new("Foreign")).billcraft_id
+        for currency in ("JPY", "KWD"):
+            frappe.db.set_value("Currency", currency, "enabled", 1)
+        frappe.db.set_single_value("Currency Exchange Settings", "disabled", 1)
+        frappe.db.set_single_value("System Settings", "use_number_format_from_currency", 1)
+        frappe.db.set_single_value("Accounts Settings", "allow_multi_currency_invoices_against_single_party_account", 1)
+        self.commit()
+
+    # What ERPNext holds
+
+    def test_rounding_in_erpnext_changes_the_total(self):
+        _, sent = self.create(total=money("100.03"))
+        with self.changed("Currency", "EUR", smallest_currency_fraction_value=0.05):
+            invoice = self.doc(sent)
+            invoice.disable_rounded_total = 0
+            invoice.save()
+            frappe.db.commit()
+        found = self.read(sent)
+        self.assertEqual(found["total"], money("100.05"))
+        self.assertNotEqual(found["revision"], sent["revision"])
+
+    def test_taxes_of_erpnext_include_the_discount(self):
+        _, sent = self.create()
+        account = frappe.db.get_value("Account", {"company": SETTINGS["company"], "root_type": "Expense", "is_group": 0})
+        invoice = self.doc(sent)
+        row = {"category": "Total", "account_head": account, "description": "Tax", "cost_center": invoice.items[0].cost_center}
+        invoice.items[0].rate = 100
+        invoice.append("taxes", {**row, "charge_type": "On Net Total", "rate": 20, "add_deduct_tax": "Add"})
+        invoice.append("taxes", {**row, "charge_type": "Actual", "tax_amount": 5, "add_deduct_tax": "Deduct"})
+        invoice.append("taxes", {**row, "charge_type": "On Net Total", "rate": 10, "add_deduct_tax": "Deduct"})
+        invoice.update({"apply_discount_on": "Net Total", "discount_amount": 10, "payment_schedule": []})
+        invoice.save()
+        frappe.db.commit()
+        found = self.read(sent)
+        self.assertEqual((found["total"], found["subtotal"]), (money("94.00"), money("90.00")))
+        self.assertEqual(found["taxes"], [tax("18.00", "90.00"), tax("-5.00", rate=None), tax("-9.00", "90.00", "10")])
+        # A discount on the grand total leaves the undiscounted amount in tax_amount.
+        invoice = self.doc(sent)
+        invoice.update({"apply_discount_on": "Grand Total", "discount_amount": 12, "payment_schedule": []})
+        invoice.set("taxes", invoice.taxes[:1])
+        invoice.save()
+        frappe.db.commit()
+        found = self.read(sent)
+        self.assertEqual((found["total"], found["subtotal"]), (money("108.00"), money("90.00")))
+        self.assertEqual(found["taxes"], [tax("18.00", "90.00")])
+
+    def test_reviewed_taxes_are_only_reported_for_the_draft_of_the_vendor(self):
+        # The amounts do not add up, so ERPNext holds one gross line.
+        reviewed = {"subtotal": money("99.00"), "taxes": [tax("20.02", "100.08")]}
+        booked = (money("120.10"), [])
+        for change in (lambda sent: admin.post(sent["id"]), self.change_vendor):
+            _, sent = self.create(**reviewed)
+            found = self.read(sent)
+            self.assertEqual((found["subtotal"], found["taxes"]), (reviewed["subtotal"], reviewed["taxes"]))
+            change(sent)
+            found = self.read(sent)
+            self.assertEqual((found["subtotal"], found["taxes"]), booked)
+        invoice = self.doc(sent)
+        invoice.submit()
+        invoice.cancel()
+        frappe.db.commit()
+        found = self.read(sent)
+        self.assertEqual((found["state"], found["subtotal"], found["taxes"]), ("cancelled", *booked))
+
+    def change_vendor(self, sent):
+        invoice = self.doc(sent)
+        invoice.supplier = self.supplier("other_vendor")
+        invoice.save()
+        frappe.db.commit()
+
     # Errors
 
     def test_rules_of_erpnext_end_in_a_clean_400(self):
@@ -366,12 +541,26 @@ class NativeTests(unittest.TestCase):
             permission.delete()
             self.commit()
 
+    def test_a_hidden_invoice_is_an_error_and_not_a_missing_one(self):
+        document, number = new("doc"), new("R")
+        self.create(vendor=SETTINGS["other_vendor"], document=document, invoice_number=number)
+        permission = admin.insert("User Permission", user="billcraft@example.com", allow="Supplier",
+                                  for_value=self.supplier("vendor"))
+        self.commit()
+        try:
+            query = {"company": SETTINGS["company"], "document": document, "invoice_number": new("R")}
+            self.refused(403, send("invoices", query))
+            query.update(document=new("doc"), invoice_number=number)
+            self.refused(403, send("invoices", query))
+            self.refused(403, send("invoices", {**query, "vendor": SETTINGS["other_vendor"]}))
+            self.assertEqual(send("invoices", {**query, "vendor": SETTINGS["vendor"]}), (200, {"matches": []}))
+        finally:
+            permission.delete()
+            self.commit()
+
     def test_companies_are_separate_for_an_account_with_both(self):
         draft, sent = self.create()
-        both = admin.account(f"{new('both')}@example.com", admin.ROLE)
-        email = frappe.db.get_value("User", {"api_key": both.split()[1].split(":")[0]})
-        frappe.permissions.add_user_permission("Company", SETTINGS["other_company"], email)
-        self.commit()
+        both = self.account_with_both_companies()
         query = {"company": SETTINGS["other_company"], "document": draft["document"]}
         self.assertEqual(send("invoice", {**query, "id": sent["id"]}, authorization=both), (200, {"invoice": None}))
         found = send("invoices", {**query, "invoice_number": draft["invoice_number"]}, authorization=both)
@@ -380,6 +569,13 @@ class NativeTests(unittest.TestCase):
         self.refused(409, send("draft", body=other, key=new("key"), authorization=both))
         self.refused(400, send("draft", body={**other, "expected": None, "tags": draft["tags"]}, key=new("key"),
                                authorization=both))
+
+    def account_with_both_companies(self):
+        email = f"{new('both')}@example.com"
+        authorization = admin.account(email, admin.ROLE)
+        frappe.permissions.add_user_permission("Company", SETTINGS["other_company"], email)
+        self.commit()
+        return authorization
 
     def test_an_account_without_roles_sees_nothing(self):
         user = admin.insert("User", email=f"{new('none')}@example.com", first_name="None", send_welcome_email=0)
@@ -450,7 +646,75 @@ class NativeTests(unittest.TestCase):
         query = {"company": SETTINGS["company"], "document": new("doc"), "invoice_number": number.upper()}
         self.assertEqual([m["invoice"]["id"] for m in send("invoices", query)[1]["matches"]], [sent["id"]])
 
+    def test_numbers_match_despite_other_white_space_and_a_disabled_vendor(self):
+        _, sent = self.create()
+        name, number = self.doc(sent).name, new("50%_off")
+        query = {"company": SETTINGS["company"], "document": new("doc"), "vendor": SETTINGS["vendor"]}
+        with self.changed("Supplier", self.supplier("vendor"), disabled=1):
+            for stored in (f"\t{number}", f"\u00a0{number}\u2003", f"{number}\n"):
+                frappe.db.set_value(INVOICE, name, "bill_no", stored)
+                frappe.db.commit()
+                _, reply = send("invoices", {**query, "invoice_number": f" {number.upper()}\u00a0"})
+                self.assertEqual([m["invoice"]["id"] for m in reply["matches"]], [sent["id"]], repr(stored))
+        for other in (number[1:], number.replace("%", "x")):
+            self.assertEqual(send("invoices", {**query, "invoice_number": other})[1], {"matches": []})
+
+    def test_the_limit_applies_to_exact_matches(self):
+        number = new("L")
+        _, sent = self.create(invoice_number=number)
+        row = frappe.db.get_value(INVOICE, {"billcraft_id": sent["id"]}, "*", as_dict=True)
+        # Newer invoices that only contain the number.
+        for index in range(55):
+            values = {**row, "name": f"{number}-{index}", "billcraft_id": new("id"), "bill_no": f"{number}-{index}",
+                      "billcraft_document": None, "creation": "2030-01-01"}
+            frappe.get_doc({"doctype": INVOICE, **values}).db_insert()
+        self.commit()
+        self.addCleanup(self.commit)
+        self.addCleanup(frappe.db.delete, INVOICE, {"name": ["like", f"{number}-%"]})
+        query = {"company": SETTINGS["company"], "document": new("doc"), "invoice_number": number}
+        self.assertEqual([m["invoice"]["id"] for m in send("invoices", query)[1]["matches"]], [sent["id"]])
+        frappe.db.sql(f"update `tab{INVOICE}` set bill_no = %s where name like %s", (number, f"{number}-%"))
+        self.commit()
+        self.assertEqual(len(send("invoices", query)[1]["matches"]), 50)
+
     # Originals
+
+    def test_a_changed_name_does_not_replace_a_file(self):
+        draft, sent = self.create()
+        name = new("same")
+        contents = {f"{name}{sign}.pdf": PDF + f"{name}{sign}".encode() for sign in "_%#?\\"}
+        for file_name, content in contents.items():
+            status, reply = self.upload(draft, sent, content, file_name)
+            self.assertEqual(status, 200, reply)
+        digests = [hashlib.sha256(content).hexdigest() for content in contents.values()]
+        self.assertCountEqual([file["sha256"] for file in self.read(sent)["attachments"]], digests)
+
+    def test_simultaneous_files_of_two_companies_stay_apart(self):
+        both = self.account_with_both_companies()
+        targets = [self.create(), self.create(company=SETTINGS["other_company"], tags=[], authorization=both)]
+        with ThreadPoolExecutor(2) as pool:
+            for _ in range(15):
+                name = f"{new('race')}.pdf"
+                start = threading.Barrier(2)
+
+                def upload(number):
+                    start.wait()
+                    content = PDF + f"{name}-{number}".encode()
+                    return content, self.upload(*targets[number], content, name, authorization=both)
+
+                for content, (status, reply) in pool.map(upload, range(2)):
+                    self.assertEqual(status, 200, reply)
+                    frappe.db.rollback()
+                    file = frappe.get_doc("File", reply["attachment"]["id"])
+                    self.assertEqual(Path(file.get_full_path()).read_bytes(), content)
+
+    def test_a_damaged_copy_on_disk_is_not_confirmed(self):
+        first, second, content = self.create(), self.create(), PDF + new("file").encode()
+        file = frappe.get_doc("File", self.upload(*first, content)[1]["attachment"]["id"])
+        # Frappe uses this file again for equal content.
+        Path(file.get_full_path()).write_bytes(b"damaged")
+        self.refused(500, self.upload(*second, content))
+        self.assertEqual(self.read(second[1])["attachments"], [])
 
     def test_links_use_the_address_of_the_request(self):
         _, sent = self.create()

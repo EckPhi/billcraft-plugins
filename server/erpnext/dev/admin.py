@@ -6,10 +6,12 @@ import sys
 
 import frappe
 from frappe.permissions import add_permission, add_user_permission, update_permission_property
-from frappe.utils import nowdate
+from frappe.utils import getdate
 
 SITE = "127.0.0.1"
 COMPANY, OTHER_COMPANY = "Example Company", "Other Company"
+# The tests use fixed dates in this year.
+FIXTURE_YEAR = 2026
 # The permissions that the README lists.
 ROLE = "BillCraft Service"
 PERMISSIONS = {
@@ -24,7 +26,7 @@ PERMISSIONS = {
 def seed():
     from erpnext.setup.setup_wizard.setup_wizard import setup_complete
 
-    year = nowdate()[:4]
+    year = getdate().year
     setup_complete(
         frappe._dict(
             company_name=COMPANY,
@@ -39,6 +41,9 @@ def seed():
         )
     )
     frappe.db.set_single_value("System Settings", "setup_complete", 1)
+    if year != FIXTURE_YEAR:
+        dates = {"year_start_date": f"{FIXTURE_YEAR}-01-01", "year_end_date": f"{FIXTURE_YEAR}-12-31"}
+        insert("Fiscal Year", year=str(FIXTURE_YEAR), **dates)
     insert("Company", company_name=OTHER_COMPANY, abbr="OT", country="Austria", default_currency="EUR")
     for company in (COMPANY, OTHER_COMPANY):
         accounts = {"company": company, "is_group": 0}

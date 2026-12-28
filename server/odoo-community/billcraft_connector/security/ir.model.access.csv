@@ -8,3 +8,4 @@ connector_account_tag,connector account tag,account.model_account_account_tag,gr
 connector_fiscal_position,connector fiscal position,account.model_account_fiscal_position,group_connector,1,0,0,0
 connector_analytic_account,connector analytic account,analytic.model_account_analytic_account,group_connector,1,0,0,0
 connector_analytic_plan,connector analytic plan,analytic.model_account_analytic_plan,group_connector,1,0,0,0
+connector_partial_reconcile,connector partial reconcile,account.model_account_partial_reconcile,group_connector,1,0,0,0

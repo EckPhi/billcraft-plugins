@@ -7,7 +7,8 @@ import hashlib
 from unittest.mock import patch
 
 from odoo import Command, fields
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
+from odoo.sql_db import TestCursor
 from odoo.tests import HttpCase, tagged
 from odoo.tools import config, mute_logger
 
@@ -19,6 +20,7 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.count = 0
         cls.company = cls.env.company
         cls.usd = cls.company.currency_id
         cls.other_company = cls.setup_other_company()["company"]
@@ -32,7 +34,6 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
             {"name": "House B", "plan_id": plans[0].id},
             {"name": "Project", "plan_id": plans[1].id},
         ])
-        cls.count = 0
 
     @classmethod
     def _user(cls, login, *groups):
@@ -48,7 +49,7 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
     @classmethod
     def _tax(cls, amount, **values):
         return cls.env["account.tax"].create({
-            "name": f"Purchases {amount} {len(values)}", "amount": amount, "type_tax_use": "purchase", **values})
+            "name": cls.new("Purchases"), "amount": amount, "type_tax_use": "purchase", **values})
 
     def call(self, method, name, key=None, status=200, **options):
         headers = {"Authorization": f"Bearer {key or self.key}", **options.pop("headers", {})}
@@ -60,9 +61,10 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.env.invalidate_all()
         return response.json()
 
-    def new(self, prefix):
-        type(self).count += 1
-        return f"{prefix}-{self.count}"
+    @classmethod
+    def new(cls, prefix):
+        cls.count += 1
+        return f"{prefix}-{cls.count}"
 
     def money(self, amount, currency="USD"):
         return {"amount": amount, "currency": currency, "scale": 2}
@@ -87,7 +89,7 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         return self.send(self.draft(**changes))
 
     def read(self, bill, **options):
-        return self.call("GET", "invoice", params={"company": str(self.company.id), "id": str(bill.id)}, **options)["invoice"]
+        return self.call("GET", "invoice", params={"company": str(self.company.id), "id": str(bill.id)}, **options).get("invoice")
 
     def upload(self, bill, content=b"%PDF-1.7 original", **options):
         digest = base64.b64encode(hashlib.sha256(content).digest()).decode()
@@ -278,20 +280,143 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         bill = self.send(draft)
         account = bill.invoice_line_ids.account_id.copy()
         bill.invoice_line_ids.write({"account_id": account.id, "name": "Heating"})
-        update = {**draft, **self.taxed(rate="13"), "tags": [], "posting_date": None, "due_date": None,
-                  "expected": {name: self.read(bill)[name] for name in ("id", "revision")}}
+        update = {**draft, **self.taxed(rate="13", net="106.28", amount="13.82"), "tags": [],
+                  "posting_date": "2026-12-06", "due_date": "2026-12-16", "expected": {name: self.read(bill)[name] for name in ("id", "revision")}}
         self.assertEqual(self.send(update), bill)
         self.assertRecordValues(bill.invoice_line_ids, [{
             "account_id": account.id, "name": "Heating", "price_unit": 120.10, "tax_ids": [],
             "analytic_distribution": False}])
         found = self.read(bill)
         self.assertEqual((found["posting_date"], found["due_date"], found["taxes"][0]["rate"]),
-                         ("2026-12-01", None, "13"))
-        # Several lines become one again.
-        bill.invoice_line_ids = [Command.create({"name": "More", "price_unit": 1, "tax_ids": []})]
-        update = {**draft, "expected": {name: self.read(bill)[name] for name in ("id", "revision")}}
-        self.send(update)
-        self.assertEqual((len(bill.invoice_line_ids), bill.amount_total), (1, 120.10))
+                         ("2026-12-06", "2026-12-16", "13"))
+
+    def update(self, bill, draft, status=200, **changes):
+        """Sends the draft again, as BillCraft does after it has read the bill."""
+        found = self.read(bill)
+        expected = {name: found[name] for name in ("id", "revision")}
+        self.send({**draft, "invoice_number": self.new("R"), "expected": expected, **changes}, status=status)
+        return self.read(bill)
+
+    def test_split_lines_are_kept(self):
+        draft = self.draft(tags=[str(self.house_a.id)], **self.taxed(rate="13"))
+        bill = self.send(draft)
+        line = bill.invoice_line_ids
+        bill.invoice_line_ids = [
+            Command.update(line.id, {"price_unit": 100, "name": "Heating"}),
+            Command.create({"name": "Water", "price_unit": 20.10, "tax_ids": [],
+                            "analytic_distribution": {str(self.house_a.id): 100}}),
+            Command.create({"display_type": "line_note", "name": "Checked"})]
+        lines = bill.invoice_line_ids
+        found = self.update(bill, draft, due_date="2026-12-20")
+        self.assertEqual((bill.invoice_line_ids, found["due_date"]), (lines, "2026-12-20"))
+        self.assertEqual(lines.mapped("name"), ["Heating", "Water", "Checked"])
+        self.update(bill, draft, total=self.money("120.11"), subtotal=None, taxes=[], status=409)
+        self.update(bill, draft, tags=[], status=409)
+        self.update(bill, draft, **self.taxed(net="100.00", amount="20.10"), status=409)
+        self.assertEqual(bill.invoice_line_ids, lines)
+
+    def test_customized_distributions_are_kept(self):
+        draft = self.draft(tags=[str(self.house_a.id), str(self.project.id)])
+        bill = self.send(draft)
+        line = bill.invoice_line_ids
+        shares = {str(self.house_a.id): 60, f"{self.house_a.id},{self.project.id}": 40}
+        line.analytic_distribution = shares
+        self.update(bill, draft)
+        self.update(bill, draft, total=self.money("99.00"))
+        self.assertEqual((line.analytic_distribution, bill.amount_total), (shares, 99))
+        self.update(bill, draft, tags=[str(self.house_b.id)], status=409)
+        # The same accounts with 100% each, in Odoo's other notation, are no customization.
+        line.analytic_distribution = {str(self.house_a.id): 100, str(self.project.id): 100}
+        self.update(bill, draft, tags=[str(self.house_b.id)])
+        self.assertEqual(line.analytic_distribution, {str(self.house_b.id): 100})
+
+    def test_a_chosen_tax_is_kept(self):
+        draft = self.draft(**self.taxed())
+        ambiguous = self._tax(20, description="Not deductible")
+        bill = self.send(draft)
+        self.assertFalse(bill.invoice_line_ids.tax_ids)
+        bill.invoice_line_ids.write({"price_unit": 100.08, "tax_ids": [Command.set(ambiguous.ids)]})
+        self.update(bill, draft, tags=[str(self.house_a.id)])
+        self.assertEqual((bill.invoice_line_ids.tax_ids, bill.amount_total), (ambiguous, 120.10))
+        self.update(bill, draft, total=self.money("99.00"), subtotal=None, taxes=[], status=409)
+
+    def test_chosen_payment_terms_dates_and_contacts_are_kept(self):
+        draft = self.draft()
+        bill = self.send(draft)
+        contact = self.env["res.partner"].create({"name": "Contact", "parent_id": self.vendor.id})
+        bill.write({"partner_id": contact.id, "invoice_payment_term_id": self.pay_terms_b.id, "date": "2026-12-07"})
+        self.assertEqual(len(bill.line_ids.filtered(lambda line: line.display_type == "payment_term")), 2)
+        due = self.read(bill)["due_date"]
+        for due_date in (due, None):
+            found = self.update(bill, draft, due_date=due_date)
+            self.assertEqual((found["due_date"], found["posting_date"]), (due, "2026-12-07"))
+            self.assertEqual((bill.partner_id, bill.invoice_payment_term_id), (contact, self.pay_terms_b))
+        self.update(bill, draft, due_date="2026-12-24", status=409)
+        self.update(bill, draft, due_date=due, invoice_date="2026-11-01", status=409)
+
+    def test_reviewed_taxes_end_with_the_draft_or_vendor(self):
+        reviewed = self.taxed(rate="13")
+        odoo = {"subtotal": reviewed["total"], "taxes": []}
+        for change in (lambda bill: bill.action_post(), lambda bill: bill.button_cancel(),
+                       lambda bill: bill.write({"partner_id": self.partner_a.id})):
+            bill = self.create_bill(**reviewed)
+            self.assertEqual(self.read(bill)["taxes"], reviewed["taxes"])
+            change(bill)
+            found = self.read(bill)
+            self.assertEqual({name: found[name] for name in odoo}, odoo)
+            # A person can still see them.
+            self.assertIn("Tax: rate 13", bill.billcraft_reviewed)
+
+    def taxes_of(self, *taxes, currency=None, amounts=(100,)):
+        bill = self.env["account.move"].create({
+            "move_type": "in_invoice", "partner_id": self.vendor.id, "invoice_date": "2026-12-01",
+            "currency_id": (currency or self.usd).id, "invoice_line_ids": [
+                Command.create({"price_unit": amount, "tax_ids": [Command.set([tax.id for tax in taxes])]})
+                for amount in amounts]})
+        self.env.flush_all()
+        found = self.read(bill)["taxes"]
+        return bill, [(tax["rate"], tax["taxable"] and tax["taxable"]["amount"], tax["amount"]["amount"]) for tax in found]
+
+    def test_recorded_taxes(self):
+        first = self._tax(10, include_base_amount=True, sequence=1)
+        second, separate = self._tax(20, sequence=2), self._tax(5, sequence=3, is_base_affected=False)
+        group = self.env["account.tax"].create({
+            "name": "Group", "amount_type": "group", "type_tax_use": "purchase",
+            "children_tax_ids": [Command.set((self._tax(7, sequence=1, include_base_amount=True) + self._tax(3, sequence=2)).ids)]})
+        parts = [Command.create({"repartition_type": "base", "document_type": kind}) for kind in ("invoice", "refund")]
+        split = self._tax(8, repartition_line_ids=[*parts, *[
+            Command.create({"repartition_type": "tax", "document_type": kind, "factor_percent": share, "account_id": account})
+            for kind in ("invoice", "refund")
+            for share, account in ((40, self.company_data["default_account_tax_purchase"].id), (60, False))]])
+        reverse = self._tax(20, name="Reverse", repartition_line_ids=[*parts, *[
+            Command.create({"repartition_type": "tax", "document_type": kind, "factor_percent": share})
+            for kind in ("invoice", "refund") for share in (100, -100)]])
+        eur = self.env.ref("base.EUR")
+        eur.active = True
+        eur.rate_ids.unlink()
+        self.env["res.currency.rate"].create({"currency_id": eur.id, "name": "2026-01-01", "rate": 0.8731})
+        for currency in (self.usd, eur):
+            for taxes, expected in [
+                ((first, second, separate), [("10", "100.00", "10.00"), ("20", "110.00", "22.00"), ("5", "100.00", "5.00")]),
+                ((group,), [("7", "100.00", "7.00"), ("3", "107.00", "3.21")]),
+                ((split,), [("8", "100.00", "8.00")]),
+                ((reverse,), [(None, "100.00", "0.00")]),
+                ((self._tax(0),), [("0", "100.00", "0.00")]),
+            ]:
+                with self.subTest(currency=currency.name, taxes=[tax.name for tax in taxes]):
+                    self.assertEqual(self.taxes_of(*taxes, currency=currency)[1], expected)
+        # Several lines, with amounts that are rounded in both currencies.
+        for currency in (self.usd, eur):
+            self.assertEqual(self.taxes_of(self.tax, currency=currency, amounts=(33.33, 0.07, 1.11))[1],
+                             [("20", "34.51", "6.90")])
+
+    def test_a_changed_tax_does_not_change_recorded_amounts(self):
+        tax = self._tax(20, name="Changing")
+        bill, found = self.taxes_of(tax)
+        self.assertEqual(found, [("20", "100.00", "20.00")])
+        tax.amount = 25
+        [found] = self.read(bill)["taxes"]
+        self.assertEqual((found["rate"], found["taxable"]["amount"], found["amount"]["amount"]), (None, "100.00", "20.00"))
 
     def test_a_deleted_bill_is_missing_and_its_key_keeps_the_reply(self):
         draft, headers = self.draft(), {"Idempotency-Key": self.new("key")}
@@ -322,8 +447,8 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         Move = self.env["account.move"].with_user(self.service)
         values = {"move_type": "in_invoice", "partner_id": self.vendor.id}
         for write in (lambda: bill.write({"state": "posted"}), lambda: bill.write({"state": "cancel"}),
-                      lambda: Move.create({**values, "state": "posted"})):
-            with self.assertRaises(AccessError):
+                      lambda: Move.create({**values, "state": "cancel"}), lambda: Move.create({**values, "state": "posted"})):
+            with self.assertRaises(UserError):
                 write()
         bill.write({"ref": "changed"})
         bill.sudo(False).with_user(self.env.user).action_post()
@@ -331,6 +456,40 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
                       lambda: bill.invoice_line_ids.write({"name": "late"})):
             with self.assertRaises(AccessError):
                 write()
+
+    def test_the_service_account_cannot_schedule_posting(self):
+        bill = self.create_bill().with_user(self.service)
+        Move = self.env["account.move"].with_user(self.service)
+        values = {"move_type": "in_invoice", "partner_id": self.vendor.id, "invoice_date": "2026-12-01"}
+        for write in (lambda: bill.write({"auto_post": "at_date"}), lambda: bill.copy({"auto_post": "at_date", "invoice_date": "2026-12-01"}),
+                      lambda: Move.create({**values, "auto_post": "monthly"}),
+                      lambda: Move.with_context(default_auto_post="at_date").create(values),
+                      lambda: Move.with_context(default_state="posted").create(values)):
+            with self.assertRaises(AccessError):
+                write()
+        self.assertTrue(Move.create(values))
+        # A person can do it, and BillCraft can still update that draft.
+        draft = self.draft()
+        bill = self.send(draft)
+        bill.auto_post = "at_date"
+        self.update(bill, draft)
+        self.assertEqual(bill.auto_post, "at_date")
+
+    def test_the_service_account_cannot_move_lines(self):
+        source, target, posted = (self.create_bill() for _ in range(3))
+        posted.action_post()
+        line = source.invoice_line_ids.with_user(self.service)
+        for bill in (target, posted):
+            for write in (lambda: line.write({"move_id": bill.id}),
+                          lambda: bill.with_user(self.service).write({"invoice_line_ids": [Command.link(line.id)]})):
+                # Odoo's own check for posted bills can come first.
+                with self.assertRaises(UserError):
+                    write()
+        for create in (lambda: line.create({"move_id": posted.id, "name": "late", "price_unit": 0}),
+                       lambda: line.copy({"move_id": posted.id})):
+            with self.assertRaises(AccessError):
+                create()
+        self.assertEqual((line.move_id, len(posted.invoice_line_ids)), (source, 1))
 
     def test_accounts_without_rights(self):
         bill = self.create_bill()
@@ -383,11 +542,22 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
 
     def test_record_rules_apply(self):
         bill = self.create_bill()
-        document = bill.billcraft_document
+        document, number, invoice = bill.billcraft_document, bill.ref, self.read(bill)
         self.env["ir.rule"].create({
             "name": "Hidden", "model_id": self.env.ref("account.model_account_move").id,
             "domain_force": [("ref", "!=", bill.ref)]})
-        self.assertIsNone(self.read(bill))
+        self.read(bill, status=403)
+        company = {"company": str(self.company.id)}
+        for params, status in [
+            ({"document": document, "invoice_number": "other"}, 403), ({"document": "other", "invoice_number": number}, 403),
+            ({"document": "other", "invoice_number": number, "vendor": str(self.partner_a.id)}, 200),
+            # Only contains the number, so it is no match that could be missing.
+            ({"document": "other", "invoice_number": number[:-1]}, 200),
+        ]:
+            self.call("GET", "invoices", params={**company, **params}, status=status)
+        self.call("GET", "invoice", params={**company, "id": "999999999"})
+        self.send({**self.draft(document=document), "expected": {name: invoice[name] for name in ("id", "revision")}},
+                  status=403)
         with mute_logger("odoo.sql_db"):
             self.send(self.draft(document=document), status=409)
 
@@ -422,8 +592,25 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual((match["basis"], match["invoice"]["vendor"], match["invoice"]["state"]),
                          ("invoice_number", str(self.vendor.id), "posted"))
 
+    def test_numbers_are_compared_exactly(self):
+        bill = self.create_bill()
+        params = {"company": str(self.company.id), "document": "none"}
+
+        def find(number):
+            matches = self.call("GET", "invoices", params={**params, "invoice_number": number})["matches"]
+            return [int(match["invoice"]["id"]) for match in matches]
+
+        bill.ref = "\u2003RÄ-5\u202f\v"
+        self.assertEqual(find("rä-5"), [bill.id])
+        self.assertEqual(find("\u3000Rä-5\t"), [bill.id])
+        self.assertEqual(find("ä-5"), [])
+
     def test_at_most_50_matches(self):
         first = self.create_bill()
+        # Newer bills that only contain the number do not count.
+        self.env["account.move"].create([
+            {"move_type": "in_invoice", "partner_id": self.vendor.id, "ref": f"{first.ref}-{number}"}
+            for number in range(60)])
         for _ in range(51):
             first.copy({"ref": first.ref})
         params = {"company": str(self.company.id), "document": first.billcraft_document, "invoice_number": first.ref}
@@ -444,6 +631,50 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertIn(str(bill.id), opened.headers["Location"])
 
     # Failures
+
+    def test_an_original_that_was_not_stored_fails(self):
+        bill = self.create_bill()
+        content = b"%PDF-1.7 " + self.new("lost").encode()
+        original_open = open
+
+        def failing_open(path, mode="r", *args, **kwargs):
+            if "/filestore/" in str(path) and mode == "wb":
+                raise OSError("No space left on device")
+            return original_open(path, mode, *args, **kwargs)
+
+        with patch("builtins.open", failing_open), mute_logger("odoo.http"):
+            self.upload(bill, content, status=500)
+        self.assertEqual(self.read(bill)["attachments"], [])
+        self.assertFalse(self.env["billcraft.request"].search([
+            ("operation", "=", "original"), ("document", "=", bill.billcraft_document)]))
+        self.upload(bill, content)
+
+    def test_rewriting_an_original_keeps_its_digest(self):
+        bill = self.create_bill()
+        found = self.upload(bill)["attachment"]
+        file = self.env["ir.attachment"].browse(int(found["id"]))
+        file.raw = file.raw
+        file.datas = file.datas
+        self.env["ir.config_parameter"].set_param("ir_attachment.location", "db")
+        file._migrate()
+        self.assertTrue(file.db_datas)
+        self.assertEqual(self.read(bill)["attachments"], [found])
+        file.datas = base64.b64encode(b"%PDF-1.7 other")
+        self.assertEqual(self.read(bill)["attachments"], [])
+
+    def test_errors_after_the_commit_are_server_errors(self):
+        draft, headers = self.draft(), {"Idempotency-Key": self.new("key")}
+        commit = TestCursor.commit
+
+        def commit_and_fail(cursor):
+            # Like a hook of another module in Odoo's `postcommit`, which test cursors do not run.
+            commit(cursor)
+            raise UserError("The bill is saved, but the hook failed.")
+
+        with patch.object(TestCursor, "commit", commit_and_fail), mute_logger("odoo.http"):
+            self.call("POST", "draft", json=draft, headers=headers, status=500)
+        params = {"company": draft["company"], "document": draft["document"]}
+        self.assertTrue(self.call("GET", "draft_result", params=params, headers=headers)["invoice"])
 
     def test_failures_keep_nothing_and_reveal_nothing(self):
         draft, moves = self.draft(), type(self.env["account.move"])

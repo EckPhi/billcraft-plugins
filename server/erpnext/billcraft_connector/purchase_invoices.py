@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import uuid
 from datetime import date
 from decimal import Decimal
 
@@ -13,7 +14,7 @@ from frappe.utils import cstr, flt, getdate, nowdate
 from frappe.utils.pdf import pdf_contains_js
 
 from billcraft_connector.errors import Refused
-from billcraft_connector.mapped_records import name_of, record_id, url
+from billcraft_connector.mapped_records import containing, name_of, record_id, supplier_of, url
 
 INVOICE = "Purchase Invoice"
 STATES = ("draft", "posted", "cancelled")
@@ -22,6 +23,7 @@ PAYMENT = ("payee", "iban", "bic", "reference", "remittance")
 FROM_SUPPLIER = (
     "supplier_name", "tax_id", "tax_category", "language", "credit_to", "party_account_currency",
     "supplier_address", "address_display", "contact_person", "contact_display", "contact_mobile", "contact_email",
+    "payment_terms_template",
 )  # fmt: skip
 
 
@@ -53,8 +55,14 @@ def save_draft(company, draft):
 def own_draft(company, id, document):
     """The locked draft invoice of this document."""
     name = frappe.db.get_value(INVOICE, {"billcraft_id": id, "company": company})
-    invoice = name and frappe.get_doc(INVOICE, name, for_update=True)
-    if not invoice or invoice.docstatus != 0 or invoice.billcraft_document != document:
+    try:
+        invoice = name and frappe.get_doc(INVOICE, name, for_update=True)
+    except frappe.DoesNotExistError:
+        invoice = None
+    # While this request waited for the lock, the name can have passed to another invoice.
+    if not invoice or (invoice.billcraft_id, invoice.company, invoice.billcraft_document, invoice.docstatus) != (
+        id, company, document, 0,
+    ):  # fmt: skip
         raise Refused(409, "There is no such draft for this document.")
     invoice.check_permission("write")
     return invoice
@@ -73,34 +81,54 @@ def fill(invoice, current, company, draft):
     if cost_center is None:
         raise Refused(400, "The cost center does not exist.")
 
-    if supplier != invoice.supplier:
+    same_supplier = supplier == invoice.supplier
+    if not same_supplier:
         invoice.update(dict.fromkeys(FROM_SUPPLIER))
         invoice.title = frappe.db.get_value("Supplier", supplier, "supplier_name")
-    posting_date, due_date = day(draft, "posting_date"), day(draft, "due_date")
+    invoice_date, due_date = day(draft, "invoice_date", required=True), day(draft, "due_date")
+    posting_date = day(draft, "posting_date")
+    # Without a reviewed posting date, ERPNext uses the day on which someone submits the invoice.
+    effective_date = posting_date or getdate(nowdate())
     currency = text(mapping(draft, "total"), "currency")
-    if currency != invoice.currency or not invoice.conversion_rate:
-        invoice.conversion_rate = conversion_rate(company, currency, posting_date)
+    # While the date is open, a rate that a person has entered stays, as in ERPNext.
+    old_date = getdate(invoice.posting_date) if invoice.set_posting_time else None
+    if currency != invoice.currency or posting_date != old_date or not invoice.conversion_rate:
+        invoice.conversion_rate = conversion_rate(company, currency, effective_date)
+    if current and currency != invoice.currency:
+        # Frappe remembers the digits of the old currency, and reads those of the lines from the database.
+        frappe.db.set_value(INVOICE, invoice.name, "currency", currency, update_modified=False)
+        frappe.local.field_currency = None
+        invoice._precision = frappe._dict()
+    if due_date:
+        same_due_date = due_date == getdate(invoice.due_date)
+    else:
+        # ERPNext has calculated the date, or a person has entered it.
+        same_due_date = not kept(invoice).get("due_date") and invoice_date == getdate(invoice.bill_date)
     invoice.update(
         {
             "supplier": supplier,
             "bill_no": text(draft, "invoice_number"),
-            "bill_date": day(draft, "invoice_date", required=True),
-            # Without a reviewed posting date, ERPNext uses the day on which someone submits the invoice.
+            "bill_date": invoice_date,
             "set_posting_time": 1 if posting_date else 0,
-            "posting_date": posting_date or nowdate(),
-            "due_date": due_date,
+            "posting_date": effective_date,
             "currency": currency,
             # The payable amount must be the reviewed total.
             "disable_rounded_total": 1,
             # An empty string stops ERPNext from adding the default taxes to the total.
             "taxes_and_charges": "",
-            "payment_schedule": [],
         }
     )
-    if due_date:
-        # Payment terms of the supplier would replace the reviewed date.
-        invoice.payment_terms_template = ""
     reviewed = amounts(invoice, draft)
+    same_due_date = bool(current) and same_supplier and same_due_date
+    if not same_due_date or current["total"] != reviewed["total"]:
+        if len(invoice.payment_schedule) > 1:
+            raise Refused(409, "The payment was split into installments in ERPNext.")
+        invoice.payment_schedule = []
+        if not same_due_date:
+            invoice.due_date = due_date
+        if due_date:
+            # Payment terms of the supplier would replace the reviewed date.
+            invoice.payment_terms_template = ""
     if current and current["tags"] == tags and all(current[name] == reviewed[name] for name in reviewed):
         # Keep what an accountant has already entered on the lines.
         return
@@ -193,7 +221,7 @@ def conversion_rate(company, currency, posting_date):
     if currency == own:
         return 1
     rate = frappe.db.exists("Currency", currency) and get_exchange_rate(
-        currency, own, posting_date or nowdate(), "for_buying"
+        currency, own, posting_date, "for_buying"
     )
     if not rate:
         raise Refused(400, "ERPNext has no exchange rate for this currency.")
@@ -203,7 +231,7 @@ def conversion_rate(company, currency, posting_date):
 def keep_reviewed(invoice, draft):
     """Check the stored total, and keep the reviewed values that ERPNext has no field for."""
     reviewed = amounts(invoice, draft)
-    if money(invoice, "grand_total") != reviewed["total"] or flt(invoice.rounded_total):
+    if money(invoice, invoice.grand_total) != reviewed["total"] or flt(invoice.rounded_total):
         raise Refused(400, "ERPNext would store another total.")
     period = draft["service_period"]
     if period is not None:
@@ -215,15 +243,21 @@ def keep_reviewed(invoice, draft):
         payment = {name: mapping(draft, "payment").get(name) for name in PAYMENT}
         if not all(value is None or isinstance(value, str) for value in payment.values()):
             raise Refused(400, "Payment details must be strings.")
-    kept = {
+    values = {
+        "vendor": record_id("Supplier", invoice.supplier),
+        "due_date": draft["due_date"],
         "service_period": period,
         "payment": payment,
         "subtotal": reviewed["subtotal"],
         "taxes": reviewed["taxes"],
-        # The reviewed subtotal and taxes hold as long as ERPNext has these amounts.
+        # The reviewed subtotal and taxes hold for a draft with this vendor and these amounts.
         "applies_to": erp_amounts(invoice),
     }
-    invoice.db_set("billcraft_reviewed", json.dumps(kept, indent=1), update_modified=False)
+    invoice.db_set("billcraft_reviewed", json.dumps(values, indent=1), update_modified=False)
+
+
+def kept(invoice):
+    return json.loads(invoice.billcraft_reviewed or "{}")
 
 
 def erp_amounts(invoice):
@@ -232,19 +266,25 @@ def erp_amounts(invoice):
     for row in invoice.taxes:
         if row.category == "Valuation":
             continue
-        amount = money(invoice, "tax_amount", row)
+        # `tax_amount` can leave out a discount.
+        amount = money(invoice, row.tax_amount_after_discount_amount)
         if row.add_deduct_tax == "Deduct" and Decimal(amount["amount"]):
             amount["amount"] = str(-Decimal(amount["amount"]))
         rate = f"{Decimal(str(row.rate)).normalize():f}" if flt(row.rate) > 0 else None
-        taxes.append({"rate": rate, "taxable": None, "amount": amount})
-    return {"total": money(invoice, "grand_total"), "subtotal": money(invoice, "net_total"), "taxes": taxes}
+        # Only a tax that ERPNext calculates from a rate has a basis.
+        calculated = row.charge_type in ("On Net Total", "On Previous Row Amount", "On Previous Row Total")
+        taxable = money(invoice, row.net_amount) if calculated and row.get("net_amount") else None
+        taxes.append({"rate": rate, "taxable": taxable, "amount": amount})
+    # An accountant can enable rounding. ERPNext then expects payment of the rounded total.
+    total = invoice.rounded_total or invoice.grand_total
+    return {"total": money(invoice, total), "subtotal": money(invoice, invoice.net_total), "taxes": taxes}
 
 
 def snapshot(invoice):
     """The invoice as ERPNext holds it now, in the form of the protocol."""
-    reviewed = json.loads(invoice.billcraft_reviewed or "{}")
-    current = erp_amounts(invoice)
-    if reviewed.get("applies_to") == current:
+    reviewed, current = kept(invoice), erp_amounts(invoice)
+    vendor = record_id("Supplier", invoice.supplier)
+    if invoice.docstatus == 0 and reviewed.get("vendor") == vendor and reviewed.get("applies_to") == current:
         current.update(subtotal=reviewed["subtotal"], taxes=reviewed["taxes"])
     cost_centers = {row.cost_center for row in invoice.items if row.cost_center}
     # ERPNext moves this date to today on each save until someone fixes it or submits the invoice.
@@ -253,7 +293,7 @@ def snapshot(invoice):
         "id": record_id(INVOICE, invoice.name),
         "state": STATES[invoice.docstatus],
         "document": invoice.billcraft_document or None,
-        "vendor": record_id("Supplier", invoice.supplier),
+        "vendor": vendor,
         "tags": sorted(record_id("Cost Center", name) for name in cost_centers),
         "invoice_number": invoice.bill_no or None,
         "invoice_date": iso(invoice.bill_date),
@@ -274,8 +314,11 @@ def snapshot(invoice):
 def read(company, id):
     frappe.has_permission(INVOICE, "read", throw=True)
     name = id and frappe.db.get_value(INVOICE, {"billcraft_id": id, "company": company})
-    if not name:
-        return None
+    return readable(name) if name else None
+
+
+def readable(name):
+    """The snapshot of an invoice, or an error if the account may not read it."""
     invoice = frappe.get_doc(INVOICE, name)
     invoice.check_permission("read")
     return snapshot(invoice)
@@ -283,32 +326,28 @@ def read(company, id):
 
 def find(company, document, number, vendor):
     """Invoices with this document ID, and then those with this number, newest first."""
-    found = {}
-    fields = ["name", "billcraft_document", "bill_no"]
-    # MariaDB ignores more differences than the protocol, such as accents, so compare again here.
-    for row in listed({"company": company, "billcraft_document": document}, fields) if document else []:
-        if row.billcraft_document == document:
-            found[row.name] = "document"
+    frappe.has_permission(INVOICE, "read", throw=True)
+    supplier = supplier_of(company, vendor) if vendor else None
     number = number.strip().lower()
-    filters = {"company": company}
-    if vendor:
-        filters["supplier"] = name_of(company, "vendor", vendor)
-    if number and filters.get("supplier", True):
-        # MariaDB ignores spaces only at the end.
-        spaced = [["bill_no", "=", number], ["bill_no", "like", f"% {number}"], ["bill_no", "like", f"% {number} %"]]
-        for row in listed(filters, fields, spaced):
-            if row.bill_no.strip().lower() == number:
-                found.setdefault(row.name, "invoice_number")
-    return [
-        {"basis": basis, "invoice": snapshot(frappe.get_doc(INVOICE, name))}
-        for name, basis in list(found.items())[:50]
-    ]
-
-
-def listed(filters, fields, or_filters=None):
-    return frappe.get_list(
-        INVOICE, filters=filters, or_filters=or_filters, fields=fields, order_by="creation desc", limit_page_length=0
+    # This also finds invoices that the account may not read, because they must not look like none.
+    rows = frappe.db.sql(
+        f"""select name, supplier, billcraft_document, bill_no from `tab{INVOICE}`
+        where company = %(company)s and (billcraft_document = %(document)s or bill_no like %(number)s)
+        order by creation desc, name desc""",
+        {"company": company, "document": document, "number": containing(number) if number else ""},
+        as_dict=True,
     )
+    # MariaDB ignores other differences than the protocol, so compare exactly here.
+    matches = [("document", row.name) for row in rows if document and row.billcraft_document == document]
+    matches += [
+        ("invoice_number", row.name)
+        for row in rows
+        if number
+        and (row.bill_no or "").strip().lower() == number
+        and (not vendor or row.supplier == supplier)
+        and ("document", row.name) not in matches
+    ]
+    return [{"basis": basis, "invoice": readable(name)} for basis, name in matches[:50]]
 
 
 def attach(company, document, id, file_name, content):
@@ -318,19 +357,29 @@ def attach(company, document, id, file_name, content):
         if attachment["sha256"] == sha256:
             return attachment
     check_pdf(content)
-    # The limits of the database and of file systems are in characters and bytes.
-    stem = re.sub(r"[/\\\x00-\x1f]", "_", re.sub(r"\.pdf$", "", file_name, flags=re.IGNORECASE))
+    # Frappe checks whether a name is free before it replaces characters, and without a lock.
+    # So use a name that is unique and has nothing to replace. File systems limit it in bytes.
+    stem = re.sub(r"[^\w .()-]", "_", re.sub(r"\.pdf$", "", file_name, flags=re.IGNORECASE))
+    stem = stem.encode()[:100].decode(errors="ignore")
     file = frappe.get_doc(
         {
             "doctype": "File",
-            "file_name": (stem.encode()[:120].decode(errors="ignore") or "invoice") + ".pdf",
+            "file_name": f"{stem}-{uuid.uuid4().hex[:16]}.pdf",
             "attached_to_doctype": INVOICE,
             "attached_to_name": invoice.name,
             "is_private": 1,
             "content": content,
         }
     ).insert()
+    # Frappe uses the file of an earlier upload with the same MD5.
+    if stored_digest(file) != sha256:
+        raise OSError("The stored file differs from the upload.")
     return {"id": file.name, "sha256": sha256}
+
+
+def stored_digest(file):
+    with open(file.get_full_path(), "rb") as content:
+        return hashlib.sha256(content.read()).hexdigest()
 
 
 def check_pdf(content):
@@ -355,8 +404,7 @@ def attachments(invoice):
     for file in (frappe.get_doc("File", name) for name in names):
         if file.is_remote_file or not file.exists_on_disk():
             continue
-        with open(file.get_full_path(), "rb") as content:
-            found.append({"id": file.name, "sha256": hashlib.sha256(content.read()).hexdigest()})
+        found.append({"id": file.name, "sha256": stored_digest(file)})
     return found
 
 
@@ -390,10 +438,10 @@ def amounts(invoice, draft):
     return {"total": exact(draft, "total"), "subtotal": exact(draft, "subtotal"), "taxes": taxes}
 
 
-def money(invoice, field, row=None):
+def money(invoice, value):
     """A stored amount. Frappe reads decimals as floats, whose shortest form is exact at these sizes."""
     digits = invoice.precision("grand_total")
-    amount = round(Decimal(str((row or invoice).get(field) or 0)), digits)
+    amount = round(Decimal(str(value or 0)), digits)
     return {"amount": f"{amount:.{digits}f}", "currency": invoice.currency, "scale": digits}
 
 

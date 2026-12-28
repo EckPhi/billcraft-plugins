@@ -35,8 +35,11 @@ created. If BillCraft then reports missing rights, give the account read access 
 own **Invoicing** group would also work, but lets the account post and pay bills.
 
 An Odoo API key also opens Odoo's general external API with the rights of its user. There, the account can
-change any draft vendor bill in its companies, but it cannot post, cancel or reset a bill, or change a posted
-one. Keep the key as safe as a password.
+change any draft vendor bill in its companies, but it cannot post, schedule, cancel or reset a bill, move a
+line to another bill, or change a posted one. Keep the key as safe as a password.
+
+If a record rule hides one of the company's bills from the account, BillCraft gets an error (403) when it
+looks for that bill. Otherwise it would take the bill for a deleted one.
 
 In BillCraft, enter the address, the API key, and as the company the ID of the company in Odoo. The ID is in
 the address of the company's page, for example `1`.
@@ -66,10 +69,16 @@ the address of the company's page, for example `1`.
   main plan. Odoo's analytic distribution models are not applied.
 - **Currencies:** The currency must be active and have an exchange rate on or before the invoice date.
   Amounts can have at most 15 digits before the decimal point.
-- **Updates:** BillCraft can only update a draft that nobody has changed since it last read it. An account
-  or label that a person set on the line is kept. If the bill has several lines, one line replaces them.
-- **Reading back:** BillCraft gets the current values from Odoo. The reviewed subtotal and taxes are only
-  returned while the bill has the same total and no tax in Odoo.
+- **Updates:** BillCraft can only update a draft that has not changed since it last read it. It keeps
+  accounts, labels, split lines, analytic percentages, taxes, payment terms and accounting dates that a
+  person has entered. It refuses the update with 409 if a new total, tax, tag or due date does not fit them.
+  Without a posting date or due date in the update, Odoo's current one stays.
+- **Reading back:** BillCraft gets the current values from Odoo. It gets the reviewed subtotal and taxes
+  only while the bill is a draft with the same vendor and total and without a tax in Odoo. The **BillCraft**
+  tab still shows them afterwards. A tax rate is only returned if it gives the tax that Odoo has recorded.
+  In a foreign currency, the taxable amount is left out if Odoo's records do not confirm it.
+- **Branches:** A branch can also use the vendors and analytic accounts of its parent company, as everywhere
+  in Odoo.
 - **Archived records:** An archived vendor or analytic account counts as missing.
 
 ## Not supported
@@ -94,6 +103,10 @@ by their number. Finish or cancel all pending transfers first.
 The replies contain only a short reason. Odoo's log has the complete message. If two requests create a bill
 for the same document at the same moment, the log also shows a violated constraint
 (`account_move_billcraft_document_unique`). This is expected, and one bill remains.
+
+Odoo only logs it when it cannot write an uploaded file. The module reads each original again and reports an
+error (500) if it is incomplete. An incomplete file can stay in Odoo's storage and make further attempts fail
+until Odoo's daily cleanup has removed it.
 
 ## Development
 
