@@ -197,7 +197,8 @@ of each one that CI reports.
 CI installs the built ZIP files in a disposable BillCraft server and runs them against local test
 services with made-up credentials. It uses each package's `minBillCraftVersion` and BillCraft's
 `main` branch. A failure with either one blocks publication. Until the minimum version is tagged,
-`main` stands in for it, but only while `main` still has that version.
+`main` stands in for it, but only while `main` still has that version. Packages are not published until
+their minimum version has a public GitHub release.
 
 To run the same checks locally, build BillCraft 2.8.0 or later with the `package-test` feature,
 which sends requests to the test services instead of the addresses in the manifests:
