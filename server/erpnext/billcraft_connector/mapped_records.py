@@ -46,7 +46,7 @@ def search(company, kind, text, cursor):
     filters = usable(doctype, company)
     if cursor:
         try:
-            after = base64.urlsafe_b64decode(cursor.encode()).decode()
+            after = base64.b64decode(cursor, altchars=b"-_", validate=True).decode()
         except ValueError:
             raise Refused(400, "The cursor is invalid.")
         filters.append(["name", ">", after])

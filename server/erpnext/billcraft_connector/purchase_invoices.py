@@ -20,7 +20,7 @@ STATES = ("draft", "posted", "cancelled")
 PAYMENT = ("payee", "iban", "bic", "reference", "remittance")
 # ERPNext takes these from the supplier, but only while they are empty.
 FROM_SUPPLIER = (
-    "supplier_name", "title", "tax_id", "tax_category", "language", "credit_to", "party_account_currency",
+    "supplier_name", "tax_id", "tax_category", "language", "credit_to", "party_account_currency",
     "supplier_address", "address_display", "contact_person", "contact_display", "contact_mobile", "contact_email",
 )  # fmt: skip
 
@@ -64,9 +64,9 @@ def fill(invoice, current, company, draft):
     supplier = name_of(company, "vendor", text(draft, "vendor"))
     if not supplier:
         raise Refused(400, "The vendor does not exist.")
-    if not isinstance(draft["tags"], list):
-        raise Refused(400, "tags must be a list.")
-    tags = sorted({tag for tag in draft["tags"] if isinstance(tag, str)})
+    if not isinstance(draft["tags"], list) or not all(isinstance(tag, str) for tag in draft["tags"]):
+        raise Refused(400, "tags must be a list of strings.")
+    tags = sorted(set(draft["tags"]))
     if len(tags) > 1:
         raise Refused(400, "ERPNext can assign the invoice to one cost center only.")
     cost_center = name_of(company, "tag_target", tags[0]) if tags else ""
@@ -75,6 +75,7 @@ def fill(invoice, current, company, draft):
 
     if supplier != invoice.supplier:
         invoice.update(dict.fromkeys(FROM_SUPPLIER))
+        invoice.title = frappe.db.get_value("Supplier", supplier, "supplier_name")
     posting_date, due_date = day(draft, "posting_date"), day(draft, "due_date")
     currency = text(mapping(draft, "total"), "currency")
     if currency != invoice.currency or not invoice.conversion_rate:
@@ -99,7 +100,6 @@ def fill(invoice, current, company, draft):
     if due_date:
         # Payment terms of the supplier would replace the reviewed date.
         invoice.payment_terms_template = ""
-        invoice.ignore_default_payment_terms_template = 1
     reviewed = amounts(invoice, draft)
     if current and current["tags"] == tags and all(current[name] == reviewed[name] for name in reviewed):
         # Keep what an accountant has already entered on the lines.

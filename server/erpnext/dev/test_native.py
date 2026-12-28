@@ -213,17 +213,29 @@ class NativeTests(unittest.TestCase):
             frappe.db.set_value("Currency", currency, "enabled", 1)
         frappe.db.set_single_value("Currency Exchange Settings", "disabled", 1)
         frappe.db.set_single_value("System Settings", "use_number_format_from_currency", 1)
+        self.addCleanup(self.commit)
+        # ERPNext only checks the payable account of suppliers without postings.
+        vendor = admin.supplier(new("Foreign")).billcraft_id
         self.commit()
-        self.refused(400, send("draft", body=self.draft(total=money("5.125", "KWD", 3)), key=new("key")))
+        self.refused(400, send("draft", body=self.draft(vendor=vendor, total=money("5.125", "KWD", 3)), key=new("key")))
         for currency, rate in [("JPY", 0.0061), ("KWD", 2.8)]:
-            admin.insert("Currency Exchange", date="2026-01-01", from_currency=currency, to_currency="EUR",
-                         exchange_rate=rate, for_buying=1)
+            rate = admin.insert("Currency Exchange", date="2026-01-01", from_currency=currency, to_currency="EUR",
+                                exchange_rate=rate, for_buying=1)
+            self.addCleanup(rate.delete)
         self.commit()
-        for total, rate in [(money("12000", "JPY", 0), 0.0061), (money("5.125", "KWD", 3), 2.8)]:
-            _, sent = self.create(total=total)
+        # ERPNext needs a payable account in the currency, or this setting.
+        self.refused(400, send("draft", body=self.draft(vendor=vendor, total=money("12000", "JPY", 0)), key=new("key")))
+        frappe.db.set_single_value("Accounts Settings", "allow_multi_currency_invoices_against_single_party_account", 1)
+        self.addCleanup(frappe.db.set_single_value, "Accounts Settings",
+                        "allow_multi_currency_invoices_against_single_party_account", 0)
+        self.commit()
+        for total, rate in [(money("12000", "JPY", 0), 0.0061), (money("5.120", "KWD", 3), 2.8)]:
+            _, sent = self.create(vendor=vendor, total=total)
             self.assertEqual(self.read(sent)["total"], total)
             self.assertEqual(self.doc(sent).conversion_rate, rate)
-        self.refused(400, send("draft", body=self.draft(total=money("1.5", "JPY", 1)), key=new("key")))
+        self.refused(400, send("draft", body=self.draft(vendor=vendor, total=money("1.5", "JPY", 1)), key=new("key")))
+        # ERPNext rounds new lines to the digits of the site, which are two here.
+        self.refused(400, send("draft", body=self.draft(vendor=vendor, total=money("5.125", "KWD", 3)), key=new("key")))
 
     def test_the_payable_amount_is_not_rounded(self):
         with self.changed("Currency", "EUR", smallest_currency_fraction_value=0.05):
@@ -248,7 +260,7 @@ class NativeTests(unittest.TestCase):
 
         self.assertEqual(lines(), (120.10, []))
         parent = frappe.db.get_value("Account", {"company": company, "is_group": 1, "root_type": "Asset"})
-        account = admin.insert("Account", account_name="Input Tax", parent_account=parent, company=company,
+        account = admin.insert("Account", account_name=new("Input Tax"), parent_account=parent, company=company,
                                account_type="Tax")
         self.commit()
         self.assertEqual(lines(), (100.08, [(account.name, 20.02)]))
@@ -258,11 +270,11 @@ class NativeTests(unittest.TestCase):
         amounts["subtotal"] = money("100.08")
         with self.changed("Account", account.name, tax_rate=10):
             self.assertEqual(lines(), (120.10, []))
-        second = admin.insert("Account", account_name="Output Tax", parent_account=parent, company=company,
+        second = admin.insert("Account", account_name=new("Output Tax"), parent_account=parent, company=company,
                               account_type="Tax")
         self.commit()
         self.assertEqual(lines(), (120.10, []))
-        template = admin.insert("Purchase Taxes and Charges Template", title="Default", company=company, is_default=1,
+        template = admin.insert("Purchase Taxes and Charges Template", title=new("Default"), company=company, is_default=1,
                                 taxes=[{"charge_type": "On Net Total", "account_head": account.name, "rate": 20,
                                         "description": "Input tax"}])
         self.commit()
@@ -333,6 +345,7 @@ class NativeTests(unittest.TestCase):
         self.refused(400, send("draft", body=self.draft(due_date="2026-11-01"), key=new("key")))
         self.refused(400, send("draft", body=self.draft(invoice_number="x" * 200), key=new("key")))
         self.refused(400, send("draft", body=self.draft(tags=["a", "b"]), key=new("key")))
+        self.refused(400, send("draft", body=self.draft(tags=[1]), key=new("key")))
         frappe.db.rollback()
         self.assertEqual(frappe.db.count("BillCraft Request"), log)
         self.assertFalse(frappe.db.exists(INVOICE, {"billcraft_document": again["document"]}))
@@ -392,12 +405,13 @@ class NativeTests(unittest.TestCase):
         draft, sent = self.create()
         admin.post(sent["id"])
         original = self.doc(sent)
-        copy = frappe.copy_doc(original)
+        copy = frappe.copy_doc(original, ignore_no_copy=False)
+        copy.due_date = None
         copy.insert()
         self.assertFalse(copy.billcraft_document)
         original.cancel()
         # The form of ERPNext copies every field when it amends.
-        amended = frappe.copy_doc(original, ignore_no_copy=False)
+        amended = frappe.copy_doc(original)
         amended.update({"amended_from": original.name, "docstatus": 0})
         amended.insert()
         frappe.db.commit()
@@ -438,6 +452,13 @@ class NativeTests(unittest.TestCase):
 
     # Originals
 
+    def test_links_use_the_address_of_the_request(self):
+        _, sent = self.create()
+        self.assertIsNone(self.read(sent)["url"])
+        name = self.doc(sent).name
+        found = self.read(sent, headers={"X-Forwarded-Proto": "https"})
+        self.assertEqual(found["url"], f"https://127.0.0.1:8000/app/purchase-invoice/{name}")
+
     def test_files_are_private_and_never_replaced(self):
         first_draft, first = self.create()
         second_draft, second = self.create()
@@ -457,7 +478,8 @@ class NativeTests(unittest.TestCase):
 
     def test_scripts_and_unreadable_files_are_refused(self):
         draft, sent = self.create()
-        script = PDF.replace(b"/Pages 2 0 R", b"/Pages 2 0 R/OpenAction<</S/JavaScript/JS(app)>>")
+        page = b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]/AA<</O<</S/JavaScript/JS(app)>>>>>>endobj\n"
+        script = PDF.replace(b"/Kids[]/Count 0", b"/Kids[3 0 R]/Count 1").replace(b"trailer", page + b"trailer")
         for content in (script, b"%PDF-1.7 broken"):
             self.refused(400, self.upload(draft, sent, content))
         self.assertEqual(self.read(sent)["attachments"], [])
