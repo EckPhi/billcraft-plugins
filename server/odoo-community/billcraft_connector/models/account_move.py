@@ -5,6 +5,7 @@ from decimal import Decimal
 from werkzeug.exceptions import BadRequest, Conflict
 
 from odoo import Command, api, fields, models
+from odoo.exceptions import AccessError
 
 from .. import records
 
@@ -53,6 +54,25 @@ class AccountMove(models.Model):
                         amount=(tax["amount"] or {}).get("amount", "?")))
             lines += [f"{name}: {value}" for name, value in (move.billcraft_payment or {}).items() if value]
             move.billcraft_reviewed = "\n".join(lines)
+
+    # An API key also opens Odoo's general API, where writing the state would skip the Confirm action.
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if any(vals.get("state", "draft") != "draft" for vals in vals_list):
+            self._billcraft_refuse_state()
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if "state" in vals:
+            self._billcraft_refuse_state()
+        return super().write(vals)
+
+    def _billcraft_refuse_state(self):
+        user = self.env.user
+        if (not self.env.su and user.has_group("billcraft_connector.group_connector")
+                and not user.has_group("account.group_account_invoice")):
+            raise AccessError(self.env._("The BillCraft service account can only write draft bills."))
 
     # Reading
 

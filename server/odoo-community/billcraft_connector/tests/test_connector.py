@@ -317,6 +317,21 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertFalse(self.env["res.partner"].with_user(self.service).has_access("write"))
         self.assertEqual(bill.sudo().state, "draft")
 
+    def test_the_service_account_only_writes_drafts_through_other_apis(self):
+        bill = self.create_bill().with_user(self.service)
+        Move = self.env["account.move"].with_user(self.service)
+        values = {"move_type": "in_invoice", "partner_id": self.vendor.id}
+        for write in (lambda: bill.write({"state": "posted"}), lambda: bill.write({"state": "cancel"}),
+                      lambda: Move.create({**values, "state": "posted"})):
+            with self.assertRaises(AccessError):
+                write()
+        bill.write({"ref": "changed"})
+        bill.sudo(False).with_user(self.env.user).action_post()
+        for write in (lambda: bill.write({"ref": "late"}), lambda: bill.write({"state": "draft"}),
+                      lambda: bill.invoice_line_ids.write({"name": "late"})):
+            with self.assertRaises(AccessError):
+                write()
+
     def test_accounts_without_rights(self):
         bill = self.create_bill()
         employee = self._key(self._user("employee", "base.group_user"))

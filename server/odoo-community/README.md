@@ -35,7 +35,8 @@ created. If BillCraft then reports missing rights, give the account read access 
 own **Invoicing** group would also work, but lets the account post and pay bills.
 
 An Odoo API key also opens Odoo's general external API with the rights of its user. There, the account can
-write any field of any vendor bill in its companies, including the state. Keep the key as safe as a password.
+change any draft vendor bill in its companies, but it cannot post, cancel or reset a bill, or change a posted
+one. Keep the key as safe as a password.
 
 In BillCraft, enter the address, the API key, and as the company the ID of the company in Odoo. The ID is in
 the address of the company's page, for example `1`.
