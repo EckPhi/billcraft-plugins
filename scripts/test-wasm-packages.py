@@ -6,6 +6,7 @@ requests for the endpoints in a package's manifest to the test services started 
 other addresses. Every package needs a scenario in SCENARIOS. No real credentials are used.
 """
 import argparse
+import base64
 from email.parser import BytesParser
 from email.policy import HTTP
 import hashlib
@@ -476,13 +477,95 @@ def test_vies(session):
     expect_failure("paused service", result, "unavailable", "provider_cooldown")
 
 
+def test_erp(session):
+    """Connect an ERP adapter and send a draft with its PDF. All adapters use the same server protocol."""
+    adapter = next(entry for entry in session.call("GET", "/api/erp-connection")["adapters"]
+                   if entry["id"] == session.entry_id)
+    paths = {endpoint["name"]: f"{endpoint['method']} {endpoint['path']}" for endpoint in adapter["endpoints"]}
+    authorization = {"Authorization": {"bearer": "Bearer ", "token": "token "}[adapter["authorization"]] + KEY}
+
+    def request(operation, query="", **expected):
+        return {"request": paths[operation] + query, "headers": authorization, **expected}
+
+    def revision():
+        return session.call("GET", "/api/erp-connection")["connection"]["revision"]
+
+    # Each ERP needs its own organization, because an organization connects only one.
+    session = session.new_organization()
+    [document] = session.call("GET", "/api/documents")
+    vendor = document["vendor_id"]
+    session.call("POST", "/api/documents/status", {"ids": [session.document], "status": "accepted"})
+
+    session.call("PUT", "/api/erp-connection", {
+        "revision": None, "package": session.entry_id, "origin": erp_origin(session.plugin), "company": "Company 1"})
+    session.call("PUT", "/api/erp-connection/credential", {"revision": revision(), "credential": KEY})
+    session.call("PUT", "/api/erp-connection/enabled", {
+        "enabled": True, "revision": revision(), "package_revision": adapter["package_revision"]})
+
+    health = {"state": "ready", "provider_version": "Example ERP 1", "observed_at": "2026-12-28T10:00:00Z"}
+    for what, status, outcome in [("rejected key", 401, "credential_rejected"), ("missing module", 404, "endpoint_missing"),
+                                  ("connection", 200, "connected")]:
+        session.service.prepare((status, health if status == 200 else "error"))
+        result = session.call("POST", "/api/erp-connection/test", {"revision": revision()})
+        check(f"{what}: outcome", result["connection"]["last_test"]["outcome"], outcome)
+        session.service.take(what, request("health", "?company=Company+1"))
+
+    record = {"id": "17", "label": "Example & Co", "detail": None, "url": None}
+    resolve = request("resolve_vendor", json={"company": "Company 1", "kind": "vendor", "ids": ["17"]})
+    session.service.prepare((200, {"records": [record]}))
+    session.call("PUT", "/api/erp-mappings", {"revision": revision(), "subject": "vendor", "id": vendor, "target": "17"})
+    session.service.take("vendor mapping", resolve)
+
+    search = request("find_invoices", f"?company=Company+1&document={session.document}&invoice_number=INV%2F1&vendor=17")
+    session.service.prepare((200, {"records": [record]}), (200, {"matches": []}))
+    [invoice] = session.call("POST", "/api/erp-preview", {"revision": revision(), "ids": [session.document]})["invoices"]
+    session.service.take("preview", resolve, search)
+    if not invoice.get("transfer_token"):
+        raise CheckFailed(f"preview: the invoice cannot be sent: {invoice}")
+
+    digest = hashlib.sha256(PDF).hexdigest()
+    # BillCraft sends the digits that the reviewed amount has.
+    total = {"amount": "119.5", "currency": "USD", "scale": 1}
+    snapshot = {"id": "42", "revision": "r1", "state": "draft", "document": session.document, "url": None, "vendor": "17",
+                "tags": [], "invoice_number": "INV/1", "invoice_date": "2026-12-24", "posting_date": None,
+                "due_date": None, "service_period": None, "total": total, "subtotal": None, "taxes": [],
+                "payment": None, "attachments": []}
+    # The worker repeats the preview's checks before it writes.
+    session.service.prepare(
+        (200, {"records": [record]}), (200, {"matches": []}), (200, {"invoice": {"id": "42", "revision": "r1"}}),
+        (200, {"invoice": snapshot}), (200, {"attachment": {"id": "7", "sha256": digest}}))
+    session.call("POST", "/api/erp-transfers", {"tokens": [invoice["transfer_token"]]})
+    deadline = time.monotonic() + 30
+    while True:
+        view = session.call("GET", f"/api/erp-transfers/{session.document}")
+        if view["phase"] == "complete" or view["error"]:
+            break
+        if time.monotonic() > deadline:
+            raise CheckFailed(f"transfer: no result after 30 seconds: {view}")
+        time.sleep(0.05)
+    draft = {"company": "Company 1", "document": session.document, "document_sha256": digest, "expected": None,
+             "vendor": "17", "tags": [], "invoice_number": "INV/1", "invoice_date": "2026-12-24", "posting_date": None,
+             "due_date": None, "service_period": None, "total": total, "subtotal": None, "taxes": [], "payment": None}
+    keys = [sent["headers"].get("Idempotency-Key") for sent in session.service.requests]
+    content_digest = base64.b64encode(hashlib.sha256(PDF).digest()).decode()
+    upload = request("attach_original", f"?company=Company+1&document={session.document}&file_name={session.document}.pdf&invoice=42",
+                     body=PDF.decode())
+    upload["headers"] = {**authorization, "Content-Type": "application/pdf", "Content-Digest": f"sha-256=:{content_digest}:"}
+    session.service.take("transfer", resolve, search, request("upsert_invoice", json=draft),
+                         request("read_invoice", "?company=Company+1&id=42"), upload)
+    check("transfer: which requests have a key", [key is not None for key in keys], [False, False, True, False, True])
+    check("transfer: result", (view["phase"], view["error"], view["record"], view["attachment"]), ("complete", None, "42", "7"))
+
+
 # Every package needs a scenario here, named after its plugin ID.
 SCENARIOS = {
     "billcraft-lexware": test_lexware,
     "billcraft-paperless": test_paperless,
     "billcraft-sevdesk": test_sevdesk,
+    "erpnext": test_erp,
     "firmenbuch-hvd": test_firmenbuch,
     "gisa-v1": test_gisa,
+    "odoo-community": test_erp,
     "vies": test_vies,
 }
 
@@ -504,8 +587,15 @@ def missing_scenarios(plugin_ids):
     return sorted(set(plugin_ids) - set(SCENARIOS))
 
 
+def erp_origin(plugin):
+    """An administrator enters the address of an ERP, so the manifest does not contain one."""
+    return f"https://{plugin}.example.test"
+
+
 def endpoint_urls(manifest):
-    """Return the fixed addresses that the package may contact."""
+    """Return the addresses that the package may contact in these tests."""
+    if manifest["kind"] == "financial-integration":
+        return [erp_origin(manifest["id"])]
     endpoints = manifest["hostCapability"].get("endpoints", [])
     endpoints = endpoints.values() if isinstance(endpoints, dict) else endpoints
     return [endpoint["url"] for endpoint in endpoints if endpoint.get("url")]

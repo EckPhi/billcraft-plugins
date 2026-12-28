@@ -15,7 +15,8 @@ speak this protocol. The Wasm adapters share one translation of it to the contra
   record like one that does not exist.
 - Replies are JSON objects without an envelope. Dates are `YYYY-MM-DD`. Amounts are
   `{"amount": "120.10", "currency": "EUR", "scale": 2}` with an exact decimal string. Never convert
-  them to floating point.
+  them to floating point. `scale` in a request is the number of digits that BillCraft has, which can be
+  less than the currency has, such as `119.5` with scale 1. Replies use the digits of the currency.
 - IDs are strings that stay the same when a person renames the record.
 - Failures use the HTTP status: 400 for an invalid request, 401 or 403 for a rejected account, 409 for a
   conflict, 429 for a limit and 5xx otherwise. A failure leaves nothing behind. Do not send 404 for a

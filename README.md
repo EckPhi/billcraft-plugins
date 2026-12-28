@@ -115,9 +115,28 @@ Plugins**. Other exporters are part of BillCraft itself. Use **Settings → Expo
 destinations for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office
 destinations keep their saved settings while waiting for the matching exporter to be installed.
 
+## ERP adapters
+
+The ERPNext and Odoo Community adapters create draft supplier invoices from BillCraft and attach the
+original PDF. They never post an invoice or pay it. Each one consists of two parts:
+
+- the package that you install in BillCraft 2.10.0 or later, from `src/erpnext` or `src/odoo-community`
+- a module for the ERP from `server/`, which accepts nothing but drafts from the service account
+
+Both ERP modules follow the same [server protocol](docs/erp-server-protocol.md), so BillCraft's contract
+tests run unchanged against both adapters, and `scripts/test-erp-server.py` runs unchanged against both
+modules. Reading bank transactions, allocations and coverage is not supported yet, and the adapters
+report it as unsupported.
+
+To run the contract tests on the built packages, pass a BillCraft source checkout:
+
+```bash
+python3 scripts/test-financial-adapters.py /path/to/billcraft dist/plugins-v2
+```
+
 ## Wasm plugins
 
-Every exporter and supplier provider has its own folder in `src/`, named after its plugin ID. The
+Every exporter, supplier provider and ERP adapter has its own folder in `src/`, named after its plugin ID. The
 `kind` in the manifest distinguishes them. The JSON collectors stay in `plugins/`.
 
 ```text
@@ -129,7 +148,7 @@ src/<plugin-id>/
 shared/billcraft-guest/
 ```
 
-`shared/billcraft-guest` contains the host calls and memory handling for both kinds. It is
+`shared/billcraft-guest` contains the host calls and memory handling for all kinds. It is
 compiled into the plugins and is not published itself.
 
 Pull request CI runs the collector, Python, and Rust tests, builds the Wasm packages and the
@@ -171,6 +190,9 @@ The build finds plugins by their folders. Only the package tests need a new scen
 
    // Supplier provider: a function that maps the lookup input to evidence.
    billcraft_guest::supplier!(include_str!("../manifest.json"), lookup);
+
+   // ERP adapter: the endpoints are in the manifest, and the ERP follows docs/erp-server-protocol.md.
+   billcraft_guest::financial!();
    ```
 
 4. Run `cargo generate-lockfile` in the folder and commit `Cargo.lock`.

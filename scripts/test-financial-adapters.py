@@ -5,6 +5,7 @@ All adapters use the same server protocol, so they must all pass the same synthe
 BillCraft's own host and validators run the packages. No requests leave this computer.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -33,19 +34,25 @@ def main():
     packages = adapters(args.packages)
     if not packages:
         sys.exit(f"error: No ERP adapters found in {args.packages}")
-    failed = []
-    for package in packages:
-        print(f"Testing {package.name}", flush=True)
-        result = subprocess.run(
-            ["cargo", "test", "--locked", "--no-default-features", "--bin", "billcraft", TEST, "--",
-             "--exact", "--ignored"],
-            cwd=args.billcraft, stdout=subprocess.PIPE, text=True,
+    command = ["cargo", "test", "--locked", "--no-default-features", "--bin", "billcraft"]
+    if subprocess.run([*command, "--no-run"], cwd=args.billcraft).returncode:
+        sys.exit("error: Could not build BillCraft's tests")
+
+    def run(package):
+        return subprocess.run(
+            [*command, TEST, "--", "--exact", "--ignored"],
+            cwd=args.billcraft, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             env={**os.environ, "BILLCRAFT_FINANCIAL_TEST_PACKAGE": str(package),
                  "BILLCRAFT_FINANCIAL_TEST_TRANSCRIPT": str(TRANSCRIPT)})
-        print(result.stdout, flush=True)
-        # A renamed test would otherwise pass without running.
-        if result.returncode or "1 passed" not in result.stdout:
-            failed.append(package.name)
+
+    failed = []
+    # Most of the time goes into compiling the Wasm module for every case, on one core.
+    with ThreadPoolExecutor(2) as pool:
+        for package, result in zip(packages, pool.map(run, packages)):
+            print(f"{package.name}\n{result.stdout}", flush=True)
+            # A renamed test would otherwise pass without running.
+            if result.returncode or "1 passed" not in result.stdout:
+                failed.append(package.name)
     if failed:
         sys.exit(f"error: The contract tests failed for {', '.join(failed)}")
 
