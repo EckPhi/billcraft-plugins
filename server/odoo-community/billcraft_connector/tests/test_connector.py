@@ -612,12 +612,77 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
             return [int(item["id"]) for item in self.call("GET", "search", params=params)["items"]]
 
         self.assertEqual(search("zYX"), [person.id, company.id])
+        self.assertEqual(search("zyx_company"), [company.id])
         self.assertEqual(search("zyx_"), [company.id])
         self.assertEqual(search("%12_"), [company.id])
         self.assertEqual(search("\\"), [])
         self.send(self.draft(vendor=str(contact.id)), status=400)
         person.active = False
         self.assertEqual(search("zyx"), [company.id])
+
+    def test_the_closest_records_come_first_and_survive_a_rename(self):
+        Partner = self.env["res.partner"]
+        others = Partner.create([{"name": f"A{number:02} Close Ltd", "is_company": True} for number in range(30)])
+        numbered, start, exact = Partner.create([
+            {"name": "Zed", "vat": "Close Ltd", "is_company": True},
+            {"name": "Close Ltd & Sons", "is_company": True}, {"name": "Close Ltd", "is_company": True}])
+
+        def search(status=200, **cursor):
+            params = {"company": str(self.company.id), "kind": "vendor", "text": "close ltd", **cursor}
+            reply = self.call("GET", "search", params=params, status=status)
+            return [int(item["id"]) for item in reply.get("items", [])], reply.get("next_cursor")
+
+        first, cursor = search()
+        self.assertEqual(first, [exact.id, numbered.id, start.id, *others[:22].ids])
+        others[0].name, others[29].name = "ZZ Close Ltd", "Close Ltd"
+        last, end = search(cursor=cursor)
+        self.assertEqual((last, end), ([others[29].id, *others[22:29].ids], None))
+        shown = ",".join(map(str, first))
+        for invalid in ("x", "0", "0,x", "0,1", f"x,{shown}", f"{first[0]},{shown}", "1" * 2049):
+            search(status=400, cursor=invalid)
+
+    def test_the_order_holds_for_four_pages_with_the_longest_ids(self):
+        # Rolled back with the test.
+        self.env.cr.execute("ALTER SEQUENCE res_partner_id_seq RESTART WITH 2000000000")
+        Partner = self.env["res.partner"]
+        weak = Partner.create([{"name": f"A{number:03} Rank Ltd", "is_company": True} for number in range(100)])
+        start = Partner.create([{"name": f"Rank Ltd {number:02}", "is_company": True} for number in range(26)])
+        exact = Partner.create([{"name": "Rank Ltd", "is_company": True} for _ in range(26)])
+        pages, cursors, cursor = [], [], {}
+        while True:
+            params = {"company": str(self.company.id), "kind": "vendor", "text": "rank ltd", **cursor}
+            reply = self.call("GET", "search", params=params)
+            pages.append([int(item["id"]) for item in reply["items"]])
+            if len(pages) == 4:
+                # Behind the ranked pages, a rename changes nothing either.
+                exact[0].name, weak[99].name = "ZZ Rank Ltd", "Rank Ltd"
+            if not reply["next_cursor"]:
+                break
+            cursor = {"cursor": reply["next_cursor"]}
+            cursors.append(len(reply["next_cursor"]))
+        self.assertEqual(sum(pages, []), [*exact.ids, *start.ids, *weak.ids])
+        self.assertEqual((len(pages), max(cursors)), (7, 1110))
+
+    def test_a_due_date_from_before_the_upgrade_is_kept_once(self):
+        draft = self.draft()
+        bill = self.send(draft)
+        # As after an upgrade from 18.0.1.0.0, which had no such field.
+        bill.billcraft_due_date = False
+        self.assertEqual(self.update(bill, draft, due_date=None)["due_date"], "2026-12-15")
+        self.assertEqual(self.update(bill, draft)["due_date"], "2026-12-15")
+        self.assertIsNone(self.update(bill, draft, due_date=None)["due_date"])
+
+    def test_a_removed_due_date_is_cleared(self):
+        draft = self.draft()
+        bill = self.send(draft)
+        self.assertIsNone(self.update(bill, draft, due_date=None)["due_date"])
+        # A date that a person has entered since then stays.
+        bill.invoice_date_due = "2026-12-20"
+        self.assertEqual(self.update(bill, draft, due_date=None)["due_date"], "2026-12-20")
+        # As for a new bill, the vendor's payment term applies.
+        self.update(bill, draft)
+        self.vendor.property_supplier_payment_term_id = self.env.ref("account.account_payment_term_30days")
+        self.assertEqual(self.update(bill, draft, due_date=None)["due_date"], "2026-12-31")
 
     def test_bills_of_a_contact_belong_to_the_vendor(self):
         contact = self.env["res.partner"].create({"name": "Contact", "parent_id": self.vendor.id})

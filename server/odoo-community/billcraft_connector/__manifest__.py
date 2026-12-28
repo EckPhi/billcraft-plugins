@@ -1,7 +1,7 @@
 {
     "name": "BillCraft Connector",
     "summary": "Lets BillCraft create draft vendor bills and read them back",
-    "version": "18.0.1.0.0",
+    "version": "18.0.1.1.0",
     "category": "Accounting/Accounting",
     "author": "BillCraft",
     "website": "https://github.com/EckPhi/billcraft-plugins/tree/main/server/odoo-community",

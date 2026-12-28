@@ -270,7 +270,11 @@ impl Records<'_> {
 
     fn summary(&self, kind: &Value, found: &Value) -> Result<Value, Failure> {
         let mut summary = pick(found, &["label", "detail", "url"]);
-        summary["label"] = plain(&found["label"]);
+        // BillCraft requires a label.
+        summary["label"] = match plain(&found["label"]) {
+            Value::Null => found["id"].clone(),
+            label => label,
+        };
         summary["detail"] = plain(&found["detail"]);
         summary["record"] = self.id(kind, &found["id"])?;
         Ok(summary)
@@ -515,20 +519,22 @@ mod tests {
             let (reply, _) = ask(read, Value::Null, &[ok(json!({"invoice": found}))]);
             assert_eq!(reply, data("read_invoice", content));
 
-            let item = json!({"id": "v1", "label": "A\tB", "detail": text, "url": null});
-            let (reply, _) = ask(
-                json!({"operation": "search_records", "input": {"kind": "vendor", "text": ""}}),
-                Value::Null,
-                &[ok(json!({"items": [item], "next_cursor": null}))],
-            );
-            let item = json!({"record": record("vendor", "v1"), "label": "A B", "detail": expected, "url": null});
-            assert_eq!(
-                reply,
-                data(
-                    "search_records",
-                    json!({"items": [item], "next_cursor": null})
-                )
-            );
+            for (label, shown) in [("A\tB", "A B"), (" \n", "v1")] {
+                let item = json!({"id": "v1", "label": label, "detail": text, "url": null});
+                let (reply, _) = ask(
+                    json!({"operation": "search_records", "input": {"kind": "vendor", "text": ""}}),
+                    Value::Null,
+                    &[ok(json!({"items": [item], "next_cursor": null}))],
+                );
+                let item = json!({"record": record("vendor", "v1"), "label": shown, "detail": expected, "url": null});
+                assert_eq!(
+                    reply,
+                    data(
+                        "search_records",
+                        json!({"items": [item], "next_cursor": null})
+                    )
+                );
+            }
         }
     }
 

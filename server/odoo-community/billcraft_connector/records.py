@@ -27,6 +27,15 @@ def find(env, kind, ids):
     return env[MODELS[kind]].search([("id", "in", [number(text) for text in ids]), *domain(env, kind)])
 
 
+def closeness(text, record):
+    """Sorts equal values first, then those that start with the text, and then by label."""
+    values = [(record.name or record.display_name or "").casefold()]
+    if record._name == "res.partner":
+        values.append((record.vat or "").casefold())
+    text = text.casefold()
+    return text not in values, not any(value.startswith(text) for value in values), values[0]
+
+
 def url(record):
     """A link on the address that BillCraft uses, or None without HTTPS."""
     root = request.httprequest.url_root
