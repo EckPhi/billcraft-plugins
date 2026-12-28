@@ -17,6 +17,8 @@ from urllib.request import Request, urlopen
 import uuid
 
 REQUESTS = 6
+# How often a request is sent while Odoo is busy.
+ATTEMPTS = 10
 SETTINGS = json.loads(Path(sys.argv[1]).read_text())
 COMPANY = SETTINGS["company"]
 
@@ -42,15 +44,14 @@ def save(draft, key=None):
 
 
 def upload(document, invoice, content):
+    """Odoo gives up after five conflicts. Like BillCraft, repeat the upload with the same key then."""
+    key = new("key")
     digest = base64.b64encode(hashlib.sha256(content).digest()).decode()
-    return call("original", {"company": COMPANY, "document": document, "invoice": invoice, "file_name": "R.pdf"},
-                content, Content_Type="application/pdf", Content_Digest=f"sha-256=:{digest}:", Idempotency_Key=new("key"))
-
-
-def upload_when_free(*args):
-    """Odoo gives up after five conflicts. BillCraft then repeats the upload, too."""
-    while (reply := upload(*args))[0] == 503:
-        pass
+    for _ in range(ATTEMPTS):
+        reply = call("original", {"company": COMPANY, "document": document, "invoice": invoice, "file_name": "R.pdf"},
+                     content, Content_Type="application/pdf", Content_Digest=f"sha-256=:{digest}:", Idempotency_Key=key)
+        if reply[0] != 503:
+            break
     return reply
 
 
@@ -105,7 +106,7 @@ class ConcurrencyTests(unittest.TestCase):
         invoice = save(draft)[1]["invoice"]["id"]
         # Large enough to show that a repeated attempt has the whole body.
         content = b"%PDF-1.7 " + bytes(5_000_000)
-        replies = together(*[lambda: upload_when_free(draft["document"], invoice, content)] * REQUESTS)
+        replies = together(*[lambda: upload(draft["document"], invoice, content)] * REQUESTS)
         self.assertEqual(replies, [(200, replies[0][1])] * REQUESTS)
         self.assertEqual(bills(draft)[0]["attachments"], [replies[0][1]["attachment"]])
 

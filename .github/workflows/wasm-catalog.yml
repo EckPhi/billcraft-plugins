@@ -145,7 +145,7 @@ jobs:
 
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, test-packages]
+    needs: [build, test-packages, test-erp-transfer]
     runs-on: ubuntu-latest
     concurrency:
       group: billcraft-catalog-publication

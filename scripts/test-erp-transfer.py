@@ -32,11 +32,12 @@ LOST_REPLY = 12
 
 
 class Proxy:
-    """Stands in for the HTTPS proxy of the ERP. It can lose the reply to a request that the ERP has handled."""
+    """Stands in for the HTTPS proxy of the ERP. It can lose the reply to a request that the ERP has carried out."""
 
     def __init__(self, target):
         self.requests = []
-        self.lose = {}
+        # Seconds to wait before losing the first successful reply of a path, and the replies lost so far.
+        self.lose, self.lost = {}, {}
         proxy, opener = self, build_opener(ProxyHandler({}), erp_server.NoRedirect)
 
         class Handler(BaseHTTPRequestHandler):
@@ -55,9 +56,10 @@ class Proxy:
                 except HTTPError as error:
                     with error:
                         status, reply = error.code, error.read()
-                wait = proxy.lose.pop(path, None)
-                if wait is not None:
-                    time.sleep(wait)
+                # After an error the ERP has stored nothing, so BillCraft gets that reply.
+                if status == 200 and path in proxy.lose:
+                    proxy.lost[path] = json.loads(reply)
+                    time.sleep(proxy.lose.pop(path))
                     self.close_connection = True
                     return
                 self.send_response(status)
@@ -197,7 +199,7 @@ def run(transfer):
     proxy.lose = {paths["upsert_invoice"]: LOST_REPLY, paths["attach_original"]: 0}
     other, digest = transfer.add_invoice(second, tag)
     view = transfer.send(other)
-    check("lost replies", proxy.lose, {})
+    check("successful writes without a reply", set(proxy.lost), {paths["upsert_invoice"], paths["attach_original"]})
     if not proxy.keys(paths["lookup_invoice_write"]):
         raise packages.CheckFailed("BillCraft did not look up the draft after the timeout")
     for name in ("upsert_invoice", "attach_original"):
@@ -205,6 +207,8 @@ def run(transfer):
     # This fails if there are two.
     found = transfer.in_erp(other, second)
     check("draft after a timeout", (found["id"], [file["sha256"] for file in found["attachments"]]), (view["record"], [digest]))
+    stored = (proxy.lost[paths["upsert_invoice"]]["invoice"]["id"], proxy.lost[paths["attach_original"]]["attachment"])
+    check("records of the lost replies", stored, (found["id"], found["attachments"][0]))
     print("timeout without a duplicate: passed", flush=True)
 
     record = transfer.in_erp(document, first)["id"]
