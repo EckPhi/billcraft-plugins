@@ -1,0 +1,23 @@
+name: Odoo server module
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/odoo-server.yml
+      - docs/erp-server-protocol.md
+      - scripts/test-erp-server.py
+      - server/odoo-community/**
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test the module in a disposable Odoo
+        run: server/odoo-community/dev/test.sh

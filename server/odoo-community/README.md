@@ -1,0 +1,106 @@
+# BillCraft Connector for Odoo Community 18.0
+
+This Odoo module serves the [ERP server protocol](../../docs/erp-server-protocol.md) that BillCraft's
+**Odoo Community** adapter uses. BillCraft can create and update draft vendor bills, attach the original
+PDF, and read bills, vendors and analytic accounts. The module cannot post a bill, register a payment or
+create a bank account.
+
+Tested with Odoo Community `18.0-20261215`, PostgreSQL 16.16 and the modules that `account` installs. Other
+versions and Odoo Enterprise are not tested.
+
+## Install
+
+1. Copy the folder `billcraft_connector` into a directory of Odoo's `addons_path` and restart Odoo.
+2. Enable developer mode, select **Apps → Update Apps List**, and install **BillCraft Connector**.
+3. Serve Odoo over HTTPS through a reverse proxy, and set `proxy_mode = True`. The proxy must send
+   `X-Forwarded-Host` and `X-Forwarded-Proto`. Without them, bills have no link in BillCraft.
+4. Allow request bodies of at least 25 MiB in the proxy, for example with `client_max_body_size 26m;` in
+   nginx. The module's own limit replaces `web.max_file_upload_size` for its upload.
+5. If the server has several databases, set `dbfilter` so that the address selects exactly one. Otherwise
+   Odoo answers with 404.
+
+## Service account
+
+Create an internal user for BillCraft:
+
+- Groups: only **BillCraft Connector** (`billcraft_connector.group_connector`), which includes **Internal
+  User**. It can read journals, accounts, fiscal positions and analytic accounts, and can write vendor
+  bills. It cannot use Odoo's **Confirm** action, see payments or customer invoices, or change vendors.
+- Allowed companies: only those that BillCraft may use.
+- API key: sign in as this user and create one in **Preferences → Account Security**. Note its expiry
+  date. BillCraft disables the connection when Odoo rejects the key.
+
+The group is enough for Odoo's `account` module. Another module can read its own records when a bill is
+created. If BillCraft then reports missing rights, give the account read access to those records. Odoo's
+own **Invoicing** group would also work, but lets the account post and pay bills.
+
+An Odoo API key also opens Odoo's general external API with the rights of its user. There, the account can
+change any draft vendor bill in its companies, but it cannot post, cancel or reset a bill, or change a posted
+one. Keep the key as safe as a password.
+
+In BillCraft, enter the address, the API key, and as the company the ID of the company in Odoo. The ID is in
+the address of the company's page, for example `1`.
+
+## How values map
+
+| BillCraft | Odoo |
+| --- | --- |
+| Company | The company with this ID |
+| Vendor | A contact that is a company or a person. Contacts and addresses below a company are not listed, and a bill for one of them counts as a bill of the company |
+| Tags | Analytic accounts, with 100% of the line each |
+| Document ID, service period, payment details | Tab **BillCraft** on the bill |
+| Invoice number | Bill reference |
+| Invoice date | Bill date |
+| Posting date | Accounting date. Without one, the invoice date |
+| Due date | Due date, without a payment term. Without one, the vendor's payment term applies, or the date stays empty |
+| Total | One bill line with the account that Odoo suggests |
+| Original PDF | Private attachment |
+
+- **Taxes:** The line gets a purchase tax only if the invoice has one tax rate, the company has exactly one
+  active purchase tax with this percentage, the vendor's fiscal position keeps it, and Odoo calculates the
+  reviewed amounts from it. Otherwise the line contains the gross total without a tax, and the reviewed
+  subtotal and taxes are shown in the **BillCraft** tab. Choose the tax there before posting. This is the
+  normal case with the German and Austrian charts of accounts, which have several taxes for each rate.
+- **Tags:** Accounts of different analytic plans can be combined. Two accounts of the same plan are refused
+  with 400, because Odoo would need a percentage for each and nobody reviewed one. Subplans count as their
+  main plan. Odoo's analytic distribution models are not applied.
+- **Currencies:** The currency must be active and have an exchange rate on or before the invoice date.
+  Amounts can have at most 15 digits before the decimal point.
+- **Updates:** BillCraft can only update a draft that nobody has changed since it last read it. An account
+  or label that a person set on the line is kept. If the bill has several lines, one line replaces them.
+- **Reading back:** BillCraft gets the current values from Odoo. The reviewed subtotal and taxes are only
+  returned while the bill has the same total and no tax in Odoo.
+- **Archived records:** An archived vendor or analytic account counts as missing.
+
+## Not supported
+
+- Bank statement lines, reconciliations and bank coverage. The adapter reports them as unsupported.
+- Credit notes and receipts. BillCraft neither creates nor finds them.
+- Invoice lines, products and split amounts.
+- A warning about another bill with the same reference. Odoo shows it on the bill, and BillCraft searches
+  for the number before it sends an invoice.
+
+## Upgrade and uninstall
+
+To upgrade, replace the folder, restart Odoo, and upgrade the module in **Apps** or with
+`odoo -d <database> -u billcraft_connector --stop-after-init`.
+
+Uninstalling keeps the bills and attached files, but deletes the values in the **BillCraft** tab, including the
+document IDs, and the replies saved for each key. After a new installation, BillCraft finds the old bills only
+by their number. Finish or cancel all pending transfers first.
+
+## Failures
+
+The replies contain only a short reason. Odoo's log has the complete message. If two requests create a bill
+for the same document at the same moment, the log also shows a violated constraint
+(`account_move_billcraft_document_unique`). This is expected, and one bill remains.
+
+## Development
+
+The scripts need Docker, Python 3 and `openssl`:
+
+```bash
+dev/test.sh                    # all tests, in a disposable Odoo
+dev/start.sh /tmp/odoo.json    # Odoo with synthetic data, for scripts/test-erp-server.py
+dev/stop.sh /tmp/odoo.json     # removes its containers, volumes and network
+```
