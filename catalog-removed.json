@@ -1,5 +1,7 @@
 [
   "billcraft-email",
   "billcraft-folder",
-  "billcraft-webhook"
+  "billcraft-webhook",
+  "gisa-v1@0.1.1",
+  "gisa-v1@0.1.2"
 ]

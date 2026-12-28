@@ -136,6 +136,14 @@ class Session:
     def call(self, method, path, body=None):
         return call(self.client, method, path, body)
 
+    def new_organization(self):
+        """Return a session for a new organization, which has its own activation and lookup allowance."""
+        organization = self.call("POST", "/api/orgs", {"name": "Second organization"})["id"]
+        client = self.client.for_organization(organization)
+        document = add_document(client)
+        call(client, "POST", "/api/documents/status", {"ids": [document], "status": "pending"})
+        return Session(client, self.service, self.plugin, self.entry_id, document)
+
     def destination(self, fields):
         """Every delivery gets its own destination, so an earlier result cannot affect it."""
         # Without `manual_only`, BillCraft would also send the document when it is accepted again.
@@ -183,15 +191,23 @@ class Session:
         actual = {key: value for key, value in record.items() if key != "timestamp" and value is not None}
         check(f"{what}: result", actual, expected)
 
-    def activate(self, **approvals):
-        """BillCraft 2.8.0 rejects unknown fields, so pass the ones for contract version 2 only if needed."""
+    def activation(self, **approvals):
+        """BillCraft 2.8.0 rejects unknown fields, so pass the ones for terms and contract version 2 only if needed."""
         providers = self.call("GET", "/api/supplier-providers")
         provider = next((entry for entry in providers if entry["id"] == self.entry_id), None)
         if provider is None:
             raise CheckFailed("BillCraft does not list the package as a supplier provider")
-        self.call("PUT", f"/api/supplier-providers/{self.entry_id}", {
+        return f"/api/supplier-providers/{self.entry_id}", {
             "enabled": True, "allow_transient_evidence": True, "monthly_limit": None,
-            "package_revision": provider["package_revision"], **approvals})
+            "package_revision": provider["package_revision"], **approvals}
+
+    def activate(self, **approvals):
+        self.call("PUT", *self.activation(**approvals))
+
+    def expect_terms_required(self):
+        status, reply = self.client.request("PUT", *self.activation())
+        if status != 400 or "terms" not in str(reply):
+            raise CheckFailed(f"activation without accepting the terms: got status {status}: {reply}")
 
     def look_up(self, what, seller, replies, requests):
         self.service.prepare(*replies)
@@ -301,13 +317,35 @@ def test_gisa(session):
         <GISAZahl>123</GISAZahl><Inhaber><JurPerson><Firmenname>Example &amp; Co</Firmenname>
         <FBNummer>123456a</FBNummer></JurPerson></Inhaber><Standort><Strasse>Example Lane</Strasse>
         <Hausnummer>12</Hausnummer><PLZ>4020</PLZ><Ort>Linz</Ort></Standort></Gewerbe></GewerbeResponse>"""
-    session.activate()
+    session.expect_terms_required()
+    session.activate(accept_terms=True)
     session.lookup("match", seller, (200, match), request, "candidates", [{
         "id": "123", "holder": "123456a", "fields": {
             "identifier": "000123", "legal_name": "Example & Co", "trade_location": "Example Lane 12, 4020 Linz"}}])
+
+    def look_up_trade(what, number, reply, holder):
+        session.lookup(what, {**seller, "identifier": {"namespace": "gisa", "value": number}},
+                       (200, reply.replace("<GISAZahl>123<", f"<GISAZahl>{number}<").replace("Linz", "Leonding")),
+                       {**request, "body": request["body"].replace("000123", number)}, "candidates", [{
+                           "id": number, "holder": holder, "fields": {
+                               "identifier": number, "legal_name": "Example & Co",
+                               "trade_location": "Example Lane 12, 4020 Leonding"}}])
+
+    # Another trade with the same Firmenbuch number is a separate record.
+    look_up_trade("second trade of the same holder", "456", match, "123456a")
+    # GISA sends missing values as empty elements.
+    look_up_trade("trade without a Firmenbuch number", "789",
+                  match.replace("<FBNummer>123456a</FBNummer>", "<FBNummer/>"), None)
+    session.lookup("inactive trade", seller,
+                   (200, "<GewerbeResponse><Status><Code>1</Code></Status></GewerbeResponse>"),
+                   request, "inactive")
     session.lookup("no result", seller,
                    (200, "<GewerbeResponse><Status><Code>2</Code></Status></GewerbeResponse>"),
                    request, "no_result")
+    # The package allows six lookups per minute for each organization, which also accepts the terms itself.
+    session = session.new_organization()
+    session.expect_terms_required()
+    session.activate(accept_terms=True)
     session.lookup("server error", seller, (500, "down"), request, "service_error")
     session.lookup("malformed reply", seller, (200, "<html/>"), request, "service_error")
 
@@ -353,7 +391,8 @@ def test_firmenbuch(session):
 
 
 def test_vies(session):
-    [organization] = session.call("GET", "/api/orgs")
+    # Other scenarios may have added organizations after the first one.
+    organization = session.call("GET", "/api/orgs")[0]
     session.call("PATCH", f"/api/orgs/{organization['id']}", {"vat_number": "ATU 0000 0009"})
     details = ["legal_name", "street", "postal_code", "city", "company_type"]
     session.activate(accept_terms=True, approved_fields={"match_fields": details, "requester_vat": True})
