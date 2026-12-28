@@ -270,6 +270,8 @@ impl Records<'_> {
 
     fn summary(&self, kind: &Value, found: &Value) -> Result<Value, Failure> {
         let mut summary = pick(found, &["label", "detail", "url"]);
+        summary["label"] = plain(&found["label"]);
+        summary["detail"] = plain(&found["detail"]);
         summary["record"] = self.id(kind, &found["id"])?;
         Ok(summary)
     }
@@ -288,6 +290,7 @@ impl Records<'_> {
                 "payment",
             ],
         );
+        content["invoice_number"] = plain(&found["invoice_number"]);
         content["taxes"] = list(&found["taxes"])?.clone().into();
         content["vendor"] = optional(&found["vendor"], |id| self.id(&json!("vendor"), id))?;
         content["tags"] = list(&found["tags"])?
@@ -311,6 +314,20 @@ fn pick(from: &Value, names: &[&str]) -> Value {
         .map(|name| ((*name).to_owned(), from[*name].clone()))
         .collect::<Map<_, _>>()
         .into()
+}
+
+/// Text as BillCraft accepts it: a space for each control character, and null if nothing is left.
+/// It would refuse the whole reply for one such record, for example from an import.
+fn plain(value: &Value) -> Value {
+    let Some(text) = value.as_str() else {
+        return value.clone();
+    };
+    let text = text.replace(char::is_control, " ");
+    if text.trim().is_empty() {
+        Value::Null
+    } else {
+        text.into()
+    }
 }
 
 fn list(value: &Value) -> Result<&Vec<Value>, Failure> {
@@ -484,6 +501,35 @@ mod tests {
             sent[0]["query"],
             json!({"company": "ACME", "document": "d1", "invoice_number": "R-1"})
         );
+    }
+
+    #[test]
+    fn control_characters_and_blank_text_do_not_spoil_a_reply() {
+        for (text, expected) in [("R\t1", json!("R 1")), (" \n", Value::Null)] {
+            let mut found = snapshot();
+            found["invoice_number"] = text.into();
+            let mut content = contract_snapshot();
+            content["content"]["invoice_number"] = expected.clone();
+            let read =
+                json!({"operation": "read_invoice", "input": {"invoice": record("invoice", "i1")}});
+            let (reply, _) = ask(read, Value::Null, &[ok(json!({"invoice": found}))]);
+            assert_eq!(reply, data("read_invoice", content));
+
+            let item = json!({"id": "v1", "label": "A\tB", "detail": text, "url": null});
+            let (reply, _) = ask(
+                json!({"operation": "search_records", "input": {"kind": "vendor", "text": ""}}),
+                Value::Null,
+                &[ok(json!({"items": [item], "next_cursor": null}))],
+            );
+            let item = json!({"record": record("vendor", "v1"), "label": "A B", "detail": expected, "url": null});
+            assert_eq!(
+                reply,
+                data(
+                    "search_records",
+                    json!({"items": [item], "next_cursor": null})
+                )
+            );
+        }
     }
 
     #[test]

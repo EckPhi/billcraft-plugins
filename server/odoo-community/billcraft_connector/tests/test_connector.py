@@ -7,7 +7,7 @@ import hashlib
 from unittest.mock import patch
 
 from odoo import Command, fields
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.sql_db import TestCursor
 from odoo.tests import HttpCase, tagged
 from odoo.tools import config, mute_logger
@@ -339,6 +339,45 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.update(bill, draft, tags=[str(self.house_a.id)])
         self.assertEqual((bill.invoice_line_ids.tax_ids, bill.amount_total), (ambiguous, 120.10))
         self.update(bill, draft, total=self.money("99.00"), subtotal=None, taxes=[], status=409)
+
+    def test_a_new_vendor_gets_its_own_tax(self):
+        position = self.env["account.fiscal.position"].create({"name": "Abroad", "tax_ids": [
+            Command.create({"tax_src_id": self.tax.id, "tax_dest_id": self._tax(0).id})]})
+        abroad, neighbour = self.env["res.partner"].create([
+            {"name": "Abroad", "is_company": True, "property_account_position_id": position.id},
+            {"name": "Neighbour", "is_company": True}])
+        draft = self.draft(**self.taxed())
+        bill = self.send(draft)
+        self.update(bill, draft, vendor=str(neighbour.id))
+        self.assertEqual(bill.invoice_line_ids.tax_ids, self.tax)
+        found = self.update(bill, draft, vendor=str(abroad.id))
+        self.assertFalse(bill.invoice_line_ids.tax_ids)
+        self.assertEqual({name: found[name] for name in ("total", "subtotal", "taxes")}, self.taxed())
+        found = self.update(bill, draft)
+        self.assertEqual((bill.invoice_line_ids.tax_ids, found["taxes"]), (self.tax, self.taxed()["taxes"]))
+        # A person's choice is not replaced.
+        bill.invoice_line_ids.tax_ids = self._tax(20, description="Not deductible")
+        self.update(bill, draft, vendor=str(abroad.id), status=409)
+
+    def test_the_accounting_date_follows_the_invoice_date_until_a_person_changes_it(self):
+        draft = self.draft(invoice_date="2026-10-01", due_date="2026-12-30")
+        bill = self.send(draft)
+        self.assertEqual(self.update(bill, draft, invoice_date="2026-11-03")["posting_date"], "2026-11-03")
+        bill.date = "2026-11-20"
+        self.assertEqual(self.update(bill, draft, invoice_date="2026-11-05")["posting_date"], "2026-11-20")
+        found = self.update(bill, draft, invoice_date="2026-11-06", posting_date="2026-11-07")
+        self.assertEqual(found["posting_date"], "2026-11-07")
+
+    def test_a_service_period_cannot_end_before_it_starts(self):
+        bill = self.create_bill()
+        with self.assertRaises(ValidationError):
+            bill.write({"billcraft_service_from": "2026-12-02", "billcraft_service_through": "2026-12-01"})
+
+    def test_a_negative_tax_has_no_rate(self):
+        bill = self.create_bill(total=self.money("95.00"))
+        bill.invoice_line_ids.write({"price_unit": 100, "tax_ids": [Command.set(self._tax(-5).ids)]})
+        self.assertEqual(self.read(bill)["taxes"], [
+            {"rate": None, "taxable": self.money("100.00"), "amount": self.money("-5.00")}])
 
     def test_chosen_payment_terms_dates_and_contacts_are_kept(self):
         draft = self.draft()

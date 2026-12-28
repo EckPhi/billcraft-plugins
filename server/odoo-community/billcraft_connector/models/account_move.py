@@ -5,7 +5,7 @@ from decimal import Decimal
 from werkzeug.exceptions import BadRequest, Conflict
 
 from odoo import Command, api, fields, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 
 from .. import records
 
@@ -43,6 +43,14 @@ class AccountMove(models.Model):
         ("billcraft_document_unique", "UNIQUE(company_id, billcraft_document)",
          "The company already has a bill for this BillCraft document."),
     ]
+
+    @api.constrains("billcraft_service_from", "billcraft_service_through")
+    def _check_billcraft_service_period(self):
+        # BillCraft would refuse every reply that contains the bill.
+        for move in self:
+            start, end = move.billcraft_service_from, move.billcraft_service_through
+            if start and end and start > end:
+                raise ValidationError(self.env._("The service period ends before it starts."))
 
     @api.depends("billcraft_payment", "billcraft_tax_summary")
     def _compute_billcraft_reviewed(self):
@@ -160,9 +168,10 @@ class AccountMove(models.Model):
                 difference = abs(recorded.pop() - sum(base_lines.mapped("balance")))
                 if company_currency.compare_amounts(difference, company_currency.rounding * len(base_lines)) > 0:
                     base = None
-            # The rate is only in the tax's settings, which can have changed since.
+            # The rate is only in the tax's settings, which can have changed since. BillCraft has no negative
+            # rates, as for a withholding tax. The amount still shows the sign.
             rate = None
-            if (base is not None and tax.amount_type == "percent"
+            if (base is not None and tax.amount_type == "percent" and tax.amount >= 0
                     and currency.compare_amounts(base * tax.amount / 100, amount) == 0):
                 rate = f"{Decimal(str(tax.amount)).normalize():f}"
             result.append({"rate": rate, "taxable": None if base is None else _money(base, currency),
@@ -229,11 +238,14 @@ class AccountMove(models.Model):
             values["partner_id"] = vendor.id
         if self.currency_id != currency:
             values["currency_id"] = currency.id
+        # Odoo requires an accounting date. Without a reviewed one it follows the invoice date, until a person
+        # enters another. Always set together with the invoice date, because Odoo would calculate it again.
+        follows = not self or self.date == self.invoice_date
         if self.invoice_date != draft["invoice_date"]:
             values["invoice_date"] = draft["invoice_date"]
-        if draft["posting_date"] or not self:
-            # Odoo requires a date.
-            values["date"] = draft["posting_date"] or draft["invoice_date"]
+            values["date"] = draft["invoice_date"] if follows else self.date
+        if draft["posting_date"]:
+            values["date"] = draft["posting_date"]
         due, term = draft["due_date"], self.invoice_payment_term_id
         if not self and not due:
             term = vendor.property_supplier_payment_term_id
@@ -253,6 +265,13 @@ class AccountMove(models.Model):
         summary = self._billcraft_summary(draft, vendor, currency)
         lines = self.invoice_line_ids.filtered(lambda line: line.display_type == "product")
         same_amounts = lines and self._billcraft_has_amounts(summary)
+        old_vendor = self.commercial_partner_id
+        if same_amounts and old_vendor != vendor and (lines.tax_ids or len(lines) == 1):
+            # Another tax can apply to the new vendor.
+            tax = self._billcraft_tax(draft, vendor, currency)
+            if lines.tax_ids not in (tax, self._billcraft_tax(draft, old_vendor, currency)):
+                raise Conflict("A person has chosen a tax.")
+            same_amounts = lines.tax_ids == tax
         same_tags = lines and {str(tag) for tag in lines.distribution_analytic_account_ids.ids} == draft["tags"]
         if len(lines) > 1 and not (same_amounts and same_tags):
             raise Conflict("A person has split the bill into several lines.")

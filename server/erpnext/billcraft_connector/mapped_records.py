@@ -1,6 +1,5 @@
 """Suppliers and cost centers, addressed by an ID that survives a rename."""
 
-import base64
 import uuid
 
 import frappe
@@ -46,10 +45,10 @@ def search(company, kind, text, cursor):
     filters = usable(doctype, company)
     if cursor:
         try:
-            after = base64.b64decode(cursor, altchars=b"-_", validate=True).decode()
+            after = str(uuid.UUID(cursor))
         except ValueError:
             raise Refused(400, "The cursor is invalid.")
-        filters.append(["name", ">", after])
+        filters.append(["billcraft_id", ">", after])
     if text:
         # get_list cannot escape wildcards, so it only decides which matches the account may see.
         columns = [label, "tax_id"] if doctype == "Supplier" else [label]
@@ -60,12 +59,15 @@ def search(company, kind, text, cursor):
         )
         # An empty name matches nothing.
         filters.append(["name", "in", matches or [""]])
+    # Records that were written past Frappe's hooks need an ID first, because the pages follow it.
+    for name in frappe.db.sql_list(f"select name from `tab{doctype}` where ifnull(billcraft_id, '') = ''"):
+        record_id(doctype, name)
+    # Unlike the name, the ID stays the same if someone renames a record between two pages.
     found = rows(doctype, label, filters, PAGE + 1)
     page = found[:PAGE]
-    last = page[-1].name if len(found) > PAGE else None
     return {
         "items": [summary(doctype, row) for row in page],
-        "next_cursor": last and base64.urlsafe_b64encode(last.encode()).decode(),
+        "next_cursor": page[-1].billcraft_id if len(found) > PAGE else None,
     }
 
 
@@ -124,11 +126,11 @@ def barred(company):
 
 
 def rows(doctype, label, filters, limit):
-    fields = ["name", f"{label} as label"]
+    fields = ["name", "billcraft_id", f"{label} as label"]
     if doctype == "Supplier":
         fields.append("tax_id")
     return frappe.get_list(
-        doctype, filters=filters, fields=fields, order_by="name asc", limit_page_length=limit
+        doctype, filters=filters, fields=fields, order_by="billcraft_id asc", limit_page_length=limit
     )
 
 

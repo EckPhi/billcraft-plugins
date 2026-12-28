@@ -638,6 +638,25 @@ class NativeTests(unittest.TestCase):
             self.assertEqual([item["label"] for item in reply["items"]], [expected])
         self.refused(400, send("search", {"company": SETTINGS["company"], "kind": "vendor", "text": "", "cursor": "ä"}))
 
+    def test_a_rename_between_pages_hides_and_repeats_nothing(self):
+        prefix = new("Paged")
+        suppliers = [admin.insert("Supplier", supplier_name=f"{prefix} {number:02}") for number in range(30)]
+        self.commit()
+        query = {"company": SETTINGS["company"], "kind": "vendor", "text": prefix}
+        first = send("search", query)[1]
+        seen = [item["id"] for item in first["items"]]
+        self.assertEqual(len(seen), 25)
+        # In the order of the names, the first moves behind the cursor and the second before it.
+        returned = next(doc for doc in suppliers if doc.billcraft_id in seen)
+        unseen = next(doc for doc in suppliers if doc.billcraft_id not in seen)
+        frappe.rename_doc("Supplier", returned.name, f"zzz {returned.name}", force=True)
+        frappe.rename_doc("Supplier", unseen.name, f"000 {unseen.name}", force=True)
+        self.commit()
+        last = send("search", {**query, "cursor": first["next_cursor"]})[1]
+        seen += [item["id"] for item in last["items"]]
+        self.assertIsNone(last["next_cursor"])
+        self.assertCountEqual(seen, [doc.billcraft_id for doc in suppliers])
+
     def test_numbers_match_despite_stored_spaces(self):
         _, sent = self.create()
         number = new("Spaced")

@@ -97,7 +97,8 @@ be null. `url` is null or an HTTPS link on the ERP's own address.
 A snapshot has `id`, `revision`, `state` (`draft`, `posted`, `cancelled`), `document`, `url`, `vendor`, `tags`
 (record IDs), `invoice_number`, `invoice_date`, `posting_date`, `due_date`, `service_period`, `total`,
 `subtotal`, `taxes`, `payment` and `attachments` (`[{"id", "sha256"}]`). Send null for a value that the ERP does
-not have, and an empty list for lists.
+not have, and an empty list for lists. A tax rate is never negative: for a withholding tax, send null and the signed
+amount. A service period never ends before it starts. BillCraft refuses the whole reply for one invalid invoice.
 
 `revision` changes whenever one of these values except `url` and `attachments` changes. It stays the same
 for anything else, such as a comment or an upload. A digest of the values meets both.
@@ -108,5 +109,5 @@ for anything else, such as a comment or an upload. A digest of the values meets 
   with the same number, with the basis `invoice_number`. Ignore case and surrounding spaces in the
   number. With `vendor`, the second kind must be from that vendor. List each invoice once, `document` matches first,
   and at most 50.
-- `search_records` returns up to 25 records whose label or tax number contains `text`, in a stable
-  order. Empty text lists all of them. `next_cursor` is an opaque string, or null on the last page.
+- `search_records` returns up to 25 records whose label or tax number contains `text`, in an order that
+  a rename does not change, such as by ID. Empty text lists all of them. `next_cursor` is an opaque string, or null on the last page.
