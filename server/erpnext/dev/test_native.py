@@ -646,7 +646,9 @@ class NativeTests(unittest.TestCase):
         first = send("search", query)[1]
         seen = [item["id"] for item in first["items"]]
         self.assertEqual(len(seen), 25)
-        # In the order of the names, the first moves behind the cursor and the second before it.
+        # The best matches come first, here in the order of the names.
+        self.assertEqual([item["label"] for item in first["items"]], [f"{prefix} {number:02}" for number in range(25)])
+        # By name, the first would move behind the cursor and the second before it.
         returned = next(doc for doc in suppliers if doc.billcraft_id in seen)
         unseen = next(doc for doc in suppliers if doc.billcraft_id not in seen)
         frappe.rename_doc("Supplier", returned.name, f"zzz {returned.name}", force=True)
@@ -656,6 +658,26 @@ class NativeTests(unittest.TestCase):
         seen += [item["id"] for item in last["items"]]
         self.assertIsNone(last["next_cursor"])
         self.assertCountEqual(seen, [doc.billcraft_id for doc in suppliers])
+
+    def test_the_closest_records_come_first(self):
+        text = new("Close")
+        exact, start = f"{text} Ltd", f"{text} Ltd & Sons"
+        for number in range(26):
+            admin.insert("Supplier", supplier_name=f"A{number:02} {text} Ltd")
+        numbered = admin.insert("Supplier", supplier_name=new("Zed"), tax_id=exact)
+        for name in (start, exact):
+            admin.insert("Supplier", supplier_name=name)
+        self.commit()
+        query = {"company": SETTINGS["company"], "kind": "vendor", "text": exact.lower()}
+        labels, cursor = [], None
+        while True:
+            page = send("search", {**query, **({"cursor": cursor} if cursor else {})})[1]
+            labels += [item["label"] for item in page["items"]]
+            cursor = page["next_cursor"]
+            if not cursor:
+                break
+        self.assertEqual(labels[:4], [exact, numbered.supplier_name, start, f"A00 {text} Ltd"])
+        self.assertEqual((len(labels), len(set(labels))), (29, 29))
 
     def test_numbers_match_despite_stored_spaces(self):
         _, sent = self.create()

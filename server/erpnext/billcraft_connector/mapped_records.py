@@ -41,14 +41,21 @@ def record_id(doctype, name):
 
 
 def search(company, kind, text, cursor):
+    """The best matches first, and then the others by ID.
+
+    The cursor holds the last ID, if any, and the IDs of the first page. So a rename between two pages
+    neither hides nor repeats a record.
+    """
     doctype, label = kind_of(kind)
     filters = usable(doctype, company)
+    after, first = "", []
     if cursor:
         try:
-            after = str(uuid.UUID(cursor))
+            after, *first = cursor.split(",")
+            after, first = after and str(uuid.UUID(after)), [str(uuid.UUID(id)) for id in first]
         except ValueError:
             raise Refused(400, "The cursor is invalid.")
-        filters.append(["billcraft_id", ">", after])
+        filters += [["billcraft_id", ">", after], ["billcraft_id", "not in", first or [""]]]
     if text:
         # get_list cannot escape wildcards, so it only decides which matches the account may see.
         columns = [label, "tax_id"] if doctype == "Supplier" else [label]
@@ -59,16 +66,27 @@ def search(company, kind, text, cursor):
         )
         # An empty name matches nothing.
         filters.append(["name", "in", matches or [""]])
-    # Records that were written past Frappe's hooks need an ID first, because the pages follow it.
+    # Records that were written past Frappe's hooks need an ID first, because the cursor contains it.
     for name in frappe.db.sql_list(f"select name from `tab{doctype}` where ifnull(billcraft_id, '') = ''"):
         record_id(doctype, name)
-    # Unlike the name, the ID stays the same if someone renames a record between two pages.
-    found = rows(doctype, label, filters, PAGE + 1)
+    found = rows(doctype, label, filters, PAGE + 1 if cursor else 0)
+    if not cursor:
+        found.sort(key=lambda row: closeness(text, row.label or row.name, row.get("tax_id")))
     page = found[:PAGE]
+    if cursor:
+        after = page[-1].billcraft_id if page else after
+    else:
+        first = [row.billcraft_id for row in page]
     return {
         "items": [summary(doctype, row) for row in page],
-        "next_cursor": page[-1].billcraft_id if len(found) > PAGE else None,
+        "next_cursor": ",".join([after, *first]) if len(found) > PAGE else None,
     }
+
+
+def closeness(text, label, number):
+    """Sorts equal values first, then those that start with the text, and then by label."""
+    text, values = text.casefold(), [(value or "").casefold() for value in (label, number)]
+    return text not in values, not any(value.startswith(text) for value in values), values[0]
 
 
 def resolve(company, kind, ids):

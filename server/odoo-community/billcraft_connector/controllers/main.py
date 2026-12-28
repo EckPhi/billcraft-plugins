@@ -169,21 +169,29 @@ class BillcraftController(http.Controller):
         env = env_for(query("company"))
         kind = query("kind")
         domain = records.domain(env, kind)
+        # The best matches come first, and then the others by ID. The cursor holds the last ID, if any, and
+        # the IDs of the first page. So a rename between two pages neither hides nor repeats a record.
+        after, first = 0, []
         if text := clean(request.httprequest.args.get("text", "")).strip():
             pattern = escape_psql(text)
             if kind == "vendor":
                 domain += ["|", ("vat", "ilike", pattern)]
             domain.append(("name", "ilike", pattern))
+        Model = env[records.MODELS[kind]]
         if "cursor" in request.httprequest.args:
-            after = records.number(query("cursor"))
-            if not after:
+            last, *shown = query("cursor").split(",")
+            after, first = records.number(last), [records.number(found) for found in shown]
+            if not first or 0 in first or (last != "0" and not after):
                 raise BadRequest("Invalid cursor.")
-            domain.append(("id", ">", after))
-        # The ID is the only order that a rename does not change.
-        found = env[records.MODELS[kind]].search(domain, order="id", limit=PAGE + 1)
-        page = found[:PAGE]
+            found = Model.search([*domain, ("id", ">", after), ("id", "not in", first)], order="id", limit=PAGE + 1)
+            page = found[:PAGE]
+            after = page[-1:].id or after
+        else:
+            found = Model.search(domain, order="id").sorted(lambda record: records.closeness(text, record))
+            page = found[:PAGE]
+            first = page.ids
         return reply({"items": [records.describe(record) for record in page],
-                      "next_cursor": str(page[-1].id) if len(found) > PAGE else None})
+                      "next_cursor": ",".join(map(str, [after, *first])) if len(found) > PAGE else None})
 
     @route("records", "POST")
     def records(self, **_query):

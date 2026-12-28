@@ -72,7 +72,8 @@ the address of the company's page, for example `1`.
 - **Updates:** BillCraft can only update a draft that has not changed since it last read it. It keeps
   accounts, labels, split lines, analytic percentages, taxes, payment terms and accounting dates that a
   person has entered. It refuses the update with 409 if a new total, tax, tag or due date does not fit them.
-  Without a due date in the update, Odoo's current one stays. Without a posting date, the accounting date
+  If the due date was removed in BillCraft, it is removed in Odoo, or calculated from the vendor's payment
+  term. A due date that a person has entered stays. Without a posting date, the accounting date
   follows the invoice date until a person enters another one. A new vendor can get another tax.
 - **Reading back:** BillCraft gets the current values from Odoo. It gets the reviewed subtotal and taxes
   only while the bill is a draft with the same vendor and total and without a tax in Odoo. The **BillCraft**

@@ -33,6 +33,8 @@ class AccountMove(models.Model):
     billcraft_document = fields.Char("BillCraft Document", readonly=True, copy=False)
     billcraft_service_from = fields.Date("Service From", copy=False)
     billcraft_service_through = fields.Date("Service Through", copy=False)
+    # Tells whether the bill's due date comes from BillCraft or from a person.
+    billcraft_due_date = fields.Date("Reviewed Due Date", readonly=True, copy=False)
     # Evidence from the reviewed document. Nothing in Odoo pays or books from it.
     billcraft_payment = fields.Json("Reviewed Payment Details", readonly=True, copy=False)
     # Only set if the bill was created without an Odoo tax: {"vendor", "total", "subtotal", "taxes"}
@@ -230,6 +232,7 @@ class AccountMove(models.Model):
             "ref": draft["invoice_number"],
             "billcraft_service_from": period["from"],
             "billcraft_service_through": period["through"],
+            "billcraft_due_date": draft["due_date"] or False,
             "billcraft_payment": draft["payment"] or False,
             **self._billcraft_lines(draft, vendor, currency),
         }
@@ -247,7 +250,9 @@ class AccountMove(models.Model):
         if draft["posting_date"]:
             values["date"] = draft["posting_date"]
         due, term = draft["due_date"], self.invoice_payment_term_id
-        if not self and not due:
+        # A reviewed date replaces the vendor's payment term, so a term on the bill explains the date instead.
+        removed = not term and self.billcraft_due_date and self.billcraft_due_date == self.invoice_date_due
+        if not due and (not self or removed):
             term = vendor.property_supplier_payment_term_id
             values["invoice_payment_term_id"] = term.id
             if not term:
