@@ -187,7 +187,13 @@ class Transfer:
 
         self.accountant("bank_undo_command", bank["booking"])
         self.call("POST", "/api/erp-bank/refresh", fields)
-        self.wait(path, lambda view: view["status"] == "unknown" and view["doubt"] == "coverage")
+        allocation = paid["payments"][0]["allocation"]
+        retracted = self.wait(path, lambda view: view["status"] == "unknown" and any(
+            row["allocation"] == allocation and row["standing"] == "retracted" for row in view["payments"]))
+        check("no bank-confirmed payment after undo", retracted["paid"]["amount"], "0.00")
+        # Undoing a match can leave the ERP payment in place, as it does in ERPNext.
+        if retracted["doubt"] not in {"coverage", "unconfirmed"}:
+            raise packages.CheckFailed(f"Unexpected payment status after retraction: {retracted['doubt']}")
 
 
 def run(transfer):
