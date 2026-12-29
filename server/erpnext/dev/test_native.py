@@ -183,9 +183,7 @@ class NativeTests(unittest.TestCase):
         admin.post(sent["id"])
         invoice = self.doc(sent)
         account = admin.create_bank_account(invoice.company, new("USD Bank"), currency="USD")
-        rate = {"date": "2026-01-01", "from_currency": "USD", "to_currency": "EUR"}
-        if not frappe.db.exists("Currency Exchange", rate):
-            admin.insert("Currency Exchange", **rate, exchange_rate=0.8, for_buying=1)
+        self.usd_rate()
         payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
         payment.reference_no = new("bank-ref")
         payment.reference_date = "2026-12-11"
@@ -202,6 +200,29 @@ class NativeTests(unittest.TestCase):
         settlement = self.read(sent)["settlement"]
         self.assertEqual(Decimal(settlement["open"]["amount"]), 0)
         self.assertEqual(Decimal(settlement["credited"]["amount"]), 0)
+
+    def usd_rate(self):
+        rate = {"date": "2026-01-01", "from_currency": "USD", "to_currency": "EUR"}
+        if not frappe.db.exists("Currency Exchange", rate):
+            admin.insert("Currency Exchange", **rate, exchange_rate=0.8, for_buying=1)
+
+    def test_open_amount_is_omitted_when_payable_currency_differs(self):
+        setting = "allow_multi_currency_invoices_against_single_party_account"
+        previous = frappe.db.get_single_value("Accounts Settings", setting)
+        frappe.db.set_single_value("Accounts Settings", setting, 1)
+        self.usd_rate()
+        self.commit()
+        try:
+            _, sent = self.create(total=money("100.00", "USD"), posting_date="2026-12-01")
+            admin.post(sent["id"])
+            invoice = self.doc(sent)
+            self.assertEqual((invoice.currency, invoice.party_account_currency), ("USD", "EUR"))
+            self.assertEqual(Decimal(str(invoice.outstanding_amount)), Decimal("80"))
+            self.assertNotIn("settlement", self.read(sent))
+        finally:
+            frappe.db.rollback()
+            frappe.db.set_single_value("Accounts Settings", setting, previous)
+            self.commit()
 
     def bank_allocations(self, account, payment, currency, withdrawal):
         date = "2026-12-11"

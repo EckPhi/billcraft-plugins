@@ -369,7 +369,8 @@ def after_payment_change(payment, _method):
 
 def settlement(invoice):
     """Use the accounting ledger for confirmed credits and the invoice's own open balance."""
-    if invoice.docstatus != 1:
+    if invoice.docstatus != 1 or invoice.party_account_currency != invoice.currency:
+        # ERPNext stores outstanding_amount in the party account's currency.
         return None
     if not frappe.has_permission("Payment Ledger Entry", "read"):
         return None
