@@ -118,6 +118,33 @@ class NativeTests(unittest.TestCase):
         headers = {"Content-Type": "application/pdf", "Content-Digest": f"sha-256=:{checksum}:"}
         return send("original", query, content, new("key"), headers, authorization)
 
+    def test_bookings_are_paged_within_the_account_and_date(self):
+        company = SETTINGS["company"]
+        primary = admin.create_bank_account(company, new("Bank"))
+        secondary = admin.create_bank_account(company, new("Bank"))
+        date = "2026-12-11"
+
+        def add(account, booking_date):
+            booking = admin.insert("Bank Transaction", bank_account=account.name, date=booking_date,
+                                   deposit=1, currency="EUR")
+            booking.submit()
+            return booking.billcraft_id
+
+        ids = [add(primary, date) for _ in range(51)]
+        add(primary, "2026-12-10")
+        add(secondary, date)
+        self.commit()
+
+        query = {"company": company, "account": primary.billcraft_id, "from": date, "through": date}
+        status, first = send("booked_transactions", query)
+        self.assertEqual(status, 200, first)
+        self.assertEqual(len(first["items"]), 50)
+        self.assertTrue(first["next_cursor"])
+        status, second = send("booked_transactions", {**query, "cursor": first["next_cursor"]})
+        self.assertEqual(status, 200, second)
+        self.assertIsNone(second["next_cursor"])
+        self.assertCountEqual([row["id"] for row in first["items"] + second["items"]], ids)
+
     def test_booked_payment_can_be_retracted_and_matched_again(self):
         from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
@@ -125,10 +152,8 @@ class NativeTests(unittest.TestCase):
         _, sent = self.create()
         admin.post(sent["id"])
         invoice = self.doc(sent)
-        ledger = frappe.db.get_value("Account", {"company": company, "account_type": "Bank", "is_group": 0})
-        account = admin.insert("Bank Account", account_name=new("Current"), company=company,
-                               is_company_account=1, account=ledger)
-        payment = get_payment_entry(INVOICE, invoice.name, bank_account=ledger)
+        account = admin.create_bank_account(company, new("Current"))
+        payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
         payment.reference_no = new("bank-ref")
         payment.reference_date = "2026-12-10"
         payment.insert().submit()
@@ -157,7 +182,8 @@ class NativeTests(unittest.TestCase):
         def match():
             frappe.db.rollback()
             current = frappe.get_doc("Bank Transaction", booking.name)
-            current.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name})
+            current.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name,
+                                               "allocated_amount": 0})
             current.save()
             self.commit()
 
@@ -177,6 +203,19 @@ class NativeTests(unittest.TestCase):
         [again] = read("confirmed_allocations")["items"]
         self.assertEqual((again["id"], again["status"]), (linked["id"], "confirmed"))
         self.assertGreater(again["provenance"]["observed_at"], removed["provenance"]["observed_at"])
+
+        frappe.db.rollback()
+        frappe.get_doc("Payment Entry", payment.name).cancel()
+        self.commit()
+        [cancelled_payment] = read("confirmed_allocations")["items"]
+        self.assertEqual((cancelled_payment["id"], cancelled_payment["status"]), (linked["id"], "retracted"))
+
+        frappe.db.rollback()
+        frappe.get_doc("Bank Transaction", booking.name).cancel()
+        self.commit()
+        [cancelled_booking] = read("booked_transactions")["items"]
+        self.assertEqual((cancelled_booking["id"], cancelled_booking["status"]), (booking.billcraft_id, "retracted"))
+
 
     # Simultaneous requests
 

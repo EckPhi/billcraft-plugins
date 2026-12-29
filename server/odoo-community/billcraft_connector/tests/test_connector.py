@@ -95,6 +95,28 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
     def read(self, bill, **options):
         return self.call("GET", "invoice", params={"company": str(self.company.id), "id": str(bill.id)}, **options).get("invoice")
 
+    def test_bank_pages_include_only_one_journal_and_the_inclusive_window(self):
+        Journal = self.env["account.journal"]
+        first = Journal.search([("company_id", "=", self.company.id), ("type", "=", "bank")], limit=1)
+        second = Journal.create({"type": "bank", "name": "Second bank", "code": "BNK2", "company_id": self.company.id})
+        Statement = self.env["account.bank.statement.line"]
+        booked = Statement.create([{
+            "date": "2026-12-11", "amount": -1, "journal_id": first.id, "payment_ref": f"Bank payment {i}",
+        } for i in range(51)])
+        Statement.create([
+            {"date": "2026-12-10", "amount": -1, "journal_id": first.id, "payment_ref": "Outside period"},
+            {"date": "2026-12-11", "amount": -1, "journal_id": second.id, "payment_ref": "Other journal"},
+        ])
+        params = {"company": str(self.company.id), "account": str(first.id),
+                  "from": "2026-12-11", "through": "2026-12-11"}
+        first_page = self.call("GET", "booked_transactions", params=params)
+        self.assertEqual(len(first_page["items"]), 50)
+        self.assertTrue(first_page["next_cursor"])
+        second_page = self.call("GET", "booked_transactions", params={**params, "cursor": first_page["next_cursor"]})
+        self.assertIsNone(second_page["next_cursor"])
+        self.assertCountEqual([row["id"] for row in first_page["items"] + second_page["items"]],
+                              list(map(str, booked.ids)))
+
     def test_bank_statement_payment_can_be_retracted_and_matched_again(self):
         bill = self.create_bill()
         bill.action_post()
@@ -142,6 +164,13 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         match()
         [again] = query("confirmed_allocations")["items"]
         self.assertEqual((again["id"], again["status"]), (linked["id"], "confirmed"))
+
+        statement.unlink()
+        [deleted_booking] = query("booked_transactions")["items"]
+        [deleted_allocation] = query("confirmed_allocations")["items"]
+        self.assertEqual((deleted_booking["id"], deleted_booking["status"]), (booked["id"], "retracted"))
+        self.assertEqual((deleted_allocation["id"], deleted_allocation["status"]), (linked["id"], "retracted"))
+
 
     def upload(self, bill, content=b"%PDF-1.7 original", **options):
         digest = base64.b64encode(hashlib.sha256(content).digest()).decode()

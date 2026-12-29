@@ -167,14 +167,16 @@ class Transfer:
         self.call("POST", path, {"action": "check", "version": before["version"]})
         return self.wait(path, lambda view: view["status"] == status)
 
-    def accountant(self, command, *values):
-        subprocess.run([*self.settings[command], *values], check=True, stdout=subprocess.DEVNULL)
-
+    def accountant(self, command, *values, capture=False):
+        result = subprocess.run([*self.settings[command], *values], check=False, text=True,
+                                stdout=subprocess.PIPE if capture else subprocess.DEVNULL)
+        if result.returncode:
+            raise packages.CheckFailed(f"ERP operator command {command} exited with status {result.returncode}")
+        return result.stdout
 
     def bank_payment(self, document, record):
         date = "2026-12-11"
-        output = subprocess.run([*self.settings["bank_payment_command"], record, date],
-                                check=True, stdout=subprocess.PIPE, text=True).stdout
+        output = self.accountant("bank_payment_command", record, date, capture=True)
         bank = json.loads(output.splitlines()[-1])
         fields = {"revision": self.revision()}
         self.call("PUT", "/api/erp-bank/accounts", {**fields, "account": bank["account"], "start": "2026-12-01"})

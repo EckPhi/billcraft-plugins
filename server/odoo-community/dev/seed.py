@@ -31,7 +31,10 @@ for found in (company, other):
 company.name = "Example"
 env.ref("base.user_admin").write({
     "password": os.environ["ADMIN_PASSWORD"], "company_ids": [Command.link(other.id)],
-    "group_ids": [Command.link(env.ref("account.group_account_manager").id)]})
+    "group_ids": [
+        Command.link(env.ref("account.group_account_manager").id),
+        Command.link(env.ref("account.group_account_basic").id),
+    ]})
 
 
 def account(login, *groups):

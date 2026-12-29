@@ -62,6 +62,13 @@ def bookings_of(company, account, start, end):
     )
 
 
+def bank_id(doctype, name):
+    id = frappe.db.get_value(doctype, name, "billcraft_id")
+    if not id:
+        raise Refused(503, "Bank identifiers are missing. Run the BillCraft app migration.")
+    return id
+
+
 def reversed_booking(booking, net):
     """ERPNext links both rows when a bank transaction offsets an earlier one."""
     matches = []
@@ -77,7 +84,7 @@ def reversed_booking(booking, net):
                 "parenttype": BOOKING, "parent": counter.name, "payment_document": BOOKING,
                 "payment_entry": booking.name, "allocated_amount": abs(net),
             }):
-                matches.append(mapped_records.record_id(BOOKING, counter.name))
+                matches.append(bank_id(BOOKING, counter.name))
     return matches[0] if len(matches) == 1 else None
 
 
@@ -85,7 +92,7 @@ def booking_fact(booking):
     bank_amount = amount(booking.deposit) - amount(booking.withdrawal)
     if not bank_amount or not booking.currency:
         return None
-    id = mapped_records.record_id(BOOKING, booking.name)
+    id = booking.get("billcraft_id") or bank_id(BOOKING, booking.name)
     reverses = reversed_booking(booking, bank_amount)
     return fact(
         id, booking, "reversed" if reverses else "confirmed", "submitted_bank_transaction",
@@ -184,7 +191,7 @@ def page(company, account, start, end, cursor, *, allocations):
         frappe.has_permission(INVOICE, "read", throw=True)
     items = {}
     kind = "allocation" if allocations else "bank_transaction"
-    account_id = mapped_records.record_id(ACCOUNT, account)
+    account_id = bank_id(ACCOUNT, account)
     for saved in frappe.get_all(RETRACTION, filters={
         "company": company, "account": account_id, "kind": kind, "booking_date": ["between", [start, end]],
     }, pluck="payload", limit_page_length=0):
@@ -220,19 +227,23 @@ def page(company, account, start, end, cursor, *, allocations):
 
 
 def remember_removed(booking, before, after, kind):
-    account = mapped_records.record_id(ACCOUNT, booking.bank_account)
+    account = bank_id(ACCOUNT, booking.bank_account)
     for id in before.keys() - after.keys():
         item = before[id]
         stamp = observed()
         item.update(status="retracted", reverses=None, revision=purchase_invoices.digest([item["revision"], stamp]),
                     provenance={"provider_status": "erpnext_removed", "observed_at": stamp})
         name = f"{kind}-{id}"
-        values = {"company": booking.company, "account": account, "kind": kind,
-                  "booking_date": item["booking_date"], "payload": json.dumps(item)}
-        if frappe.db.exists(RETRACTION, name):
-            frappe.db.set_value(RETRACTION, name, values)
-        else:
-            frappe.get_doc({"doctype": RETRACTION, **values}).insert(ignore_permissions=True, set_name=name)
+        frappe.db.sql(
+            """insert into `tabBillCraft Bank Retraction`
+               (name, company, account, kind, booking_date, payload, creation, modified, owner, modified_by)
+               values (%s, %s, %s, %s, %s, %s, now(), now(), %s, %s)
+               on duplicate key update
+                   booking_date = values(booking_date), payload = values(payload),
+                   modified = values(modified), modified_by = values(modified_by)""",
+            (name, booking.company, account, kind, item["booking_date"], json.dumps(item),
+             frappe.session.user, frappe.session.user),
+        )
 
 
 def before_booking_change(booking, _method):

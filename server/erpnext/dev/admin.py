@@ -147,21 +147,31 @@ def rename_vendor(id, label):
 
 
 
+def create_bank_account(company, name):
+    parent = frappe.db.get_value("Account", {"company": company, "root_type": "Asset", "is_group": 1})
+    ledger = insert("Account", account_name=name, company=company, parent_account=parent,
+                    account_type="Bank", account_currency="EUR").name
+    bank = "Example Test Bank"
+    if not frappe.db.exists("Bank", bank):
+        insert("Bank", bank_name=bank)
+    return insert("Bank Account", account_name=name, bank=bank, company=company,
+                  is_company_account=1, account=ledger)
+
+
 def bank_payment(id, date):
     from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
     invoice = frappe.get_doc("Purchase Invoice", {"billcraft_id": id})
-    ledger = frappe.db.get_value("Account", {"company": invoice.company, "account_type": "Bank", "is_group": 0})
-    account = insert("Bank Account", account_name="BillCraft test bank", company=invoice.company,
-                     is_company_account=1, account=ledger)
-    payment = get_payment_entry("Purchase Invoice", invoice.name, bank_account=ledger)
+    account = create_bank_account(invoice.company, f"BillCraft Test Bank {id[:12]}")
+    payment = get_payment_entry("Purchase Invoice", invoice.name, bank_account=account.account)
     payment.reference_no = f"BillCraft {id}"
     payment.reference_date = date
     payment.insert().submit()
     booking = insert("Bank Transaction", bank_account=account.name, date=date, currency=invoice.currency,
                      withdrawal=invoice.outstanding_amount or payment.paid_amount, description="BillCraft test payment")
     booking.submit()
-    booking.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name})
+    booking.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name,
+                                       "allocated_amount": 0})
     booking.save()
     frappe.db.commit()
     return {"account": account.billcraft_id, "booking": booking.billcraft_id}

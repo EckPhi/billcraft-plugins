@@ -69,8 +69,11 @@ def search(company, kind, text, cursor):
         # An empty name matches nothing.
         filters.append(["name", "in", matches or [""]])
     # Records that were written past Frappe's hooks need an ID first, because the cursor contains it.
-    for name in frappe.db.sql_list(f"select name from `tab{doctype}` where ifnull(billcraft_id, '') = ''"):
-        record_id(doctype, name)
+    if doctype != "Bank Account":
+        for name in frappe.db.sql_list(f"select name from `tab{doctype}` where ifnull(billcraft_id, '') = ''"):
+            record_id(doctype, name)
+    else:
+        filters.append(["billcraft_id", "is", "set"])
     # The shown records can be among those that the database returns.
     found = rows(doctype, label, filters, 0 if ranked else PAGE + 1 + RANKED)
     found = [row for row in found if short(row.billcraft_id) not in shown]
@@ -180,7 +183,7 @@ def rows(doctype, label, filters, limit):
 def summary(doctype, row):
     label = row.label or row.name
     return {
-        "id": record_id(doctype, row.name),
+        "id": row.billcraft_id or record_id(doctype, row.name),
         "label": label,
         # The name is unique, so it tells records with the same label apart.
         "detail": row.get("tax_id") or (row.name if row.name != label else None),

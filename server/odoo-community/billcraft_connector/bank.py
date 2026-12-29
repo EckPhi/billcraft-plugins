@@ -243,11 +243,13 @@ def remember(env, company, journal, kind, fact):
     fact = {**fact, "status": "retracted", "reverses": None,
             "revision": digest([fact["revision"], stamp]),
             "provenance": {"provider_status": "odoo_removed", "observed_at": stamp}}
-    store = env[RETRACTION].sudo()
-    row = store.search([("kind", "=", kind), ("evidence_id", "=", fact["id"])], limit=1)
-    values = {"company_id": company, "journal_number": journal, "kind": kind, "evidence_id": fact["id"],
-              "booking_date": fact["booking_date"], "payload": fact}
-    if row:
-        row.write(values)
-    else:
-        store.create(values)
+    env.cr.execute(
+        """INSERT INTO billcraft_bank_retraction
+           (company_id, journal_number, kind, evidence_id, booking_date, payload,
+            create_uid, create_date, write_uid, write_date)
+           VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, now() AT TIME ZONE 'UTC', %s, now() AT TIME ZONE 'UTC')
+           ON CONFLICT (kind, evidence_id) DO UPDATE
+           SET booking_date = EXCLUDED.booking_date, payload = EXCLUDED.payload,
+               write_uid = EXCLUDED.write_uid, write_date = EXCLUDED.write_date""",
+        (company, journal, kind, fact["id"], fact["booking_date"], json.dumps(fact), env.uid, env.uid),
+    )
