@@ -320,9 +320,16 @@ def before_change(statements):
             for line in statements.sudo() if line.journal_id.type == "bank"]
 
 
+def bills_of(partials):
+    """The bills on either side. Their open amount changes with the match."""
+    return (partials.debit_move_id | partials.credit_move_id).move_id
+
+
 def after_change(before):
     for line, company, journal, booking, allocations in before:
         remaining = line.exists()
+        line.env["billcraft.change"]._billcraft_note(
+            statements=remaining, periods=[(company, journal, booking["booking_date"])] if booking else ())
         if remaining and remaining.state == "posted":
             current = allocation_facts(remaining)
         else:

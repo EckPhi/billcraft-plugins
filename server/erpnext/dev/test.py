@@ -7,10 +7,11 @@ import sys
 from start import EXEC, MODULE
 
 if len(sys.argv) < 2:
-    sys.exit(f"Usage: {sys.argv[0]} <settings.json> [NativeTests.test_name RoutingTests.test_name ...]")
+    sys.exit(f"Usage: {sys.argv[0]} <settings.json> [NativeTests.test_name RoutingTests.test_name ChangeTests.test_name ...]")
 names = sys.argv[2:]
 failed = False
-for script, tests in (("test_native.py", "NativeTests"), ("test_routing.py", "RoutingTests")):
+for script, tests in (("test_native.py", "NativeTests"), ("test_routing.py", "RoutingTests"),
+                      ("test_changes.py", "ChangeTests")):
     chosen = [name for name in names if name.startswith(tests)]
     if names and not chosen:
         continue

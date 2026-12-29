@@ -1,10 +1,10 @@
 # Supplier evidence providers
 
-1. In BillCraft, open **Settings → Provider Plugins** and install the package from the built-in
+1. In BillCraft, open **Settings → Plugins** (before BillCraft 2.11.0: **Provider Plugins**) and install the package from the built-in
    **BillCraft Plugins** store. You do not need to add a source. From BillCraft 2.10.0, confirm the
    service terms first if the package declares them.
-2. Select the organization and open **Organization settings** on the installed provider.
-   BillCraft 2.8.0 calls this **Organization activation**.
+2. Select the organization and choose **Set up** next to the installed provider. Before BillCraft 2.11.0,
+   this is **Organization settings**, and in 2.8.0 **Organization activation**.
 3. For Firmenbuch HVD, enter your JustizOnline HVD key under **API key** and select
    **Save API key**. Each organization has its own key. You can also
    [provide the key through the server](#provide-the-firmenbuch-key-through-the-server).
@@ -91,7 +91,7 @@ numbers. It needs no account or key.
 
 1. To let VIES issue a request reference, enter your organization's VAT number with its country
    prefix in the settings of your BillCraft organization. VIES may still return a result without one.
-2. In **Organization settings** of the provider, choose what BillCraft may send in addition to the
+2. In the setup of the provider, choose what BillCraft may send in addition to the
    supplier's VAT number: your own VAT number, and the name, street, postal code, city and company
    type of Spanish suppliers.
 3. Read the notice and the [VIES disclaimer](https://ec.europa.eu/taxation_customs/vies/#/disclaimer).

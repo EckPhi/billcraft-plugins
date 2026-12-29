@@ -47,12 +47,12 @@ class BillcraftUpload(models.Model):
             return _("The file is in the BillCraft inbox. The draft appears here after the review.")
         if state == client.DUPLICATE:
             return {
-                client.IN_INBOX: _("BillCraft already has this file. It is waiting in the inbox for its review. If you "
-                                   "cannot find it there, look in Recently Deleted."),
-                client.IN_INVOICES: _("BillCraft already has this file, and the invoice was accepted there. If you "
-                                      "cannot find it, look in Recently Deleted."),
-                client.IGNORED: _("BillCraft already has this file, but the invoice was ignored there. Move it back to "
-                                  "the inbox if you need it. If you cannot find it, look in Recently Deleted."),
+                client.IN_INBOX: _("BillCraft already has this file. It is waiting in the inbox for its review."),
+                client.IN_INVOICES: _("BillCraft already has this file, and the invoice was accepted there."),
+                client.IGNORED: _("BillCraft already has this file, but the invoice was ignored there. Restore it in "
+                                  "BillCraft before a draft can appear here."),
+                client.DELETED: _("BillCraft already has this file, but the invoice was deleted there. Restore it in "
+                                  "BillCraft before a draft can appear here."),
             }.get(reason) or _("BillCraft already has this file. If you cannot find it, also look at the ignored and "
                                "deleted invoices.")
         return {

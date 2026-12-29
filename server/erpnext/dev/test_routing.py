@@ -23,7 +23,7 @@ class BillCraft(ThreadingHTTPServer):
 
     def __init__(self):
         self.credentials, self.files, self.requests, self.status = {"bc_test"}, [], [], None
-        self.known = {"status": "pending"}
+        self.changes, self.known = [], {"status": "pending", "deleted": False}
         super().__init__(("127.0.0.1", 0), Handler)
         self.address = f"http://127.0.0.1:{self.server_port}"
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -45,6 +45,9 @@ class Handler(BaseHTTPRequestHandler):
             return 401, {}
         if self.server.status:
             return self.server.status, {}
+        if self.path == "/api/erp-changes":
+            self.server.changes.append(json.loads(body))
+            return 202, {"accepted": True}
         if b"%PDF-" not in body:
             return 400, {}
         file = body[body.index(b"%PDF-") : body.rindex(b"\r\n--")]
@@ -414,8 +417,13 @@ class RoutingTests(unittest.TestCase):
         status, second = self.upload(content)
         self.assertEqual((status, second["status"]), (200, "Already in BillCraft"), second)
         self.assertIn("waiting in the inbox", second["reason"])
-        for known, text in [({"status": "accepted"}, "was accepted"), ({"status": "ignored"}, "was ignored"),
-                            ({}, "ignored and deleted")]:  # fmt: skip
+        for known, text in [
+            ({"status": "accepted", "deleted": False}, "was accepted"),
+            ({"status": "ignored", "deleted": False}, "was ignored"),
+            ({"status": "accepted", "deleted": True}, "was deleted"),
+            # An older BillCraft does not say whether the invoice was deleted.
+            ({"status": "accepted"}, "ignored and deleted"),
+        ]:
             self.billcraft.known = known
             self.assertIn(text, self.upload(content)[1]["reason"])
         self.assertEqual(frappe.db.count(INVOICE), before)
@@ -424,7 +432,7 @@ class RoutingTests(unittest.TestCase):
         self.assertTrue(frappe.db.get_value("File", {"attached_to_name": doc.name}, "is_private"))
         # A finished upload is not sent again.
         self.assertEqual(self.retry(doc.name)["status"], "Accepted")
-        self.assertEqual(len(self.billcraft.requests), 5)
+        self.assertEqual(len(self.billcraft.requests), 6)
 
     def test_a_failed_upload_keeps_the_file_for_another_attempt(self):
         self.route(address="http://127.0.0.1:1")
@@ -469,14 +477,16 @@ class RoutingTests(unittest.TestCase):
             "inboxes": {SETTINGS["company"]: self.billcraft.address + "/#/inbox"}, "exempt": False})
 
     def test_the_settings_are_checked(self):
-        for values in ({"address": "http://billcraft.example.com"}, {"address": ""}, {"credential": ""}):
+        only_notify = {"enabled": 0, "notify": 1}
+        for values in ({"address": "http://billcraft.example.com"}, {"address": ""}, {"credential": ""},
+                       {**only_notify, "address": ""}, {**only_notify, "credential": ""}):  # fmt: skip
             with self.subTest(values=values), self.assertRaises(frappe.ValidationError):
                 self.route(**values)
             self.reset()
         settings = self.route()
-        self.assertIsNone(settings.check_connection())
+        self.assertEqual(settings.check_connection(), {"upload": None, "notify": None})
         self.billcraft.credentials.clear()
-        self.assertEqual(settings.check_connection(), "credential")
+        self.assertEqual(settings.check_connection(), {"upload": "credential", "notify": "credential"})
         self.assertEqual(self.billcraft.files, [])
 
     def test_email_accounts_cannot_create_invoices_as_well(self):

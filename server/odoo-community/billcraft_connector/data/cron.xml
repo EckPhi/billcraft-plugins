@@ -8,4 +8,13 @@
         <field name="code">model._cron_send()</field>
         <field name="state">code</field>
     </record>
+    <!-- Runs right after a change. The interval is only for what is left. -->
+    <record id="cron_notify" model="ir.cron">
+        <field name="name">BillCraft: notify about changes</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+        <field name="model_id" ref="model_billcraft_change"/>
+        <field name="code">model._cron_notify()</field>
+        <field name="state">code</field>
+    </record>
 </odoo>

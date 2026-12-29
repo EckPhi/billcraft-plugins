@@ -10,6 +10,10 @@ from odoo.exceptions import AccessError, ValidationError
 from .. import records, routing
 
 
+# The fields of a line that appear in the reply to BillCraft.
+CONTENT = {"move_id", "analytic_distribution", "quantity", "price_unit", "discount", "tax_ids", "amount_currency"}
+
+
 def _money(value, currency):
     """An exact amount for a reply, from Odoo's rounded float or a Decimal."""
     # "or 0" avoids a negative zero.
@@ -265,12 +269,12 @@ class AccountMove(models.Model):
             bill = self._billcraft_editable(expected["id"], draft["document"])
             if bill._billcraft_snapshot()["revision"] != expected["revision"]:
                 raise Conflict("The bill has changed.")
-            bill.write(bill._billcraft_values(draft))
+            routing.as_billcraft(bill).write(bill._billcraft_values(draft))
         else:
             # The unique constraint also refuses a bill that this account or transaction cannot see.
             if self.search_count([*self._billcraft_domain(), ("billcraft_document", "=", draft["document"])]):
                 raise Conflict("The company already has a bill for this document.")
-            bill = routing.allow(self).create({
+            bill = routing.as_billcraft(routing.allow(self)).create({
                 "move_type": "in_invoice",
                 "company_id": self.env.company.id,
                 "billcraft_document": draft["document"],
@@ -449,9 +453,29 @@ class AccountMove(models.Model):
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        lines = super().create(vals_list)
+        lines._billcraft_note_bills()
+        return lines
+
+    def unlink(self):
+        self._billcraft_note_bills()
+        return super().unlink()
+
+    def _billcraft_note_bills(self):
+        """A person or an import can change lines without the bill, for example in the list of journal items."""
+        changes = self.env["billcraft.change"]
+        if changes._billcraft_companies():
+            changes._billcraft_note(bills=self.sudo().move_id)
+
     def write(self, vals):
         # The access rules only check the bill that the line belongs to before.
         # Odoo itself writes the same bill again.
         if "move_id" in vals and self.move_id.ids != [vals["move_id"]] and _is_restricted(self.env):
             raise AccessError(self.env._("The BillCraft service account cannot move lines to another bill."))
-        return super().write(vals)
+        noted = self if CONTENT & vals.keys() else self.browse()
+        noted._billcraft_note_bills()
+        result = super().write(vals)
+        noted._billcraft_note_bills()
+        return result

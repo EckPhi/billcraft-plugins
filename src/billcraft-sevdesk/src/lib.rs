@@ -162,6 +162,8 @@ mod tests {
             (400, "permanent_failure"),
             (401, "authentication_failed"),
             (429, "rate_limited"),
+            (500, "temporary_failure"),
+            (502, "temporary_failure"),
             (503, "service_unavailable"),
             (504, "temporary_failure"),
             (524, "temporary_failure"),

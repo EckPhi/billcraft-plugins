@@ -17,29 +17,42 @@ doc_events["Bank Transaction"] = {
     # Install the ID hook here too: Frappe permits only one hook dict per DocType.
     "before_validate": "billcraft_connector.mapped_records.keep_id",
     "before_update_after_submit": "billcraft_connector.bank.before_booking_change",
-    "on_update_after_submit": "billcraft_connector.bank.after_booking_change",
+    "on_submit": "billcraft_connector.changes.booking_changed",
+    "on_update_after_submit": [
+        "billcraft_connector.bank.after_booking_change", "billcraft_connector.changes.booking_changed",
+    ],
     "before_cancel": "billcraft_connector.bank.before_booking_change",
-    "on_cancel": "billcraft_connector.bank.after_booking_change",
+    "on_cancel": ["billcraft_connector.bank.after_booking_change", "billcraft_connector.changes.booking_changed"],
 }
 doc_events["Payment Entry"] = {
     "before_update_after_submit": "billcraft_connector.bank.before_payment_change",
-    "on_update_after_submit": "billcraft_connector.bank.after_payment_change",
+    "on_update_after_submit": [
+        "billcraft_connector.bank.after_payment_change", "billcraft_connector.changes.payment_changed",
+    ],
     "before_cancel": "billcraft_connector.bank.before_payment_change",
-    "on_cancel": "billcraft_connector.bank.after_payment_change",
+    "on_cancel": ["billcraft_connector.bank.after_payment_change", "billcraft_connector.changes.payment_changed"],
 }
 
 doc_events["Unreconcile Payment"] = {
     "before_submit": "billcraft_connector.bank.before_payment_unreconcile",
-    "on_submit": "billcraft_connector.bank.after_payment_change",
+    "on_submit": [
+        "billcraft_connector.bank.after_payment_change", "billcraft_connector.changes.payment_unreconciled",
+    ],
 }
+doc_events["Payment Ledger Entry"] = {"on_submit": "billcraft_connector.changes.ledger_changed"}
 doc_events["Purchase Invoice"] = {
     "before_insert": "billcraft_connector.routing.before_insert",
     "before_validate": "billcraft_connector.mapped_records.keep_id",
     "validate": "billcraft_connector.routing.validate",
     "before_cancel": "billcraft_connector.bank.before_invoice_cancel",
-    "on_cancel": "billcraft_connector.bank.after_payment_change",
+    "on_update": "billcraft_connector.changes.invoice_changed",
+    "on_update_after_submit": "billcraft_connector.changes.invoice_changed",
+    "on_cancel": ["billcraft_connector.bank.after_payment_change", "billcraft_connector.changes.invoice_changed"],
+    "on_trash": "billcraft_connector.changes.invoice_changed",
 }
 doc_events["Email Account"] = {"validate": "billcraft_connector.routing.check_email_account"}
+
+scheduler_events = {"cron": {"*/5 * * * *": ["billcraft_connector.changes.deliver_waiting"]}}
 
 override_doctype_class = {"Subscription": "billcraft_connector.subscription.RoutedSubscription"}
 

@@ -77,15 +77,16 @@ impl Failure {
 }
 
 /// Maps an HTTP status to a failure code, like `status_code` in BillCraft's `exporters/src/lib.rs`.
-/// A gateway that timed out (504, 524) had passed the request on.
+/// A service can answer 500 after it saved the document, and a gateway can lose the answer (502, 504,
+/// 524), so the document may have arrived. With 503 the service usually did not start.
 fn status_code(status: u64) -> &'static str {
     match status {
         401 | 403 | 407 => "authentication_failed",
         300..=399 | 404 | 405 | 410 => "invalid_configuration",
         429 => "rate_limited",
-        504 | 524 => PARTIAL_DELIVERY,
-        502 | 503 => "service_unavailable",
-        408 | 425 | 500..=599 => "temporary_failure",
+        500 | 502 | 504 | 524 => PARTIAL_DELIVERY,
+        503 => "service_unavailable",
+        408 | 425 | 501..=599 => "temporary_failure",
         _ => "permanent_failure",
     }
 }
@@ -310,9 +311,9 @@ mod tests {
             ("authentication_failed", &[401, 403, 407][..]),
             ("invalid_configuration", &[300, 302, 399, 404, 405, 410]),
             ("rate_limited", &[429]),
-            ("partial_delivery", &[504, 524]),
-            ("service_unavailable", &[502, 503]),
-            ("temporary_failure", &[408, 425, 500, 501, 599]),
+            ("partial_delivery", &[500, 502, 504, 524]),
+            ("service_unavailable", &[503]),
+            ("temporary_failure", &[408, 425, 501, 599]),
             ("permanent_failure", &[0, 400, 409, 413, 422, 600]),
         ] {
             for status in statuses {

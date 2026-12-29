@@ -33,6 +33,9 @@ class Handler(BaseHTTPRequestHandler):
             return 401, {}
         if self.server.status:
             return self.server.status, {}
+        if self.path == "/api/erp-changes":
+            self.server.changes.append(json.loads(body))
+            return 202, {"accepted": True}
         if b"%PDF-" not in body:
             return 400, {}
         file = body[body.index(b"%PDF-"):body.rindex(b"\r\n--")]
@@ -43,6 +46,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+def start_billcraft(test):
+    """The server for one test."""
+    test.billcraft = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    test.billcraft.credentials, test.billcraft.files = {"bc_test"}, []
+    test.billcraft.requests, test.billcraft.status = [], None
+    test.billcraft.changes, test.billcraft.known = [], {"status": "pending", "deleted": False}
+    threading.Thread(target=test.billcraft.serve_forever, daemon=True).start()
+    test.addCleanup(test.billcraft.server_close)
+    test.addCleanup(test.billcraft.shutdown)
+    test.address = f"http://127.0.0.1:{test.billcraft.server_port}"
+    # Odoo's tests share one transaction.
+    test.startPatcher(patch.object(test.env.cr, "commit", test.env.cr.flush))
 
 
 @tagged("post_install", "-at_install")
@@ -68,16 +85,7 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
 
     def setUp(self):
         super().setUp()
-        self.billcraft = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.billcraft.credentials, self.billcraft.files = {"bc_test"}, []
-        self.billcraft.requests, self.billcraft.status = [], None
-        self.billcraft.known = {"status": "pending"}
-        threading.Thread(target=self.billcraft.serve_forever, daemon=True).start()
-        self.addCleanup(self.billcraft.server_close)
-        self.addCleanup(self.billcraft.shutdown)
-        self.address = f"http://127.0.0.1:{self.billcraft.server_port}"
-        # Odoo's tests share one transaction.
-        self.startPatcher(patch.object(self.env.cr, "commit", self.env.cr.flush))
+        start_billcraft(self)
 
     def route(self, company=None, **values):
         return self.env["billcraft.routing"].create({
@@ -278,8 +286,13 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
         again.with_user(self.person).action_retry()
         self.assertEqual(len(self.billcraft.requests), 3)
         self.assertEqual(bytes(again.with_user(self.person).attachment_id.raw), PDF + b"one")
-        for known, text in [({"status": "accepted"}, "was accepted"), ({"status": "ignored"}, "was ignored"),
-                            ({}, "ignored and deleted")]:
+        for known, text in [
+            ({"status": "accepted", "deleted": False}, "was accepted"),
+            ({"status": "ignored", "deleted": False}, "was ignored"),
+            ({"status": "accepted", "deleted": True}, "was deleted"),
+            # An older BillCraft does not say whether the invoice was deleted.
+            ({"status": "accepted"}, "ignored and deleted"),
+        ]:
             self.billcraft.known = known
             action = self.upload(PDF + b"one")
             self.assertIn(text, self.env["billcraft.upload"].browse(action["res_id"]).result)
@@ -491,13 +504,12 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
 
     def test_the_settings_are_checked(self):
         for values in ({"address": "http://billcraft.example.com"}, {"address": False}, {"credential": False},
-                       {"credential": "a\r\nb"}):
+                       {"credential": "a\r\nb"}, {"enabled": False, "notify": True, "address": False}):
             with self.subTest(values=values), self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.route(**values)
         routing = self.route(address=self.address + "/")
         self.assertEqual(routing.address, self.address)
         self.assertEqual(routing.action_check()["params"]["type"], "success")
         self.billcraft.credentials.clear()
-        with self.assertRaises(UserError):
-            routing.action_check()
+        self.assertEqual(routing.action_check()["params"]["type"], "danger")
         self.assertEqual(self.billcraft.files, [])
