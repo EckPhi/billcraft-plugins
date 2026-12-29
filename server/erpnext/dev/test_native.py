@@ -169,9 +169,9 @@ class NativeTests(unittest.TestCase):
         payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
         payment.reference_no = new("bank-ref")
         payment.reference_date = "2026-12-11"
-        payment.paid_amount = payment.received_amount = 90
+        payment.paid_amount, payment.received_amount = 90, 100
         expense = frappe.db.get_value("Company", invoice.company, "default_expense_account")
-        payment.append("deductions", {"account": expense, "amount": 10, "cost_center": invoice.items[0].cost_center})
+        payment.append("deductions", {"account": expense, "amount": -10, "cost_center": invoice.items[0].cost_center})
         payment.insert().submit()
         self.assertEqual(payment.references[0].allocated_amount, 100)
         self.assertEqual(self.bank_allocations(account, payment, "EUR", 90), [])
