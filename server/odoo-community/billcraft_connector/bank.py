@@ -154,16 +154,19 @@ def settlement(bill):
     credited = Decimal(0)
     currency = bill.currency_id
     for term in bill.sudo().line_ids.filtered(payable):
+        exchange_moves = (term.matched_debit_ids | term.matched_credit_ids).exchange_move_id
         for partial, other in matches(term):
             move = other.move_id
             if move.company_id != bill.company_id or move.state != "posted":
                 return None
+            if move in exchange_moves:
+                continue
             if move.move_type == "in_refund":
                 value = side_amount(partial, term, currency)
                 if value is None:
                     return None
                 credited += value
-            elif not (move.origin_payment_id or move.statement_line_ids or move == partial.exchange_move_id):
+            elif not (move.origin_payment_id or move.statement_line_ids):
                 # An ordinary journal entry can be a write-off, transfer or payment.
                 return None
             elif move.line_ids.filtered(lambda line: line.display_type == "epd"):

@@ -132,6 +132,38 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertCountEqual([row["id"] for row in items], list(map(str, ids)))
         self.assertEqual([row["id"] for row in items if row["status"] == "retracted"], [str(deleted_id)])
 
+    def test_exchange_move_on_bill_payable_line_does_not_withhold_settlement(self):
+        eur = self.env.ref("base.EUR")
+        eur.active = True
+        self.env["res.currency.rate"].create([
+            {"currency_id": eur.id, "company_id": self.company.id, "name": "2026-12-01", "rate": 0.8},
+            {"currency_id": eur.id, "company_id": self.company.id, "name": "2026-12-11", "rate": 1.0},
+        ])
+        bill = self.create_bill(total=self.money("100.00", "EUR"), posting_date="2026-12-01")
+        bill.action_post()
+        term = bill.line_ids.filtered(lambda line: line.account_id.account_type == "liability_payable")
+        journal = self.env["account.journal"].create({
+            "type": "bank", "name": "Foreign bank", "code": "FXBNK", "company_id": self.company.id,
+            "currency_id": eur.id,
+        })
+        statement = self.env["account.bank.statement.line"].create({
+            "date": "2026-12-11", "journal_id": journal.id, "amount": -100, "payment_ref": "Euro payment",
+            "partner_id": self.vendor.id,
+        })
+        _, suspense, _ = statement._seek_for_lines()
+        suspense.account_id = term.account_id
+        self.assertNotEqual(abs(term.balance), abs(suspense.balance))
+        (term | suspense).reconcile()
+        partials = term.matched_debit_ids | term.matched_credit_ids
+        exchange = partials.exchange_move_id
+        self.assertTrue(exchange)
+        self.assertTrue(any(not partial.exchange_move_id and
+                            exchange in (partial.debit_move_id | partial.credit_move_id).move_id
+                            for partial in partials))
+        self.assertEqual(self.read(bill)["settlement"], {
+            "open": self.money("0.00", "EUR"), "credited": self.money("0.00", "EUR"),
+        })
+
     def test_bank_statement_payment_can_be_retracted_and_matched_again(self):
         bill = self.create_bill()
         bill.action_post()
