@@ -90,7 +90,7 @@ def payment_matches(statement, partial, outstanding):
     """The bill lines that this booking pays through a payment, with the bank and bill amount of each.
 
     A booking of the whole payment covers every bill of it. A booking of a part, or a payment with a
-    discount, has a certain share only if the payment has one bill in the same currency and nothing else.
+    discount, has a certain share only if one bill in the same currency uses all of the payment.
     """
     payment = outstanding.move_id.origin_payment_id
     if not payment or payment.company_id != statement.company_id or payment.move_id.state != "posted":
@@ -111,13 +111,14 @@ def payment_matches(statement, partial, outstanding):
             bill_amount = side_amount(applied, invoice_line, invoice_line.move_id.currency_id)
             result.append((invoice_line, value, bill_amount))
     total = abs(_exact(outstanding.amount_currency, bank_currency))
-    applied_total = sum(value for _, value, _ in result)
-    if paid == total and applied_total <= total:
+    # A discount closes more than the bank paid, and a fee less.
+    closing = abs(_exact(terms.amount_currency, bank_currency))
+    if paid == total and closing <= total:
         # The payment can have more money than its bills use.
         return result
     bills = terms.browse([line.id for line, _, _ in result]).move_id
-    # A discount closes more of the bill than the bank paid.
-    if len(bills) != 1 or bills.currency_id != bank_currency or applied_total < total:
+    applied_total = sum(value for _, value, _ in result)
+    if len(bills) != 1 or bills.currency_id != bank_currency or closing < total or applied_total != closing:
         return []
     return [(result[0][0], paid, paid)]
 
@@ -129,7 +130,7 @@ def allocation_facts(statement, *, user_env=None):
     direction = -1 if statement.amount < 0 else 1
     totals = defaultdict(lambda: [Decimal(0), Decimal(0)])
     invoices = {}
-    _, _, counterparts = statement._seek_for_lines()
+    _, suspense, counterparts = statement._seek_for_lines()
     for line in counterparts:
         for partial, other in matches(line):
             if other.company_id != statement.company_id or other.move_id.state != "posted":
@@ -151,12 +152,20 @@ def allocation_facts(statement, *, user_env=None):
                 totals[bill.id][0] += bank_amount * direction
                 totals[bill.id][1] += invoice_amount * direction
     booked = _exact(statement.amount, currency)
-    if sum(abs(bank_amount) for bank_amount, _ in totals.values()) > abs(booked):
-        # With a discount in the booking, only a single bill has a certain share: all of the cash.
-        [bill, *others] = invoices.values()
-        if others or bill.currency_id != currency or offsetting(counterparts.filtered(lambda line: not payable(line))):
+    lines = counterparts | suspense
+    discounts = lines.filtered(lambda line: line.balance * statement.amount > 0)
+    if discounts or sum(abs(bank_amount) for bank_amount, _ in totals.values()) > abs(booked):
+        # With a discount in the booking, a share is only certain if one bill uses everything else.
+        # An advance, a fee or an unmatched amount could have used some of the cash or the discount.
+        uses = lines.filtered(lambda line: line.balance * statement.amount < 0)
+        if len(invoices) != 1:
             return {}
-        totals[bill.id] = [booked, booked]
+        [(id, bill)] = invoices.items()
+        if bill.currency_id != currency or uses.currency_id != currency:
+            return {}
+        if abs(totals[id][0]) != sum(abs(_exact(line.amount_currency, currency)) for line in uses):
+            return {}
+        totals[id] = [booked, booked]
     result = {}
     for invoice, (bank_amount, invoice_amount) in totals.items():
         id = f"{statement.id}-{invoice}"

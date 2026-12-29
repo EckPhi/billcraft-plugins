@@ -109,7 +109,7 @@ reported separately, with its own date and amount.
 | Several bookings with a payment of one bill | Yes, if the payment and the bill have the same currency and the bill uses the whole payment |
 | Several bookings with a payment of several bills | No, because Odoo does not record which booking paid which bill |
 | A payment or booking with a discount or write-off | Yes, for one bill in the same currency, with the amount that the bank paid |
-| A discount for several bills, or a discount together with a fee | No, because the share of each bill is not recorded |
+| A discount for several bills, or a discount together with a fee, an advance or an unmatched amount | No, because the share of each bill is not recorded |
 | A booking with a journal entry, or a refund | Not as a payment of a bill |
 
 If a share is not reported, the payment status of the bill stays unknown in

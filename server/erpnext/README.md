@@ -122,7 +122,7 @@ reported separately, with its own date and amount.
 | One booking with a Payment Entry for several invoices | Yes, if the booking covers the whole payment in the same currency |
 | Several bookings with a Payment Entry for several invoices | No, because ERPNext does not record which booking paid which invoice |
 | A Payment Entry with a discount, write-off or fee | Yes, for one invoice in the same currency, with the amount that the bank paid for it. Several bookings only count if no fee is included |
-| A Payment Entry with a deduction for several invoices, or with both a discount and a fee | No, because the share of each invoice is not recorded |
+| A Payment Entry with a deduction for several invoices, with both a discount and a fee, or with a discount and an unallocated amount | No, because the share of each invoice is not recorded |
 | A booking with a Journal Entry, or directly with a Purchase Invoice | No |
 
 If a share is not reported, the payment status of the invoice stays unknown in

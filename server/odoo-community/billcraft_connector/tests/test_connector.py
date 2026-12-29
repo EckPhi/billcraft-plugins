@@ -449,18 +449,38 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.book(journal, "2026-12-11", -147, self.outstanding(payment))
         self.assertEqual(self.shares(journal), [])
 
-    def book_with_lines(self, journal, amount, bills, *others):
-        """A booking that closes the bills, with further amounts on another account."""
+    def test_a_discounted_payment_with_an_unapplied_remainder_has_no_known_share(self):
+        for amounts in ((-40, -58), (-98,)):
+            with self.subTest(amounts=amounts):
+                journal, bill, other = self.bank_journal(), self.posted_bill("100.00"), self.posted_bill("102.00")
+                payment = self.pay_with_difference(journal, other, 98)
+                self.payable(other).remove_move_reconcile()
+                terms = self.payable(payment.move_id)
+                (self.payable(bill) | terms).reconcile()
+                self.assertEqual((bill.amount_residual, terms.amount_residual), (0, 2))
+                for amount in amounts:
+                    self.book(journal, "2026-12-11", amount, self.outstanding(payment))
+                self.assertEqual(self.shares(journal), [])
+
+    def book_with_lines(self, journal, amount, bills, *others, advance=0, unexplained=0):
+        """A booking that closes the bills, with further amounts on another account.
+
+        An advance stays open on the payable account, and an unexplained amount on the suspense account.
+        """
         statement = self.book(journal, "2026-12-11", amount)
         liquidity, suspense, _ = statement._seek_for_lines()
         payable, account = self.payable(bills), self.write_off_account()
         lines = [(line.account_id, -line.balance) for line in payable] + [(account, value) for value in others]
+        lines += [(payable.account_id, advance)] if advance else []
+        lines += [(suspense.account_id, unexplained)] if unexplained else []
         statement.move_id.with_context(skip_account_move_synchronization=True, skip_readonly_check=True,
                                            force_delete=True).write({"line_ids": [
             Command.delete(suspense.id), *(Command.create({
                 "name": "Match", "account_id": account.id, "partner_id": self.vendor.id, "balance": value,
             }) for account, value in lines)]})
-        (payable | statement.line_ids.filtered(lambda line: line.account_id == payable.account_id)).reconcile()
+        matched = statement.line_ids.filtered(
+            lambda line: line.account_id == payable.account_id and line.balance != advance)
+        (payable | matched).reconcile()
         self.assertEqual(set(bills.mapped("amount_residual")), {0})
         return statement
 
@@ -468,6 +488,13 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         journal, bill = self.bank_journal(), self.posted_bill("100.00")
         self.book_with_lines(journal, -98, bill, -2)
         self.assertEqual(self.shares(journal), [(bill.id, "2026-12-11", "-98.00", "-98.00")])
+
+    def test_a_discounted_booking_with_other_money_has_no_known_share(self):
+        for rest in ("advance", "unexplained"):
+            with self.subTest(rest=rest):
+                journal, bill = self.bank_journal(), self.posted_bill("100.00")
+                self.book_with_lines(journal, -95, bill, -20, **{rest: 15})
+                self.assertEqual(self.shares(journal), [])
 
     def test_a_booking_with_a_fee_and_a_discount_has_no_known_share(self):
         journal, bill = self.bank_journal(), self.posted_bill("100.00")

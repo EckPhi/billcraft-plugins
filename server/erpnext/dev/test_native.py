@@ -543,6 +543,16 @@ class NativeTests(unittest.TestCase):
         id = invoice.billcraft_id
         self.assertEqual(self.shares(account), [(id, "2026-07-30", -40, -40), (id, "2026-08-02", -58, -58)])
 
+    def test_a_discounted_payment_with_an_unapplied_remainder_has_no_known_share(self):
+        for amounts in ((-40, -58), (-98,)):
+            with self.subTest(amounts=amounts):
+                account, invoice = self.new_bank(), self.posted("100.00")
+                payment = self.pay(account, 98, [(invoice, 100)], [-4])
+                self.assertEqual(payment.unallocated_amount, 2)
+                for amount in amounts:
+                    self.book(account, "2026-12-11", amount, payment)
+                self.assertEqual(self.shares(account), [])
+
     def test_a_fee_in_a_payment_is_not_assigned_to_the_invoice(self):
         account, invoice = self.new_bank(), self.posted("100.00")
         payment = self.pay(account, 103, [(invoice, 100)], [3])

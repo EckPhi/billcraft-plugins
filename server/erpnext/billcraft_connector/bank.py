@@ -145,12 +145,16 @@ def cash_deductions(rows, cross_currency):
     return [value for value in amounts if value]
 
 
-def cash_pair(references, deductions, allocated, total, currency):
+def cash_pair(references, deductions, allocated, total, unallocated, currency):
     """What the bank paid for the only invoice of a payment with a discount, write-off or fee."""
     if len({row.reference_name for row in references}) != 1 or min(deductions) < 0 < max(deductions):
         return []
     # A discount settles more than the bank paid, and a fee less.
-    cash = min(total, sum(amount(row.allocated_amount) for row in references))
+    referenced = sum(amount(row.allocated_amount) for row in references)
+    if unallocated and referenced + unallocated > total:
+        # The unallocated amount could have used some of the cash or the discount.
+        return []
+    cash = min(total, referenced)
     if allocated != total and cash != total:
         return []
     return [(references[0], min(allocated, cash), min(allocated, cash), currency)]
@@ -180,7 +184,7 @@ def payment_pairs(booking, link, payment, signed_bank_amount):
     if deductions := cash_deductions(payment.deductions, bank_currency != party_currency):
         if bank_currency != party_currency:
             return []
-        return cash_pair(references, deductions, allocated, total, party_currency)
+        return cash_pair(references, deductions, allocated, total, amount(payment.unallocated_amount), party_currency)
     party_amount = amount(payment.received_amount if paying else payment.paid_amount)
     referenced = sum(amount(row.allocated_amount) for row in references)
     if referenced != party_amount:
