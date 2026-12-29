@@ -269,12 +269,12 @@ class AccountMove(models.Model):
             bill = self._billcraft_editable(expected["id"], draft["document"])
             if bill._billcraft_snapshot()["revision"] != expected["revision"]:
                 raise Conflict("The bill has changed.")
-            bill.with_context(billcraft_own_write=True).write(bill._billcraft_values(draft))
+            routing.as_billcraft(bill).write(bill._billcraft_values(draft))
         else:
             # The unique constraint also refuses a bill that this account or transaction cannot see.
             if self.search_count([*self._billcraft_domain(), ("billcraft_document", "=", draft["document"])]):
                 raise Conflict("The company already has a bill for this document.")
-            bill = routing.allow(self).with_context(billcraft_own_write=True).create({
+            bill = routing.as_billcraft(routing.allow(self)).create({
                 "move_type": "in_invoice",
                 "company_id": self.env.company.id,
                 "billcraft_document": draft["document"],

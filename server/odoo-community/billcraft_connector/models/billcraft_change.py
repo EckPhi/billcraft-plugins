@@ -5,6 +5,7 @@ from datetime import timedelta
 from odoo import api, fields, models
 
 from .. import client
+from ..routing import is_billcraft
 
 _logger = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ class BillcraftChange(models.Model):
             if line.company_id.id in companies and line.journal_id.type == "bank":
                 found.add((line.company_id.id, line.journal_id.id, line.date, 0))
         # BillCraft's own changes are no news.
-        for bill in bills if not self.env.context.get("billcraft_own_write") else ():
+        for bill in bills if not is_billcraft(self.env) else ():
             if bill.move_type == "in_invoice" and bill.company_id.id in companies:
                 found.add((bill.company_id.id, 0, None, bill.id))
         if not found:

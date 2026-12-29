@@ -139,6 +139,8 @@ class TestChanges(AccountTestInvoicingCommon, HttpCase):
             "name": "House", "plan_id": self.env["account.analytic.plan"].create({"name": "Buildings"}).id})
         for action in (
             lambda: bill.write({"ref": "Changed"}),
+            # A request can send any context, so this one does not count as BillCraft.
+            lambda: bill.with_context(billcraft_own_write=True).write({"ref": "Changed again"}),
             lambda: bill.invoice_line_ids.write({"analytic_distribution": {str(account.id): 100}}),
             lambda: self.env["account.move.line"].create({
                 "move_id": bill.id, "name": "Added", "price_unit": 0, "tax_ids": [], "account_id":

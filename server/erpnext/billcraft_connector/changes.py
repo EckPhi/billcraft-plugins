@@ -99,7 +99,8 @@ def deliver(company):
             reason = client.notify(settings.address, credential, company, periods, invoices)
         except ValueError:
             reason = client.CREDENTIAL
-        if frappe.db.get_value(ROUTING, settings.name, "modified") != settings.modified:
+        # The lock keeps the settings as they are until this result is stored.
+        if frappe.db.get_value(ROUTING, settings.name, "modified", for_update=True) != settings.modified:
             # An administrator has changed the settings meanwhile. This result says nothing about the new ones.
             continue
         change = frappe.qb.DocType(CHANGE)
@@ -141,6 +142,9 @@ def booking_changed(booking, method=None):
     if before and before.docstatus == 1 and (before.bank_account, before.date) != (booking.bank_account, booking.date):
         # A customized site can allow another date for a submitted booking.
         record(before.company, booking=before)
+    # The state of a booking that offsets another one depends on both.
+    rows = [*booking.payment_entries, *(before.payment_entries if before else ())]
+    record_bookings(booking.company, {row.payment_entry for row in rows if row.payment_document == bank.BOOKING})
 
 
 def ledger_changed(entry, method=None):

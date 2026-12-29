@@ -146,6 +146,15 @@ class ChangeTests(unittest.TestCase):
                 "doc_type": "Bank Transaction", "field_name": "date", "property": "allow_on_submit"}, force=True)
             self.commit()
 
+    def test_bookings_that_offset_each_other_are_reported_together(self):
+        self.notify()
+        account = self.new_bank()
+        outgoing, incoming = self.book(account, "2026-11-30", -100), self.book(account, BOOKED, 100)
+        both = {(account.billcraft_id, "2026-11-30"), (account.billcraft_id, BOOKED)}
+        self.assertEqual(self.changed(lambda: self.link(incoming, "Bank Transaction", outgoing.name)), (both, set()))
+        incoming.reload()
+        self.assertEqual(self.changed(incoming.remove_payment_entries), (both, set()))
+
     def test_a_payment_that_is_assigned_later_is_reported(self):
         """The Payment Reconciliation tool assigns a booked advance to an invoice."""
         self.notify()
