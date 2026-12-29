@@ -140,6 +140,13 @@ class ChangeTests(unittest.TestCase):
             booking.date = "2026-11-30"
             self.assertEqual(self.changed(booking.save), (
                 {(account.billcraft_id, BOOKED), (account.billcraft_id, "2026-11-30")}, set()))
+            # The state of the booking that it offsets can change too, although nobody saves that one.
+            other = self.book(account, "2026-10-15", 10)
+            self.link(other, "Bank Transaction", booking.name)
+            booking.reload()
+            booking.date = "2026-09-30"
+            self.assertEqual(self.changed(booking.save), (
+                {(account.billcraft_id, day) for day in ("2026-11-30", "2026-09-30", "2026-10-15")}, set()))
         finally:
             frappe.db.rollback()
             frappe.delete_doc("Property Setter", setter.name if setter else {

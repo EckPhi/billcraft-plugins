@@ -19,7 +19,7 @@ ROWS = 1000
 class BillcraftChange(models.Model):
     """What BillCraft should read again.
 
-    A row is stored in the same transaction as what it describes, so a rolled back change is never reported. The
+    A row is stored in the same transaction as what it describes, so a rolled back transaction reports nothing. The
     scheduled action sends it. BillCraft then reads the data itself through the controllers of this module.
     """
     _name = "billcraft.change"
@@ -55,6 +55,8 @@ class BillcraftChange(models.Model):
                 found.add((bill.company_id.id, 0, None, bill.id))
         if not found:
             return
+        # Collected until the end of the transaction, because one action writes a record many times. After a rollback
+        # to a savepoint without a flush, BillCraft can therefore read something again that has not changed.
         callbacks = self.env.cr.precommit
         if KEY not in callbacks.data:
             callbacks.data[KEY] = set()
