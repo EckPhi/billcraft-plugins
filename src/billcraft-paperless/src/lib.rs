@@ -90,7 +90,9 @@ mod tests {
             (400, "permanent_failure"),
             (401, "authentication_failed"),
             (429, "rate_limited"),
-            (500, "temporary_failure"),
+            (408, "temporary_failure"),
+            (500, "partial_delivery"),
+            (502, "partial_delivery"),
             (503, "service_unavailable"),
             (504, "partial_delivery"),
         ] {

@@ -252,6 +252,9 @@ def test_lexware(session):
     session.deliver("rejected key", {"apiKey": KEY}, (401, "wrong key"), requests=[create],
                     status="failed", code="authentication_failed",
                     error="Lexware voucher creation failed: wrong key")
+    session.deliver("unclear voucher", {"apiKey": KEY}, (500, "down"), requests=[create],
+                    status="failed", code="partial_delivery", existing=[],
+                    error="Lexware voucher creation failed: down")
     session.deliver("rejected PDF", {"apiKey": KEY}, created, (400, "bad file"), requests=[create, attach],
                     status="failed", code="partial_delivery", existing=["voucher-42"],
                     error="Lexware file upload failed: bad file")
@@ -281,6 +284,9 @@ def test_sevdesk(session):
                     requests=[upload, save], status="completed", reference="42")
     session.deliver("rejected key", fields, (401, "wrong key"), requests=[upload],
                     status="failed", code="authentication_failed", error="sevdesk upload failed: wrong key")
+    # The upload is temporary, so BillCraft can repeat it without asking.
+    session.deliver("failed upload", fields, (500, "down"), requests=[upload],
+                    status="failed", code="temporary_failure", error="sevdesk upload failed: down")
     session.deliver("rejected voucher", fields, uploaded, (422, "bad voucher"), requests=[upload, save],
                     status="failed", code="permanent_failure", error="sevdesk voucher creation failed: bad voucher")
 
@@ -306,6 +312,9 @@ def test_paperless(session):
     session.deliver("rejected token", fields, (401, "wrong token"), requests=[send],
                     status="failed", code="authentication_failed",
                     error="Paperless request failed with status 401: wrong token")
+    session.deliver("unclear upload", fields, (502, "down"), requests=[send],
+                    status="failed", code="partial_delivery", existing=[],
+                    error="Paperless request failed with status 502: down")
 
 
 def test_gisa(session):
