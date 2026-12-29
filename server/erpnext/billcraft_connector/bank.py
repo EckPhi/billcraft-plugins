@@ -395,6 +395,13 @@ def settlement(invoice):
                 if not currencies or has_cash_deductions(deductions, currencies[0] != currencies[1]):
                     return None
             continue
+        if (row.voucher_type == "Journal Entry" and row.account_currency == invoice.currency
+                and amount(row.amount_in_account_currency) == 0
+                and frappe.db.exists("Journal Entry", {
+                    "name": row.voucher_no, "company": invoice.company, "docstatus": 1,
+                    "voucher_type": "Exchange Gain Or Loss",
+                })):
+            continue
         if row.voucher_type != INVOICE or row.account_currency != invoice.currency:
             return None
         if not frappe.db.get_value(INVOICE, {"name": row.voucher_no, "company": invoice.company}, "is_return"):

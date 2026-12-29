@@ -224,6 +224,40 @@ class NativeTests(unittest.TestCase):
             frappe.db.set_single_value("Accounts Settings", setting, previous)
             self.commit()
 
+    def test_exchange_journal_does_not_withhold_foreign_invoice_settlement(self):
+        from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+        company = SETTINGS["company"]
+        parent = frappe.db.get_value("Account", {"company": company, "root_type": "Liability", "is_group": 1})
+        payable = admin.insert("Account", account_name=new("USD Payable"), company=company,
+                               parent_account=parent, account_type="Payable", account_currency="USD")
+        vendor = admin.supplier(new("USD Supplier"), accounts=[{"company": company, "account": payable.name}])
+        self.usd_rate()
+        self.commit()
+        _, sent = self.create(vendor=vendor.billcraft_id, total=money("100.00", "USD"), posting_date="2026-12-01")
+        admin.post(sent["id"])
+        invoice = self.doc(sent)
+        self.assertEqual(invoice.party_account_currency, "USD")
+        self.assertEqual(Decimal(str(invoice.conversion_rate)), Decimal("0.8"))
+        account = admin.create_bank_account(company, new("USD Exchange Bank"), currency="USD")
+        payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
+        payment.reference_no = new("bank-ref")
+        payment.reference_date = "2026-12-11"
+        payment.source_exchange_rate = payment.target_exchange_rate = 0.92
+        payment.insert().submit()
+        self.assertTrue(any(row.exchange_gain_loss for row in payment.references))
+        self.assertFalse(any(row.amount for row in payment.deductions))
+        journal_rows = frappe.get_all("Payment Ledger Entry", filters={
+            "company": company, "against_voucher_type": INVOICE, "against_voucher_no": invoice.name,
+            "voucher_type": "Journal Entry", "delinked": 0,
+        }, fields=["voucher_no", "amount_in_account_currency"])
+        self.assertTrue(any(amount.amount_in_account_currency == 0 and frappe.db.get_value(
+            "Journal Entry", amount.voucher_no, "voucher_type") == "Exchange Gain Or Loss"
+            for amount in journal_rows))
+        [allocation] = self.bank_allocations(account, payment, "USD", 100)
+        self.assertEqual(allocation["invoice"], sent["id"])
+        self.assertEqual(self.read(sent)["settlement"], {"open": money("0.00", "USD"), "credited": money("0.00", "USD")})
+
     def bank_allocations(self, account, payment, currency, withdrawal):
         date = "2026-12-11"
         booking = admin.insert("Bank Transaction", bank_account=account.name, date=date,
