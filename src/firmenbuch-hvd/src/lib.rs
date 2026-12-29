@@ -5,11 +5,17 @@ use serde_json::{json, Value};
 const SOAP: &str = "http://www.w3.org/2003/05/soap-envelope";
 const REQ: &str = "ns://firmenbuch.justiz.gv.at/Abfrage/v2/AuszugRequest";
 const RES: &str = "ns://firmenbuch.justiz.gv.at/Abfrage/v2/AuszugResponse";
+const SEARCH_REQ: &str = "ns://firmenbuch.justiz.gv.at/Abfrage/SucheFirmaRequest";
+const SEARCH_RES: &str = "ns://firmenbuch.justiz.gv.at/Abfrage/SucheFirmaResponse";
+/// BillCraft accepts no more companies in one result.
+const MAX_COMPANIES: usize = 32;
 /// The reuse terms require this credit, and a visible note of every change or addition.
 /// BillCraft shows the source above each record.
 const SOURCE: &str = "Republic of Austria, represented by the Ministry of Justice (BMJ), \
     Firmenbuch HVD. Changed: number format, address joined into one line. \
     Comparison added by BillCraft";
+const SEARCH_SOURCE: &str = "Republic of Austria, represented by the Ministry of Justice (BMJ), \
+    Firmenbuch HVD. Changed: number format, name joined into one line, only registered companies";
 
 billcraft_guest::supplier!(include_str!("../manifest.json"), |input| lookup(
     input,
@@ -60,6 +66,9 @@ fn lookup(input: &[u8], send: impl FnOnce(&[u8]) -> Option<String>) -> Value {
     let Ok(input) = serde_json::from_slice::<Value>(input) else {
         return outcome("service_error", vec![]);
     };
+    if input["query"]["kind"] == "name_location" {
+        return search(&input, send);
+    }
     let Some((raw, number, retrieved, day)) = request_input(&input) else {
         return outcome("service_error", vec![]);
     };
@@ -73,12 +82,104 @@ fn lookup(input: &[u8], send: impl FnOnce(&[u8]) -> Option<String>) -> Value {
         .unwrap_or_else(|| outcome("service_error", vec![]))
 }
 
-fn fields(node: Node<'_, '_>, name: &str) -> String {
+/// Finds registered companies with the name, or a part of it, in their current name.
+fn search(input: &Value, send: impl FnOnce(&[u8]) -> Option<String>) -> Value {
+    let query = &input["query"];
+    let (Some(name), Some(locality), Some(retrieved)) = (
+        query["name"].as_str(),
+        query["locality"].as_str(),
+        input["retrieved_at"].as_str(),
+    ) else {
+        return outcome("service_error", vec![]);
+    };
+    if query["jurisdiction"] != "AT" {
+        return outcome("service_error", vec![]);
+    }
+    // The register finds a part of a name without a wildcard. It accepts one, or a shorter name,
+    // only together with a legal form or a place number.
+    let name = name.trim_matches(|c: char| c == '*' || c.is_whitespace());
+    if name.chars().count() < 3 || name.contains('*') {
+        return outcome("not_checked", vec![]);
+    }
+    let name = name
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    // The phonetic search finds many more companies, and BillCraft rejects a reply above 128 KiB.
+    // Search area 1 has the current names of registered companies and the last names of deleted ones.
+    let body = format!(
+        r#"<soap:Envelope xmlns:soap="{SOAP}" xmlns:fb="{SEARCH_REQ}"><soap:Body><fb:SUCHEFIRMAREQUEST><fb:FIRMENWORTLAUT>{name}</fb:FIRMENWORTLAUT><fb:EXAKTESUCHE>true</fb:EXAKTESUCHE><fb:SUCHBEREICH>1</fb:SUCHBEREICH><fb:GERICHT></fb:GERICHT><fb:RECHTSFORM></fb:RECHTSFORM><fb:RECHTSEIGENSCHAFT></fb:RECHTSEIGENSCHAFT><fb:ORTNR></fb:ORTNR></fb:SUCHEFIRMAREQUEST></soap:Body></soap:Envelope>"#
+    );
+    let Some(xml) = send(body.as_bytes()) else {
+        return outcome("unavailable", vec![]);
+    };
+    search_response(&xml, locality, retrieved).unwrap_or_else(|| outcome("service_error", vec![]))
+}
+
+fn search_response(xml: &str, locality: &str, retrieved: &str) -> Option<Value> {
+    let doc = parse(xml)?;
+    let found = response(&doc, (SEARCH_RES, "SUCHEFIRMARESPONSE"))?;
+    // The register can narrow a search only by the number of a place, so compare the seat here.
+    // People may enter a postal code, which the seat does not have.
+    let place = locality.trim();
+    let place = match place.trim_start_matches(|c: char| c.is_ascii_digit() || c.is_whitespace()) {
+        "" => place,
+        name => name,
+    }
+    .to_lowercase();
+    let mut candidates = vec![];
+    let (mut deleted, mut more) = (false, false);
+    for company in found
+        .children()
+        .filter(|node| node.has_tag_name((SEARCH_RES, "ERGEBNIS")))
+    {
+        let value = |name| fields(company, SEARCH_RES, name);
+        let seat = value("SITZ");
+        if !seat.to_lowercase().contains(&place) {
+            continue;
+        }
+        // Only registered companies under their current name have no status.
+        let status = value("STATUS");
+        if !status.is_empty() {
+            deleted |= status == "gelöscht";
+            continue;
+        }
+        if candidates.len() == MAX_COMPANIES {
+            more = true;
+            break;
+        }
+        let number = normalized_fn(&value("FNR"))?;
+        let name = Some(value("NAME")).filter(|name| !name.is_empty())?;
+        let record = json!({"source":SEARCH_SOURCE,"jurisdiction":"AT",
+            "namespace":"firmenbuch","id":number,"kind":"legal_entity"});
+        let observations: Vec<_> = [("legal_name", name), ("registered_office", seat)]
+            .into_iter()
+            .filter(|(_, value)| !value.is_empty())
+            .map(|(field, value)| {
+                json!({"field":field,"value":value,"origin":"returned","provenance":record,
+                "retrieved_at":retrieved,"effective_from":null,"effective_to":null,
+                "retention":"transient"})
+            })
+            .collect();
+        candidates.push(json!({"record":record,"observations":observations}));
+    }
+    let status = match candidates.len() {
+        0 if deleted => "inactive",
+        0 => "no_result",
+        1 => "candidates",
+        _ => "ambiguous",
+    };
+    let mut result = outcome(status, candidates);
+    result["more"] = more.into();
+    Some(result)
+}
+
+/// Joins the lines of a value with spaces.
+fn fields(node: Node<'_, '_>, namespace: &str, name: &str) -> String {
     node.children()
-        .filter(|n| n.has_tag_name((RES, name)))
+        .filter(|n| n.has_tag_name((namespace, name)))
         .filter_map(|n| n.text())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .flat_map(str::split_whitespace)
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -92,14 +193,8 @@ fn join(parts: &[String], separator: &str) -> String {
         .join(separator)
 }
 
-fn extract_response(
-    xml: &str,
-    raw: &str,
-    number: &str,
-    retrieved: &str,
-    day: &str,
-) -> Option<Value> {
-    let doc = Document::parse_with_options(
+fn parse(xml: &str) -> Option<Document<'_>> {
+    Document::parse_with_options(
         xml,
         roxmltree::ParsingOptions {
             allow_dtd: false,
@@ -107,7 +202,10 @@ fn extract_response(
             ..Default::default()
         },
     )
-    .ok()?;
+    .ok()
+}
+
+fn response<'a, 'input>(doc: &'a Document<'input>, name: (&str, &str)) -> Option<Node<'a, 'input>> {
     let envelope = doc.root_element();
     if !envelope.has_tag_name((SOAP, "Envelope")) {
         return None;
@@ -115,9 +213,18 @@ fn extract_response(
     let body = envelope
         .children()
         .find(|node| node.has_tag_name((SOAP, "Body")))?;
-    let extract = body
-        .children()
-        .find(|node| node.has_tag_name((RES, "AUSZUG_V2_RESPONSE")))?;
+    body.children().find(|node| node.has_tag_name(name))
+}
+
+fn extract_response(
+    xml: &str,
+    raw: &str,
+    number: &str,
+    retrieved: &str,
+    day: &str,
+) -> Option<Value> {
+    let doc = parse(xml)?;
+    let extract = response(&doc, (RES, "AUSZUG_V2_RESPONSE"))?;
     let actual = normalized_fn(extract.attribute((RES, "FNR"))?)?;
     if actual != number || extract.attribute((RES, "STICHTAG"))? != day {
         return None;
@@ -132,25 +239,25 @@ fn extract_response(
         })
     };
     let names: Vec<_> = current("FI_DKZ02")
-        .map(|node| fields(node, "BEZEICHNUNG"))
+        .map(|node| fields(node, RES, "BEZEICHNUNG"))
         .filter(|value| !value.is_empty())
         .collect();
     let addresses: Vec<_> = current("FI_DKZ03")
         .filter_map(|node| {
-            let mut street = fields(node, "STELLE");
+            let mut street = fields(node, RES, "STELLE");
             if street.is_empty() {
                 street = join(
                     &[
-                        fields(node, "STRASSE"),
-                        fields(node, "HAUSNUMMER"),
-                        fields(node, "STIEGE"),
-                        fields(node, "TUERNUMMER"),
+                        fields(node, RES, "STRASSE"),
+                        fields(node, RES, "HAUSNUMMER"),
+                        fields(node, RES, "STIEGE"),
+                        fields(node, RES, "TUERNUMMER"),
                     ],
                     " ",
                 );
             }
-            let postal_code = fields(node, "PLZ");
-            let locality = fields(node, "ORT");
+            let postal_code = fields(node, RES, "PLZ");
+            let locality = fields(node, RES, "ORT");
             if street.is_empty() || locality.is_empty() {
                 return None;
             }
@@ -158,7 +265,7 @@ fn extract_response(
                 &[
                     street,
                     join(&[postal_code, locality], " "),
-                    fields(node, "STAAT"),
+                    fields(node, RES, "STAAT"),
                 ],
                 ", ",
             ))
@@ -222,6 +329,145 @@ mod tests {
             assert_eq!(observation["provenance"], candidate["record"]);
         }
         assert!(result["vat"].is_null());
+    }
+
+    fn found(name: &str, locality: &str, results: &str) -> (Value, String) {
+        let input = json!({"query": {"kind": "name_location", "jurisdiction": "AT", "name": name,
+            "locality": locality}, "retrieved_at": "2026-12-23T12:00:00Z"});
+        let mut request = String::new();
+        let result = lookup(input.to_string().as_bytes(), |body| {
+            request = String::from_utf8(body.to_vec()).unwrap();
+            Some(format!(
+                r#"<s:Envelope xmlns:s="{SOAP}" xmlns:f="{SEARCH_RES}"><s:Body>
+                <f:SUCHEFIRMARESPONSE>{results}</f:SUCHEFIRMARESPONSE></s:Body></s:Envelope>"#
+            ))
+        });
+        (result, request)
+    }
+
+    fn row(number: &str, status: &str, name: &str, seat: &str) -> String {
+        format!(
+            "<f:ERGEBNIS><f:FNR>{number}</f:FNR><f:STATUS>{status}</f:STATUS><f:NAME>{name}</f:NAME>\
+             <f:SITZ>{seat}</f:SITZ><f:RECHTSFORM><f:CODE>GES</f:CODE></f:RECHTSFORM></f:ERGEBNIS>"
+        )
+    }
+
+    fn listed(result: &Value) -> Vec<(&str, &str, &str)> {
+        let candidates = result["candidates"].as_array().unwrap().iter();
+        candidates
+            .map(|candidate| {
+                let value = |index: usize| {
+                    candidate["observations"][index]["value"]
+                        .as_str()
+                        .unwrap_or("")
+                };
+                (
+                    candidate["record"]["id"].as_str().unwrap(),
+                    value(0),
+                    value(1),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn search_lists_registered_companies() {
+        let results = [
+            row(
+                "012345 a",
+                "",
+                "Example &amp; Co</f:NAME><f:NAME>GmbH",
+                "Wien",
+            ),
+            row("23456b", "gelöscht", "Example Alt GmbH", "Wien"),
+            row("34567c", "historisch", "Example Former GmbH", "Wien"),
+            row("45678d", "", "Example\n  Zwei OG", "Klosterneuburg"),
+        ]
+        .concat();
+        let (result, request) = found(" *Example & <Co>* ", "", &results);
+        assert!(request.contains("<fb:FIRMENWORTLAUT>Example &amp; &lt;Co&gt;</fb:FIRMENWORTLAUT>"));
+        assert_eq!(result["status"], "ambiguous");
+        assert_eq!(result["more"], false);
+        assert_eq!(
+            listed(&result),
+            [
+                ("12345a", "Example & Co GmbH", "Wien"),
+                ("45678d", "Example Zwei OG", "Klosterneuburg")
+            ]
+        );
+        for candidate in result["candidates"].as_array().unwrap() {
+            assert_eq!(candidate["record"]["source"], SEARCH_SOURCE);
+            assert_eq!(
+                candidate["observations"][0]["provenance"],
+                candidate["record"]
+            );
+        }
+        for place in ["wien", "1010 Wien"] {
+            let (result, _) = found("Example", place, &results);
+            assert_eq!(result["status"], "candidates", "{place}");
+            assert_eq!(
+                listed(&result),
+                [("12345a", "Example & Co GmbH", "Wien")],
+                "{place}"
+            );
+        }
+    }
+
+    #[test]
+    fn search_without_registered_companies_says_why() {
+        let deleted = row("12345a", "gelöscht", "Example", "Wien");
+        for (results, locality, status) in [
+            ("", "", "no_result"),
+            (&deleted, "", "inactive"),
+            (&deleted, "Linz", "no_result"),
+            (
+                &row("12345a", "historisch", "Example", "Wien"),
+                "",
+                "no_result",
+            ),
+        ] {
+            let (result, _) = found("Example", locality, results);
+            assert_eq!(result["status"], status);
+            assert_eq!(listed(&result), []);
+        }
+    }
+
+    #[test]
+    fn search_returns_at_most_32_companies() {
+        let rows = |count: usize| -> String {
+            (0..count)
+                .map(|number| row(&format!("{}a", number + 10), "", "Example", "Wien"))
+                .collect()
+        };
+        for (count, more) in [(32, false), (33, true)] {
+            let (result, _) = found("Example", "", &rows(count));
+            assert_eq!(listed(&result).len(), 32);
+            assert_eq!(result["more"], more);
+        }
+        // Results in another place do not count.
+        let results = rows(32) + &row("99999z", "", "Example", "Linz");
+        assert_eq!(found("Example", "Wien", &results).0["more"], false);
+    }
+
+    #[test]
+    fn search_rejects_what_the_register_cannot_answer() {
+        for name in ["", "**", "ab", "ab*", "Exa*ple"] {
+            let input = json!({"query": {"kind": "name_location", "jurisdiction": "AT", "name": name,
+                "locality": ""}, "retrieved_at": "2026-12-23T12:00:00Z"});
+            let result = lookup(input.to_string().as_bytes(), |_| panic!("sent {name}"));
+            assert_eq!(result["status"], "not_checked", "{name}");
+        }
+        for results in [
+            row("", "", "Example", "Wien"),
+            row("12345a", "", "", "Wien"),
+        ] {
+            assert_eq!(found("Example", "", &results).0["status"], "service_error");
+        }
+        let fault =
+            format!(r#"<s:Envelope xmlns:s="{SOAP}"><s:Body><s:Fault/></s:Body></s:Envelope>"#);
+        for reply in [fault.as_str(), "<html/>", ""] {
+            assert!(search_response(reply, "", "").is_none());
+        }
     }
 
     #[test]

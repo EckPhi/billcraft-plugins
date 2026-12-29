@@ -363,6 +363,7 @@ def test_gisa(session):
 
 SOAP = "http://www.w3.org/2003/05/soap-envelope"
 FIRMENBUCH = "ns://firmenbuch.justiz.gv.at/Abfrage/v2/Auszug"
+FIRMENBUCH_SEARCH = "ns://firmenbuch.justiz.gv.at/Abfrage/SucheFirma"
 
 
 def test_firmenbuch(session):
@@ -409,6 +410,47 @@ def test_firmenbuch(session):
     # BillCraft reports every HTTP error except 429 the same way.
     for what, code in [("rejected key", 401), ("denied access", 403), ("unavailable service", 503)]:
         session.lookup(what, seller, (code, "error"), request, "service_error")
+    # Another organization has its own limit, accepts the terms itself and has its own key.
+    session = session.new_organization()
+    path, activation = session.activation(accept_terms=True)
+    session.call("PUT", f"{path}/credential", {"package_revision": activation["package_revision"], "credential": KEY})
+    session.activate(accept_terms=True)
+    search_request = {**request, "body":
+        f'<soap:Envelope xmlns:soap="{SOAP}" xmlns:fb="{FIRMENBUCH_SEARCH}Request"><soap:Body><fb:SUCHEFIRMAREQUEST>'
+        "<fb:FIRMENWORTLAUT>Example &amp; Co</fb:FIRMENWORTLAUT><fb:EXAKTESUCHE>true</fb:EXAKTESUCHE>"
+        "<fb:SUCHBEREICH>1</fb:SUCHBEREICH><fb:GERICHT></fb:GERICHT><fb:RECHTSFORM></fb:RECHTSFORM>"
+        "<fb:RECHTSEIGENSCHAFT></fb:RECHTSEIGENSCHAFT><fb:ORTNR></fb:ORTNR></fb:SUCHEFIRMAREQUEST>"
+        "</soap:Body></soap:Envelope>"}
+
+    def search(what, reply, status, *found, locality="", more=False):
+        session.service.prepare(reply)
+        result = session.call("POST", "/api/company-search", {
+            "provider_id": session.entry_id, "request_id": str(uuid.uuid4()),
+            "seller": {"jurisdiction": "AT", "legal_name": "Example & Co", "locality": locality}})
+        session.service.take(what, search_request)
+        companies = [(candidate["record"]["id"], *(field["value"] for field in candidate["fields"]))
+                     for candidate in result.get("candidates", [])]
+        check(f"{what}: result", (result["status"], result.get("more", False), companies), (status, more, list(found)))
+
+    def companies(*rows):
+        return 200, f"""<s:Envelope xmlns:s="{SOAP}" xmlns:f="{FIRMENBUCH_SEARCH}Response"><s:Body>
+            <f:SUCHEFIRMARESPONSE>{"".join(
+                f"<f:ERGEBNIS><f:FNR>{number}</f:FNR><f:STATUS>{status}</f:STATUS><f:NAME>{name}</f:NAME>"
+                f"<f:SITZ>{seat}</f:SITZ></f:ERGEBNIS>" for number, status, name, seat in rows)}
+            </f:SUCHEFIRMARESPONSE></s:Body></s:Envelope>"""
+
+    several = companies(("012345 a", "", "Example &amp; Co", "Wien"), ("23456b", "", "Example &amp; Co Holding", "Linz"),
+                        ("34567c", "gelöscht", "Example &amp; Co Alt", "Wien"))
+    search("search with several companies", several, "ambiguous",
+           ("12345a", "Example & Co", "Wien"), ("23456b", "Example & Co Holding", "Linz"))
+    search("search in one place", several, "candidates", ("12345a", "Example & Co", "Wien"), locality="1010 Wien")
+    search("search without a company", companies(), "no_result")
+    # BillCraft lists at most 32 companies.
+    many = [(f"{number}a", "Example & Co", "Wien") for number in range(10, 50)]
+    search("search with too many companies", companies(*(
+        (number, "", "Example &amp; Co", seat) for number, _, seat in many)), "ambiguous", *many[:32], more=True)
+    search("search with a rejected key", (401, "error"), "service_error")
+    search("search with an unreadable reply", (200, "<html/>"), "service_error")
 
 
 def test_vies(session):

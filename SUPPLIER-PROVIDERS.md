@@ -18,10 +18,10 @@
 | Package | Lookup input | Returned evidence |
 | --- | --- | --- |
 | [GISA v1](src/gisa-v1/manifest.json) | GISA trade number and registered company name or holder surname | Trade number, holder name, trade location and a Firmenbuch holder reference when supplied |
-| [Austrian Firmenbuch HVD](src/firmenbuch-hvd/manifest.json) | Firmenbuch number, including the check letter | Official legal name and registered business address from the current short extract |
+| [Austrian Firmenbuch HVD](src/firmenbuch-hvd/manifest.json) | Firmenbuch number, including the check letter, or a company name for a new vendor | Official legal name and registered business address from the current short extract. The name search returns the legal name, seat and Firmenbuch number. |
 | [VIES VAT check](src/vies/manifest.json) | VAT number from an EU country or Northern Ireland, with its country prefix | Whether the number is valid, and the name, address or match results that the country supplies |
 
-All three interfaces are free. VIES requires 2.9.0 or later; GISA and Firmenbuch HVD 0.2.0 require 2.10.0 or later. Firmenbuch HVD also requires an approved JustizOnline application.
+All three interfaces are free. VIES requires 2.9.0 or later; GISA requires 2.10.0 or later, and Firmenbuch HVD 0.3.0 requires 2.11.0 or later. Firmenbuch HVD also requires an approved JustizOnline application.
 
 ## GISA v1
 
@@ -81,6 +81,21 @@ if the invoice has another date. Compare the values yourself then. The result co
 If BillCraft shows "The provider could not complete the lookup", the cause can be a rejected API key, an
 outage, an unknown number or an unreadable reply. BillCraft shows the same message for each of them.
 Check the number and the key first, and then try again later.
+
+### Search a company by name
+
+When you add a vendor, open **Search company register** and enter the company name. Your server sends only
+the name to JustizOnline.
+
+- Enter at least three characters, best the distinctive part of the name without the legal form. The register
+  finds the text anywhere in a name and ignores upper and lower case, but not other spellings.
+- Enter a locality to see only companies with that seat. BillCraft filters the results itself.
+- The list has up to 32 registered companies under their current name. Deleted companies, former names and
+  branches are left out.
+- After you select a company, BillCraft reads its current extract and fills in the name and the address.
+
+If the search cannot be completed, enter a longer name. A very common one can return more data than BillCraft
+accepts. Each search and each selection counts towards the 6 requests per minute.
 
 ## VIES VAT check
 
