@@ -411,6 +411,180 @@ class NativeTests(unittest.TestCase):
             frappe.db.set_single_value("Accounts Settings", setting, previous)
             self.commit()
 
+    # Bank payments. Each amount comes from ERPNext's own payments and bank matching.
+
+    def posted(self, amount, posting_date=None):
+        _, sent = self.create(total=money(amount), posting_date=posting_date)
+        # The server has created the invoice in another transaction.
+        self.commit()
+        admin.post(sent["id"])
+        return self.doc(sent)
+
+    def pay(self, account, amount, shares, submit=True):
+        """A supplier payment with the given amount for each invoice."""
+        first = shares[0][0]
+        payment = frappe.get_doc({
+            "doctype": "Payment Entry", "payment_type": "Pay", "company": first.company, "party_type": "Supplier",
+            "party": first.supplier, "posting_date": "2026-12-10", "paid_from": account.account,
+            "paid_to": first.credit_to, "paid_amount": amount, "received_amount": amount,
+            "source_exchange_rate": 1, "target_exchange_rate": 1,
+            "reference_no": new("bank-ref"), "reference_date": "2026-12-10",
+            "references": [{"reference_doctype": INVOICE, "reference_name": invoice.name, "allocated_amount": share}
+                           for invoice, share in shares],
+        }).insert()
+        return payment.submit() if submit else payment
+
+    def book(self, account, date, amount, payment=None):
+        """A bank transaction. ERPNext itself decides how much of it a linked payment uses."""
+        booking = admin.insert("Bank Transaction", bank_account=account.name, date=date, currency="EUR",
+                               withdrawal=max(-amount, 0), deposit=max(amount, 0))
+        booking.submit()
+        if payment:
+            self.link(booking, "Payment Entry", payment.name)
+        return booking
+
+    def link(self, booking, doctype, name):
+        booking.reload()
+        booking.append("payment_entries", {"payment_document": doctype, "payment_entry": name, "allocated_amount": 0})
+        booking.save()
+
+    def bank(self, name, account):
+        self.commit()
+        status, reply = send(name, {"company": SETTINGS["company"], "account": account.billcraft_id,
+                                    "from": "2026-07-01", "through": "2026-12-31"})
+        self.assertEqual(status, 200, reply)
+        return reply["items"]
+
+    def shares(self, account, status="confirmed"):
+        """The invoice, booking date, bank amount and invoice amount of each allocation."""
+        return sorted((row["invoice"], row["booking_date"], *(Decimal(row[side]["amount"]) for side in
+                       ("bank_amount", "invoice_amount")))
+                      for row in self.bank("confirmed_allocations", account) if row["status"] == status)
+
+    def settled(self, invoice):
+        self.commit()
+        settlement = self.read({"id": invoice.billcraft_id})["settlement"]
+        return tuple(Decimal(settlement[name]["amount"]) for name in ("open", "credited"))
+
+    def new_bank(self):
+        return admin.create_bank_account(SETTINGS["company"], new("Payments"))
+
+    def test_a_partial_payment_leaves_the_rest_open(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        self.book(account, "2026-12-11", -40, self.pay(account, 40, [(invoice, 40)]))
+        self.assertEqual(self.shares(account), [(invoice.billcraft_id, "2026-12-11", -40, -40)])
+        self.assertEqual(self.settled(invoice), (60, 0))
+
+    def test_payments_in_two_months_keep_their_booking_dates(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        self.book(account, "2026-07-30", -40, self.pay(account, 40, [(invoice, 40)]))
+        self.book(account, "2026-08-02", -60, self.pay(account, 60, [(invoice, 60)]))
+        id = invoice.billcraft_id
+        self.assertEqual(self.shares(account), [(id, "2026-07-30", -40, -40), (id, "2026-08-02", -60, -60)])
+        self.assertEqual(self.settled(invoice), (0, 0))
+
+    def test_one_payment_can_have_several_bookings(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        payment = self.pay(account, 100, [(invoice, 100)])
+        first = self.book(account, "2026-07-30", -40, payment)
+        id = invoice.billcraft_id
+        self.assertEqual(self.shares(account), [(id, "2026-07-30", -40, -40)])
+        self.book(account, "2026-08-02", -60, payment)
+        self.assertEqual(self.shares(account), [(id, "2026-07-30", -40, -40), (id, "2026-08-02", -60, -60)])
+        first.reload()
+        first.remove_payment_entries()
+        self.assertEqual(self.shares(account), [(id, "2026-08-02", -60, -60)])
+        self.assertEqual(self.shares(account, "retracted"), [(id, "2026-07-30", -40, -40)])
+
+    def test_one_booking_can_pay_several_invoices(self):
+        account, first, second = self.new_bank(), self.posted("100.00"), self.posted("50.00")
+        self.book(account, "2026-12-11", -120, self.pay(account, 120, [(first, 100), (second, 20)]))
+        self.assertEqual(self.shares(account), sorted([
+            (first.billcraft_id, "2026-12-11", -100, -100), (second.billcraft_id, "2026-12-11", -20, -20)]))
+        self.assertEqual((self.settled(first), self.settled(second)), ((0, 0), (30, 0)))
+
+    def test_one_booking_can_have_several_payments(self):
+        account, first, second = self.new_bank(), self.posted("100.00"), self.posted("50.00")
+        booking = self.book(account, "2026-12-11", -150, self.pay(account, 100, [(first, 100)]))
+        self.link(booking, "Payment Entry", self.pay(account, 50, [(second, 50)]).name)
+        self.assertEqual(self.shares(account), sorted([
+            (first.billcraft_id, "2026-12-11", -100, -100), (second.billcraft_id, "2026-12-11", -50, -50)]))
+
+    def test_bookings_that_share_a_payment_of_several_invoices_are_not_split_by_a_guess(self):
+        account, first, second = self.new_bank(), self.posted("100.00"), self.posted("50.00")
+        payment = self.pay(account, 150, [(first, 100), (second, 50)])
+        self.book(account, "2026-12-11", -90, payment)
+        self.book(account, "2026-12-12", -60, payment)
+        self.assertEqual(self.shares(account), [])
+        self.assertEqual(self.settled(first), (0, 0))
+
+    def test_an_overpayment_is_not_assigned_to_the_invoice(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        self.book(account, "2026-12-11", -130, self.pay(account, 130, [(invoice, 100)]))
+        self.assertEqual(self.shares(account), [(invoice.billcraft_id, "2026-12-11", -100, -100)])
+        self.assertEqual(self.settled(invoice), (0, 0))
+        [booking] = self.bank("booked_transactions", account)
+        self.assertEqual(Decimal(booking["amount"]["amount"]), -130)
+
+    def credit(self, invoice, amount, **values):
+        from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
+
+        note = make_debit_note(invoice.name)
+        note.update({"bill_no": new("C"), "set_posting_time": 1, "posting_date": invoice.posting_date, **values})
+        note.items[0].update({"qty": -1, "rate": amount})
+        return note.insert().submit()
+
+    def test_a_credit_note_counts_as_credited_and_not_as_paid(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        self.credit(invoice, 30, update_outstanding_for_self=0)
+        self.assertEqual(self.settled(invoice), (70, 30))
+        invoice.reload()
+        self.book(account, "2026-12-11", -70, self.pay(account, 70, [(invoice, 70)]))
+        self.assertEqual(self.shares(account), [(invoice.billcraft_id, "2026-12-11", -70, -70)])
+        self.assertEqual(self.settled(invoice), (0, 30))
+
+    def test_a_refund_is_no_payment_of_the_invoice(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        self.book(account, "2026-12-11", -100, self.pay(account, 100, [(invoice, 100)]))
+        note = self.credit(invoice, 30, update_outstanding_for_self=1)
+        refund = frappe.get_doc({
+            "doctype": "Payment Entry", "payment_type": "Receive", "company": invoice.company, "party_type": "Supplier",
+            "party": invoice.supplier, "posting_date": "2026-12-12", "paid_from": invoice.credit_to,
+            "paid_to": account.account, "paid_amount": 30, "received_amount": 30, "source_exchange_rate": 1,
+            "target_exchange_rate": 1, "reference_no": new("bank-ref"), "reference_date": "2026-12-12",
+            "references": [{"reference_doctype": INVOICE, "reference_name": note.name, "allocated_amount": -30}],
+        }).insert().submit()
+        self.book(account, "2026-12-13", 30, refund)
+        self.assertEqual(self.shares(account), [(invoice.billcraft_id, "2026-12-11", -100, -100)])
+        self.assertEqual(self.settled(invoice), (0, 0))
+        amounts = {row["booking_date"]: Decimal(row["amount"]["amount"]) for row in self.bank("booked_transactions", account)}
+        self.assertEqual(amounts, {"2026-12-11": -100, "2026-12-13": 30})
+
+    def test_a_returned_payment_names_the_booking_that_it_reverses(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        payment = self.pay(account, 100, [(invoice, 100)])
+        outgoing = self.book(account, "2026-12-11", -100, payment)
+        self.assertEqual(len(self.shares(account)), 1)
+        outgoing.reload()
+        outgoing.remove_payment_entries()
+        payment.reload()
+        payment.cancel()
+        incoming = self.book(account, "2026-12-14", 100)
+        self.link(incoming, "Bank Transaction", outgoing.name)
+        rows = {row["id"]: (row["status"], row["reverses"]) for row in self.bank("booked_transactions", account)}
+        self.assertEqual(rows, {outgoing.billcraft_id: ("confirmed", None),
+                                incoming.billcraft_id: ("reversed", outgoing.billcraft_id)})
+        self.assertEqual(self.shares(account), [])
+        self.assertEqual(self.shares(account, "retracted"), [(invoice.billcraft_id, "2026-12-11", -100, -100)])
+        self.assertEqual(self.settled(invoice), (100, 0))
+
+    def test_a_payment_without_a_booking_is_not_confirmed(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        self.book(account, "2026-12-11", -100)
+        self.pay(account, 100, [(invoice, 100)])
+        self.assertEqual(self.shares(account), [])
+        self.assertEqual(self.settled(invoice), (0, 0))
+
     # Simultaneous requests
 
     def test_one_key_creates_one_invoice(self):

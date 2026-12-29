@@ -111,10 +111,23 @@ ERPNext has no separate value date on these records. Coverage is unknown and
 can be confirmed in BillCraft.
 
 Confirmed allocations follow Bank Transaction payment rows to submitted
-Payment Entries and their Purchase Invoice references. A full single-invoice
-voucher can provide both currencies directly. Multi-booking and multi-invoice
-vouchers require unambiguous amounts for each pair. The connector leaves
-ambiguous shares and other voucher types unallocated. Unapplied cash is not
+Payment Entries and their Purchase Invoice references. It makes no difference
+whether ERPNext or a person made the match. Each booking of an invoice is
+reported separately, with its own date and amount.
+
+| Match in ERPNext | Reported to BillCraft |
+| --- | --- |
+| One or more bookings with a Payment Entry for one invoice | Yes. In another currency, only if one booking covers the whole payment |
+| One booking with several Payment Entries | Yes, by the same rules for each of them |
+| One booking with a Payment Entry for several invoices | Yes, if the booking covers the whole payment in the same currency |
+| Several bookings with a Payment Entry for several invoices | No, because ERPNext does not record which booking paid which invoice |
+| A booking with a Journal Entry, or directly with a Purchase Invoice | No |
+
+If a share is not reported, the payment status of the invoice stays unknown in
+BillCraft. To correct this, undo the match, cancel the voucher, and create one
+Payment Entry for each booking.
+
+Unapplied cash is not
 assigned to an invoice, and vouchers with deductions are omitted when the cash
 contribution cannot be established. A linked, equal offset to an earlier bank
 transaction can carry the original booking ID. Reciprocal same-day full
