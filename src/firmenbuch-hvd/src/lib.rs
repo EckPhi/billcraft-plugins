@@ -133,9 +133,9 @@ fn search_response(xml: &str, locality: &str, retrieved: &str) -> Option<Value> 
         .children()
         .filter(|node| node.has_tag_name((SEARCH_RES, "ERGEBNIS")))
     {
-        let value = |name| fields(company, SEARCH_RES, name);
+        let value = |name| one_line(&fields(company, SEARCH_RES, name));
         let seat = value("SITZ");
-        if !seat.to_lowercase().contains(&place) {
+        if !has_words(&seat, &place) {
             continue;
         }
         // Only registered companies under their current name have no status.
@@ -174,12 +174,31 @@ fn search_response(xml: &str, locality: &str, retrieved: &str) -> Option<Value> 
     Some(result)
 }
 
-/// Joins the lines of a value with spaces.
+fn one_line(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether the text has the words in this order, so that Wien does not find Wiener Neustadt.
+fn has_words(text: &str, words: &str) -> bool {
+    let split = |value: &str| -> Vec<String> {
+        value
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let words = split(words);
+    words.is_empty() || split(text).windows(words.len()).any(|part| part == words)
+}
+
+/// Joins repeated elements with spaces.
 fn fields(node: Node<'_, '_>, namespace: &str, name: &str) -> String {
     node.children()
         .filter(|n| n.has_tag_name((namespace, name)))
         .filter_map(|n| n.text())
-        .flat_map(str::split_whitespace)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -307,7 +326,7 @@ mod tests {
                 r#"<s:Envelope xmlns:s="{SOAP}" xmlns:f="{RES}">
               <s:Body><f:AUSZUG_V2_RESPONSE f:FNR="12345 a" f:STICHTAG="2026-12-23"><f:FIRMA>
               <f:FI_DKZ02 f:AUFRECHT="false"><f:BEZEICHNUNG>Former Name</f:BEZEICHNUNG></f:FI_DKZ02>
-              <f:FI_DKZ02 f:AUFRECHT="true"><f:BEZEICHNUNG>Example &amp; Co</f:BEZEICHNUNG></f:FI_DKZ02>
+              <f:FI_DKZ02 f:AUFRECHT="true"><f:BEZEICHNUNG> Example  &amp; Co </f:BEZEICHNUNG></f:FI_DKZ02>
               <f:FI_DKZ03 f:AUFRECHT="true"><f:STELLE>Example Lane 12</f:STELLE><f:PLZ>1010</f:PLZ><f:ORT>Wien</f:ORT></f:FI_DKZ03>
               </f:FIRMA></f:AUSZUG_V2_RESPONSE></s:Body></s:Envelope>"#
             ))
@@ -315,7 +334,7 @@ mod tests {
         assert_eq!(result["status"], "candidates");
         assert_eq!(
             result["candidates"][0]["observations"][1]["value"],
-            "Example & Co"
+            "Example  & Co"
         );
         assert_eq!(
             result["candidates"][0]["observations"][2]["value"],
@@ -410,6 +429,24 @@ mod tests {
                 [("12345a", "Example & Co GmbH", "Wien")],
                 "{place}"
             );
+        }
+    }
+
+    #[test]
+    fn search_compares_whole_words_of_the_seat() {
+        for (place, seat, expected) in [
+            ("1010 Wien", "Wien", true),
+            ("Wien", "Wiener Neustadt", false),
+            ("wiener  neustadt", "Wiener Neustadt", true),
+            ("Neustadt", "Wiener Neustadt", true),
+            ("ST. PÖLTEN", "St.Pölten", true),
+            ("Linz", "Leonding", false),
+            ("4020", "Linz", false),
+            ("", "Linz", true),
+        ] {
+            let (result, _) = found("Example", place, &row("12345a", "", "Example", seat));
+            let status = if expected { "candidates" } else { "no_result" };
+            assert_eq!(result["status"], status, "{place} in {seat}");
         }
     }
 

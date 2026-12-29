@@ -89,7 +89,7 @@ the name to JustizOnline.
 
 - Enter at least three characters, best the distinctive part of the name without the legal form. The register
   finds the text anywhere in a name and ignores upper and lower case, but not other spellings.
-- Enter a locality to see only companies with that seat. BillCraft filters the results itself.
+- Enter a locality to see only companies whose seat contains these words. The package filters the results itself.
 - The list has up to 32 registered companies under their current name. Deleted companies, former names and
   branches are left out.
 - After you select a company, BillCraft reads its current extract and fills in the name and the address.
