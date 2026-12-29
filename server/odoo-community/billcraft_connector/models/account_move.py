@@ -6,7 +6,6 @@ from werkzeug.exceptions import BadRequest, Conflict
 
 from odoo import Command, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tools.mail import email_normalize_all
 
 from .. import records, routing
 
@@ -136,13 +135,12 @@ class AccountMove(models.Model):
     def message_update(self, msg_dict, update_vals=None):
         """An answer about an older bill can bring another invoice to the address of a purchase journal."""
         uploads = self.env["billcraft.upload"].sudo()
-        if uploads._billcraft_pdfs(msg_dict):
-            addresses = email_normalize_all(msg_dict.get("recipients") or msg_dict.get("to") or "")
-            journals = self.env["account.journal"].sudo().search([
-                ("type", "=", "purchase"), ("alias_id.alias_full_name", "in", addresses)])
-            for company in journals.company_id:
-                if self.env["billcraft.routing"]._billcraft_for(company):
-                    uploads._billcraft_receive_email(company, msg_dict)
+        alias = self.env.context.get("billcraft_alias")
+        if alias and uploads._billcraft_pdfs(msg_dict):
+            journal = self.env["account.journal"].sudo().search(
+                [("type", "=", "purchase"), ("alias_id", "=", alias)], limit=1)
+            if self.env["billcraft.routing"]._billcraft_for(journal.company_id):
+                uploads._billcraft_receive_email(journal.company_id, msg_dict)
         return super().message_update(msg_dict, update_vals)
 
     # Reading

@@ -92,8 +92,11 @@ class BillcraftUpload(models.Model):
         uploads._billcraft_send_all(REQUEST_TIME)
         return uploads.sudo(False)
 
-    def _billcraft_send_all(self, seconds):
-        """Sends one file after the other until the time is over. The scheduled action continues."""
+    def _billcraft_send_all(self, seconds, domain=(("state", "in", ("waiting", "failed")),)):
+        """Sends one file after the other until the time is over. The scheduled action continues.
+
+        Skips the files that no longer match the domain when it is their turn.
+        """
         end = time.monotonic() + seconds
         for upload in self:
             if time.monotonic() > end:
@@ -105,7 +108,7 @@ class BillcraftUpload(models.Model):
             if not upload.try_lock_for_update():
                 continue
             upload.invalidate_recordset()
-            if upload.state in ("waiting", "failed"):
+            if upload.filtered_domain(list(domain)):
                 upload._billcraft_send()
             self.env.cr.commit()
 
@@ -142,11 +145,12 @@ class BillcraftUpload(models.Model):
     @api.model
     def _cron_send(self):
         """Sends new files, and repeats what failed for a reason that can pass."""
-        self.sudo().search([
+        domain = [
             ("company_id", "in", self.env["billcraft.routing"].sudo().search([("enabled", "=", True)]).company_id.ids),
             "|", ("state", "=", "waiting"),
             "&", "&", ("state", "=", "failed"), ("reason", "in", client.TEMPORARY), ("attempts", "<", ATTEMPTS),
-        ], order="attempts, id")._billcraft_send_all(REQUEST_TIME)
+        ]
+        self.sudo().search(domain, order="attempts, id")._billcraft_send_all(REQUEST_TIME, domain)
 
     # Emails to the address for vendor bills
 

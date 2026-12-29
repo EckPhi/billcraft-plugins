@@ -333,6 +333,28 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
             first.with_user(self.person).action_retry()
         self.assertEqual((first.state, self.billcraft.requests), ("failed", []))
 
+    def test_the_scheduled_action_checks_again_before_it_sends(self):
+        self.route()
+        for changes in ({"reason": "credential", "attempts": 1}, {"reason": "unreachable", "attempts": 10}):
+            with self.subTest(changes=changes):
+                self.uploads().sudo().unlink()
+                with patch("odoo.addons.billcraft_connector.models.billcraft_upload.REQUEST_TIME", -1):
+                    self.upload(PDF + b"one", PDF + b"two")
+                second = self.uploads()[1].sudo()
+
+                def send(*args):
+                    # Meanwhile, somebody's own attempt for the second one fails.
+                    second.write({"state": "failed", **changes})
+                    return "accepted", None, "doc-1"
+
+                with patch("odoo.addons.billcraft_connector.client.send", side_effect=send) as sent:
+                    self.run_cron()
+                self.assertEqual(sent.call_count, 1)
+                self.assertEqual((second.state, second.attempts), ("failed", changes["attempts"]))
+                # A person can still try again.
+                second.with_user(self.person).action_retry()
+                self.assertIn(second.state, ("accepted", "duplicate"))
+
     def test_unsuitable_files_are_refused_before_anything_is_sent(self):
         self.route()
         for content in (b"<Invoice/>", PDF + bytes(20 * 1024 * 1024)):
@@ -368,12 +390,13 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
             message.add_attachment(content, maintype="application", subtype=kind, filename=name)
         return self.env["mail.thread"].message_process("account.move", message.as_bytes())
 
-    def prepare_alias(self):
+    def prepare_alias(self, journal=None, name="vendor-bills", contact="everyone"):
+        journal = journal or self.journal
         domain = self.env["mail.alias.domain"].search([], limit=1) or self.env["mail.alias.domain"].create(
             {"name": "erp.example.com"})
-        self.journal.company_id.alias_domain_id = domain
-        self.journal.alias_id.write({"alias_name": "vendor-bills", "alias_domain_id": domain.id,
-                                     "alias_contact": "everyone"})
+        journal.company_id.alias_domain_id = domain
+        journal.alias_id.write({"alias_name": name, "alias_domain_id": domain.id, "alias_contact": contact})
+        return journal.alias_id.alias_full_name
 
     def test_emailed_pdfs_are_forwarded(self):
         self.prepare_alias()
@@ -410,6 +433,34 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(len(self.uploads()), 1)
         self.run_cron()
         self.assertEqual(self.billcraft.files, [PDF + b"two"])
+        self.assertEqual(self.env["account.move"].search_count([]), count)
+
+    def test_answers_use_the_address_that_odoo_checked(self):
+        address = self.prepare_alias()
+        journal = self.env["account.journal"].search(
+            [("type", "=", "purchase"), ("company_id", "=", self.other_company.id)], limit=1)
+        # Odoo looks at the aliases in alphabetical order, and only at the first one.
+        closed = self.prepare_alias(journal, "z-bills", "followers")
+        self.email(("one.pdf", PDF + b"one", "pdf"))
+        self.route()
+        self.route(self.other_company)
+        reply = {"In_Reply_To": "<1@example.com>"}
+        self.email(("two.pdf", PDF + b"two", "pdf"), To="person@example.com", Cc=address, **reply)
+        self.assertEqual(self.uploads().mapped("name"), ["two.pdf"])
+        self.email(("three.pdf", PDF + b"three", "pdf"), To=f"{closed}, {address}", **reply)
+        self.assertEqual(self.uploads().mapped("name"), ["two.pdf", "three.pdf"])
+        self.assertEqual(self.uploads().company_id, self.company)
+        self.email(("four.pdf", PDF + b"four", "pdf"), To=closed, **reply)
+        self.assertEqual(len(self.uploads()), 2)
+
+    def test_emails_without_an_attachment_go_back_to_the_sender(self):
+        self.prepare_alias()
+        self.route()
+        count = self.env["account.move"].search_count([])
+        with patch.object(type(self.env["account.move"]), "_routing_create_bounce_email") as bounce:
+            self.email()
+        self.assertIn("vendor@example.com", bounce.call_args.args[0])
+        self.assertFalse(self.uploads())
         self.assertEqual(self.env["account.move"].search_count([]), count)
 
     def test_emails_without_a_pdf_are_kept_for_a_person(self):

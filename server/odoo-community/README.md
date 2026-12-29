@@ -183,10 +183,14 @@ phone. Files that somebody attaches to an existing bill are not sent, nor are up
 ### Email address for vendor bills
 
 Suppliers can keep using the address of the purchase journal. Each PDF of an email becomes an upload, and the
-email stays with the first one. This includes PDFs in answers about older bills, if they are sent to that address.
-An email without a PDF creates no bill. It appears as failed in the list of
-uploads, so check **Needs Attention** there regularly. You can also give suppliers an address that BillCraft
-collects from.
+email stays with the first one. You can also give suppliers an address that BillCraft collects from.
+
+- An email with attachments but without a PDF creates no bill. It appears as failed in the list of uploads, so check
+  **Needs Attention** there regularly.
+- Odoo itself returns an email without any attachment to the sender, with a note that the invoice is missing. It does
+  not appear in the list.
+- PDFs in answers about older bills are also sent, if the answer goes to the journal's address in To or Cc. If it goes
+  to several journals, Odoo only looks at one of them, and so does the module. The files also stay on the old bill.
 
 ### New vendor bills
 
