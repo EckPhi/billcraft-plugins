@@ -328,13 +328,37 @@ def after_booking_change(booking, _method):
         remember_removed(booking, {previous["id"]: previous}, {}, "bank_transaction")
 
 
-def before_payment_change(payment, _method):
+def capture_payment_allocations(doc, payments):
+    if not payments:
+        return
     links = frappe.get_all("Bank Transaction Payments", filters={
-        "payment_document": PAYMENT, "payment_entry": payment.name, "parenttype": BOOKING,
+        "payment_document": PAYMENT, "payment_entry": ["in", payments], "parenttype": BOOKING,
     }, pluck="parent")
-    payment.flags.billcraft_before = {
-        name: allocation_facts(frappe.get_doc(BOOKING, name)) for name in set(links)
-    }
+    if links:
+        names = frappe.get_all(BOOKING, filters={
+            "company": doc.company, "name": ["in", list(set(links))], "docstatus": 1,
+        }, pluck="name")
+        doc.flags.billcraft_before = {
+            name: allocation_facts(frappe.get_doc(BOOKING, name)) for name in names
+        }
+
+
+def before_payment_change(payment, _method):
+    capture_payment_allocations(payment, [payment.name])
+
+
+def before_payment_unreconcile(doc, _method):
+    if doc.voucher_type == PAYMENT:
+        capture_payment_allocations(doc, [doc.voucher_no])
+
+
+def before_invoice_cancel(invoice, _method):
+    if frappe.db.get_single_value("Accounts Settings", "unlink_payment_on_cancellation_of_invoice"):
+        payments = frappe.get_all("Payment Entry Reference", filters={
+            "parenttype": PAYMENT, "reference_doctype": INVOICE, "reference_name": invoice.name,
+            "allocated_amount": ["!=", 0],
+        }, pluck="parent")
+        capture_payment_allocations(invoice, list(set(payments)))
 
 
 def after_payment_change(payment, _method):

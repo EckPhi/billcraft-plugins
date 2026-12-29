@@ -313,6 +313,46 @@ class NativeTests(unittest.TestCase):
         self.assertEqual((cancelled_booking["id"], cancelled_booking["status"]), (booking.billcraft_id, "retracted"))
 
 
+    def test_native_unreconciliation_retracts_bank_allocations(self):
+        setting = "unlink_payment_on_cancellation_of_invoice"
+        previous = frappe.db.get_single_value("Accounts Settings", setting)
+        frappe.db.set_single_value("Accounts Settings", setting, 1)
+        self.commit()
+        try:
+            for operation in ("unreconcile", "cancel_invoice"):
+                with self.subTest(operation=operation):
+                    _, sent = self.create()
+                    admin.post(sent["id"])
+                    account = admin.bank_payment(sent["id"], "2026-12-11")
+                    query = {"company": SETTINGS["company"], "account": account["account"],
+                             "from": "2026-12-11", "through": "2026-12-11"}
+                    status, reply = send("confirmed_allocations", query)
+                    self.assertEqual(status, 200, reply)
+                    [linked] = reply["items"]
+                    self.assertEqual(linked["status"], "confirmed")
+                    invoice = self.doc(sent)
+                    booking = frappe.get_doc("Bank Transaction", {"billcraft_id": account["booking"]})
+                    payment = booking.payment_entries[0].payment_entry
+                    if operation == "unreconcile":
+                        unreconcile = frappe.get_doc({
+                            "doctype": "Unreconcile Payment", "company": invoice.company,
+                            "voucher_type": "Payment Entry", "voucher_no": payment,
+                        })
+                        unreconcile.add_references()
+                        unreconcile.insert().submit()
+                    else:
+                        invoice.cancel()
+                    self.commit()
+                    status, reply = send("confirmed_allocations", query)
+                    self.assertEqual(status, 200, reply)
+                    [removed] = reply["items"]
+                    self.assertEqual((removed["id"], removed["status"]), (linked["id"], "retracted"))
+                    self.assertNotEqual(removed["revision"], linked["revision"])
+        finally:
+            frappe.db.rollback()
+            frappe.db.set_single_value("Accounts Settings", setting, previous)
+            self.commit()
+
     # Simultaneous requests
 
     def test_one_key_creates_one_invoice(self):
