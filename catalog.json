@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generation": 13,
+  "generation": 14,
   "plugins": [
     {
       "id": "billcraft-lexware",
@@ -247,6 +247,15 @@
       "id": "firmenbuch-hvd",
       "kind": "supplier-data-provider",
       "releases": [
+        {
+          "version": "0.3.0",
+          "minBillCraftVersion": "2.11.0",
+          "packageSchemaVersion": 2,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/firmenbuch-hvd-v0.3.0/firmenbuch-hvd.zip",
+          "sha256": "2e3ac20a243e39d3f72d65a028c16928602cc0d5f7c673e53582ed53d2d9d24c",
+          "contractVersion": 2,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "0.2.0",
           "minBillCraftVersion": "2.10.0",
