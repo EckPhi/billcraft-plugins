@@ -15,9 +15,10 @@ use serde_json::{json, Map, Value};
 pub type Exchanged = Result<String, String>;
 
 /// The endpoint names that a plugin's manifest declares.
-const OPERATIONS: [&str; 12] = [
+const OPERATIONS: [&str; 13] = [
     "health",
     "upsert_invoice",
+    "upsert_credit_note",
     "lookup_invoice_write",
     "attach_original",
     "find_invoices",
@@ -94,7 +95,7 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
             let found = get(json!({"company": company}))?;
             Ok(pick(&found, &["state", "provider_version", "observed_at"]))
         }
-        "upsert_invoice" => {
+        "upsert_invoice" | "upsert_credit_note" => {
             let mut body = pick(
                 input,
                 &[
@@ -123,6 +124,9 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
                     json!({"id": expected["record"]["id"], "revision": expected["revision"]})
                 }
             };
+            if operation == "upsert_credit_note" {
+                body["credited_invoice"] = input["credited_invoice"].clone();
+            }
             let found = exchange(&mut call, operation, None, Some(body))?;
             records.version(&found["invoice"])
         }
@@ -364,6 +368,11 @@ impl Records<'_> {
             .iter()
             .map(|id| self.id(&json!("tag_target"), id))
             .collect::<Result<_, _>>()?;
+        // An older server module reports no kind. BillCraft then takes the record for an invoice.
+        if let Some(kind) = found.get("kind") {
+            content["kind"] = kind.clone();
+            content["credited_invoice"] = plain(&found["credited_invoice"]);
+        }
         let mut snapshot = pick(found, &["state", "document", "url"]);
         snapshot["version"] = self.version(found)?;
         snapshot["attachments"] = list(&found["attachments"])?
@@ -555,6 +564,58 @@ mod tests {
                 "total": {"amount": "120.10", "currency": "EUR", "scale": 2}, "subtotal": null,
                 "taxes": [], "payment": null})
         );
+    }
+
+    #[test]
+    fn credit_notes_have_their_own_endpoint_and_can_name_the_credited_invoice() {
+        let total = json!({"amount": "120.10", "currency": "EUR", "scale": 2});
+        let mut input = json!({"document": "d1", "document_sha256": "ab", "idempotency_key": "key",
+            "expected": null, "vendor": record("vendor", "v1"), "tags": [], "invoice_number": "C-1",
+            "invoice_date": "2026-12-01", "posting_date": null, "due_date": null, "service_period": null,
+            "total": total, "subtotal": null, "taxes": [], "payment": null, "kind": "credit_note"});
+        // BillCraft leaves the number out if the document has none.
+        for number in [Value::Null, "R-1".into()] {
+            if !number.is_null() {
+                input["credited_invoice"] = number.clone();
+            }
+            let (reply, sent) = ask(
+                json!({"operation": "upsert_credit_note", "input": input}),
+                Value::Null,
+                &[ok(json!({"invoice": {"id": "i1", "revision": "r1"}}))],
+            );
+            let version = json!({"record": record("invoice", "i1"), "revision": "r1"});
+            assert_eq!(reply, data("upsert_credit_note", version));
+            assert_eq!(sent[0]["endpoint"], "upsert_credit_note");
+            let body: Value = serde_json::from_str(sent[0]["body"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                body,
+                json!({"company": "ACME", "document": "d1", "document_sha256": "ab",
+                    "expected": null, "vendor": "v1", "tags": [], "invoice_number": "C-1",
+                    "invoice_date": "2026-12-01", "posting_date": null, "due_date": null,
+                    "service_period": null, "total": total, "subtotal": null, "taxes": [],
+                    "payment": null, "credited_invoice": number})
+            );
+        }
+    }
+
+    #[test]
+    fn the_kind_of_a_found_record_is_passed_on() {
+        let read =
+            json!({"operation": "read_invoice", "input": {"invoice": record("invoice", "i1")}});
+        for (kind, number, shown) in [
+            ("invoice", Value::Null, Value::Null),
+            ("credit_note", Value::Null, Value::Null),
+            ("credit_note", "R\t1".into(), "R 1".into()),
+        ] {
+            let mut found = snapshot();
+            found["kind"] = kind.into();
+            found["credited_invoice"] = number;
+            let mut expected = contract_snapshot();
+            expected["content"]["kind"] = kind.into();
+            expected["content"]["credited_invoice"] = shown;
+            let (reply, _) = ask(read.clone(), Value::Null, &[ok(json!({"invoice": found}))]);
+            assert_eq!(reply, data("read_invoice", expected));
+        }
     }
 
     #[test]

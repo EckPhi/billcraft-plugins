@@ -386,9 +386,25 @@ def after_payment_change(payment, _method):
         remember_removed(booking, before, allocation_facts(booking), "allocation")
 
 
+def assigns_credit_note(journal, invoice):
+    """Whether ERPNext's Payment Reconciliation wrote this entry to assign a posted credit note to the invoice."""
+    if not frappe.db.exists("Journal Entry", {
+        "name": journal, "company": invoice.company, "docstatus": 1, "voucher_type": "Debit Note",
+    }):
+        return False
+    rows = frappe.get_all("Journal Entry Account", {"parent": journal, "parenttype": "Journal Entry"},
+                          ["reference_type", "reference_name"])
+    others = [row for row in rows if (row.reference_type, row.reference_name) != (INVOICE, invoice.name)]
+    return bool(others) and all(
+        row.reference_type == INVOICE and frappe.db.get_value(
+            INVOICE, {"name": row.reference_name, "company": invoice.company, "docstatus": 1}, "is_return")
+        for row in others
+    )
+
+
 def settlement(invoice):
     """Use the accounting ledger for confirmed credits and the invoice's own open balance."""
-    if invoice.docstatus != 1 or invoice.party_account_currency != invoice.currency:
+    if invoice.docstatus != 1 or invoice.is_return or invoice.party_account_currency != invoice.currency:
         # ERPNext stores outstanding_amount in the party account's currency.
         return None
     if not frappe.has_permission("Payment Ledger Entry", "read"):
@@ -420,6 +436,10 @@ def settlement(invoice):
                     "name": row.voucher_no, "company": invoice.company, "docstatus": 1,
                     "voucher_type": "Exchange Gain Or Loss",
                 })):
+            continue
+        if (row.voucher_type == "Journal Entry" and row.account_currency == invoice.currency
+                and assigns_credit_note(row.voucher_no, invoice)):
+            credited += abs(amount(row.amount_in_account_currency))
             continue
         if row.voucher_type != INVOICE or row.account_currency != invoice.currency:
             return None

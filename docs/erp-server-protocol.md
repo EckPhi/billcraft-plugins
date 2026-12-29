@@ -35,6 +35,7 @@ The manifests assign a path to each operation.
 | --- | --- | --- | --- |
 | `health` | GET | query `company` | `state` (`ready`, `degraded`, `unavailable`), `provider_version`, `observed_at` (UTC, RFC 3339) |
 | `upsert_invoice` | POST | `Idempotency-Key` header and a [draft](#drafts) | `{"invoice": {"id", "revision"}}` |
+| `upsert_credit_note` | POST | `Idempotency-Key` header and a [credit note](#credit-notes) | `{"invoice": {"id", "revision"}}` |
 | `lookup_invoice_write` | GET | `Idempotency-Key` header, query `company`, `document` | `{"invoice": {"id", "revision"}}` or `{"invoice": null}` |
 | `attach_original` | POST | `Idempotency-Key` and `Content-Digest` headers, query `company`, `document`, `invoice`, `file_name`, and the PDF as the body | `{"attachment": {"id", "sha256"}}` |
 | `read_invoice` | GET | query `company`, `id` | `{"invoice": <snapshot>}` or `{"invoice": null}` |
@@ -75,6 +76,21 @@ be null. `url` is null or an HTTPS link on the ERP's own address.
   values it depends on stay the same. If the update would destroy it, reply 409.
 - Payment details are evidence. Do not create a bank account or a payment from them.
 
+### Credit notes
+
+A supplier credit note has its own operation, so an adapter without it keeps working with invoices. The request is
+a draft with one more key, `credited_invoice`. It is the number of the credited invoice as the document prints it, or
+null. All rules for drafts, keys and originals apply, and also:
+
+- `total` is the credited amount and never negative. `subtotal` and `taxes` have the same sign. Convert them if
+  the ERP stores credit notes with negative amounts, and convert them back in every reply.
+- Create the ERP's own kind of credit note, as a draft. An update of an invoice through this operation, or of a credit
+  note through `upsert_invoice`, is a 409. So is a second record for the same document, whatever its kind.
+- Link the credited invoice in the ERP only if exactly one posted invoice of the vendor has this number, and only if
+  posting the credit note does not also assign it to that invoice. Otherwise keep the number, and show it
+  to the accountant. Never assign a credit note to an invoice.
+- `lookup_invoice_write` and `attach_original` serve both kinds.
+
 ### Keys
 
 - Save the key with the company, the operation, a digest of the request and the reply, in the same
@@ -96,16 +112,21 @@ be null. `url` is null or an HTTPS link on the ERP's own address.
 
 A snapshot has `id`, `revision`, `state` (`draft`, `posted`, `cancelled`), `document`, `url`, `vendor`, `tags`
 (record IDs), `invoice_number`, `invoice_date`, `posting_date`, `due_date`, `service_period`, `total`,
-`subtotal`, `taxes`, `payment` and `attachments` (`[{"id", "sha256"}]`). Send null for a value that the ERP does
+`subtotal`, `taxes`, `payment`, `attachments` (`[{"id", "sha256"}]`), `kind` (`invoice` or `credit_note`) and
+`credited_invoice`. Send null for a value that the ERP does
 not have, and an empty list for lists. A tax rate is never negative: for a withholding tax, send null and the signed
 amount. A service period never ends before it starts. BillCraft refuses the whole reply for one invalid invoice.
+
+The amounts of a credit note are positive, also if a person has created it in the ERP. Its `credited_invoice` is the
+number of the invoice that the ERP links, or else the reviewed number. It is null for an invoice. BillCraft takes a record
+without a `kind` for an invoice.
 
 `revision` changes whenever one of these values except `url` and `attachments` changes. It stays the same
 for anything else, such as a comment or an upload. A digest of the values meets both.
 
 ### Finding and searching
 
-- `find_invoices` returns invoices of every state whose stored document ID is `document`, with the basis `document`, and those
+- `find_invoices` returns invoices and credit notes of every state whose stored document ID is `document`, with the basis `document`, and those
   with the same number, with the basis `invoice_number`. Ignore case and surrounding spaces in the
   number. With `vendor`, the second kind must be from that vendor. List each invoice once, `document` matches first,
   and at most 50.
@@ -148,7 +169,8 @@ written in the transaction of the ERP's own reconciliation operation.
 
 A posted invoice snapshot may also carry `settlement: {open, credited}` as
 exact amounts in invoice currency. Count only evidenced non-payment settlement
-in `credited`. Exclude settlement from the invoice content revision.
+in `credited`, such as an assigned credit note. Exclude settlement from the invoice content revision. Leave it
+out for a credit note.
 
 ## Change notifications
 

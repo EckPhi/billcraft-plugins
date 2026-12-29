@@ -103,7 +103,7 @@ class Transfer:
         tested = self.call("POST", "/api/erp-connection/test", {"revision": self.revision()})
         check("connection test", tested["connection"]["last_test"]["outcome"], "connected")
 
-    def add_invoice(self, number, tag=None):
+    def add_invoice(self, number, tag=None, **fields):
         # The comment at the end makes each file different.
         content = erp_server.PDF + number.encode()
         boundary = uuid.uuid4().hex
@@ -113,7 +113,7 @@ class Transfer:
         document = next(doc["id"] for doc in self.call("GET", "/api/documents") if doc["invoice_id"] == number)
         self.call("PATCH", f"/api/documents/{document}", {
             "type": "invoice", "invoice_id": number, "vendor": "Example vendor", "date": "2026-12-01", "amount": 120.1,
-            "currency": self.settings["currency"]})
+            "currency": self.settings["currency"], **fields})
         if tag:
             self.call("POST", f"/api/documents/{document}/tags", {"tag_id": tag})
         self.call("POST", "/api/documents/status", {"ids": [document], "status": "accepted"})
@@ -159,11 +159,14 @@ class Transfer:
         [match] = reply["matches"]
         return match["invoice"]
 
-    def check_link(self, document, status):
+    def check_link(self, document, status, before_change="in_sync"):
         path = f"/api/erp-links/{document}"
         # BillCraft first reads a new draft by itself.
         before = self.wait(path, lambda view: view and view["status"] != "updating" and view["checked_at"])
-        check("ERP record before the change", before["status"], "in_sync")
+        if before["status"] == status:
+            # That read came after the change.
+            return before
+        check("ERP record before the change", before["status"], before_change)
         self.call("POST", path, {"action": "check", "version": before["version"]})
         return self.wait(path, lambda view: view["status"] == status)
 
@@ -251,6 +254,28 @@ def run(transfer):
     view = transfer.check_link(other, "posted")
     check("posted invoice: state", view["state"], "posted")
     print("posting in the ERP: passed", flush=True)
+
+    # A credit note. The ERP stores this one without a reply, too.
+    proxy.requests.clear()
+    proxy.lose, proxy.lost = {paths["upsert_credit_note"]: LOST_REPLY}, {}
+    third = erp_server.new("C")
+    credit, digest = transfer.add_invoice(third, tag, type="refund", amount=30, invoice_details={
+        "fields": {"credited_invoice": second}})
+    view = transfer.send(credit)
+    check("credit note after a lost reply: different keys", len(set(proxy.keys(paths["upsert_credit_note"]))), 1)
+    check("credit note sent as an invoice", proxy.keys(paths["upsert_invoice"]), [])
+    found = transfer.in_erp(credit, third)
+    check("credit note in the ERP", {name: found[name] for name in ("id", "state", "kind", "credited_invoice", "total")},
+          {"id": view["record"], "state": "draft", "kind": "credit_note", "credited_invoice": second,
+           "total": {**total, "amount": "30.00"}})
+    check("PDF of the credit note", [file["sha256"] for file in found["attachments"]], [digest])
+    transfer.accountant("invoice_edit_command", found["id"], "2026-12-30")
+    changed = [(edit["field"], edit["after"]) for edit in transfer.check_link(credit, "edited")["edits"]]
+    check("edited credit note", changed, [("due_date", "2026-12-30")])
+    transfer.accountant("invoice_post_command", found["id"])
+    check("posted credit note", transfer.check_link(credit, "posted", "edited")["state"], "posted")
+    print("credit note: passed", flush=True)
+
     if "booked_transactions" in paths:
         transfer.bank_payment(other, posted_record)
         print("bank payment and retraction: passed", flush=True)

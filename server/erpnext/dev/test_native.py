@@ -632,6 +632,163 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(self.shares(account), [])
         self.assertEqual(self.settled(invoice), (0, 0))
 
+    # Credit notes. ERPNext has them as returns with negative amounts.
+
+    def create_credit(self, **changes):
+        draft = self.draft(**{"credited_invoice": None, **changes})
+        status, reply = send("credit_note", body=draft, key=new("key"))
+        self.assertEqual(status, 200, reply)
+        return draft, reply["invoice"]
+
+    def update_credit(self, draft, sent, **changes):
+        status, reply = send("credit_note", body={**draft, "expected": sent, **changes}, key=new("key"))
+        self.assertEqual(status, 200, reply)
+        return reply["invoice"]
+
+    def test_a_credit_note_is_a_return_against_the_certain_invoice(self):
+        invoice = self.posted("120.10", "2026-12-02")
+        draft, sent = self.create_credit(total=money("30.00"), credited_invoice=invoice.bill_no, posting_date="2026-12-10")
+        note = self.doc(sent)
+        self.assertEqual((note.docstatus, note.is_return, note.return_against, note.credit_to),
+                         (0, 1, invoice.name, invoice.credit_to))
+        self.assertEqual((note.items[0].qty, note.grand_total), (-1, -30))
+        found = self.read(sent)
+        self.assertEqual((found["kind"], found["credited_invoice"], found["total"], found["subtotal"]),
+                         ("credit_note", invoice.bill_no, money("30.00"), None))
+        # The same number in another form stays the reviewed one.
+        number = f" {invoice.bill_no.upper()}"
+        sent = self.update_credit(draft, sent, credited_invoice=number)
+        self.assertEqual((self.doc(sent).return_against, self.read(sent)["credited_invoice"]), (invoice.name, number))
+        sent = self.update_credit(draft, sent, credited_invoice=None)
+        self.assertFalse(self.doc(sent).return_against)
+        self.assertIsNone(self.read(sent)["credited_invoice"])
+
+    def test_posting_a_credit_note_leaves_its_assignment_to_the_accountant(self):
+        invoice = self.posted("120.10")
+        _, sent = self.create_credit(total=money("30.00"), credited_invoice=invoice.bill_no)
+        self.commit()
+        admin.post(sent["id"])
+        self.assertEqual(self.settled(invoice), (Decimal("120.10"), 0))
+        note = self.doc(sent)
+        self.assertEqual((note.outstanding_amount, note.return_against), (-30, invoice.name))
+        self.assertNotIn("settlement", self.read(sent))
+
+        tool = frappe.get_doc({"doctype": "Payment Reconciliation", "company": invoice.company, "party_type": "Supplier",
+                               "party": invoice.supplier, "receivable_payable_account": invoice.credit_to,
+                               "payment_name": note.name, "invoice_name": invoice.name})  # fmt: skip
+        tool.get_unreconciled_entries()
+        tool.allocate_entries(frappe._dict(
+            invoices=[row.as_dict() for row in tool.invoices if row.invoice_number == invoice.name],
+            payments=[row.as_dict() for row in tool.payments if row.reference_name == note.name]))
+        self.assertTrue(tool.allocation)
+        tool.reconcile()
+        self.assertEqual(self.settled(invoice), (Decimal("90.10"), 30))
+
+    def test_another_journal_entry_is_no_credit_note(self):
+        invoice = self.posted("100.00")
+        expense = frappe.db.get_value("Company", invoice.company, "default_expense_account")
+        admin.insert(
+            "Journal Entry", voucher_type="Debit Note", company=invoice.company, posting_date="2026-12-12", accounts=[
+                {"account": invoice.credit_to, "party_type": "Supplier", "party": invoice.supplier,
+                 "debit_in_account_currency": 5, "reference_type": INVOICE, "reference_name": invoice.name},
+                {"account": expense, "credit_in_account_currency": 5, "cost_center": invoice.items[0].cost_center},
+            ]).submit()  # fmt: skip
+        self.commit()
+        self.assertNotIn("settlement", self.read({"id": invoice.billcraft_id}))
+
+    def test_an_uncertain_reference_is_kept_as_a_number_only(self):
+        twice = self.posted("10.00", "2026-12-02")
+        other = self.posted("10.00", "2026-12-02")
+        frappe.db.set_value(INVOICE, other.name, "bill_no", twice.bill_no)
+        late = self.posted("10.00", "2026-12-20")
+        elsewhere = self.posted("10.00", "2026-12-02")
+        frappe.db.set_value(INVOICE, elsewhere.name, "supplier", self.supplier("other_vendor"))
+        cancelled = self.posted("10.00", "2026-12-02")
+        cancelled.cancel()
+        self.commit()
+        draft, _ = self.create()
+        numbers = [doc.bill_no for doc in (twice, late, elsewhere, cancelled)] + [draft["invoice_number"], new("R")]
+        for number in numbers:
+            with self.subTest(number=numbers.index(number)):
+                _, sent = self.create_credit(credited_invoice=number, posting_date="2026-12-10")
+                self.assertFalse(self.doc(sent).return_against)
+                self.assertEqual(self.read(sent)["credited_invoice"], number)
+
+    def test_a_reference_that_a_person_has_chosen_stays(self):
+        first, second = (self.posted("10.00", "2026-12-02") for _ in range(2))
+        frappe.db.set_value(INVOICE, second.name, "bill_no", first.bill_no)
+        self.commit()
+        draft, sent = self.create_credit(
+            total=money("8.00"), credited_invoice=first.bill_no, posting_date="2026-12-10")
+        note = self.doc(sent)
+        note.update({"return_against": second.name, "update_outstanding_for_self": 0})
+        note.save()
+        frappe.db.commit()
+        # The number is still the same, so BillCraft sees no edit.
+        self.assertEqual(self.read(sent)["revision"], sent["revision"])
+        self.update_credit(draft, sent, total=money("9.00"))
+        note = self.doc(sent)
+        self.assertEqual((note.return_against, note.update_outstanding_for_self, note.grand_total), (second.name, 0, -9))
+
+    def test_a_credit_note_in_another_currency_has_the_rate_of_its_invoice(self):
+        self.allow_currencies()
+        for date, rate in [("2026-01-01", 0.0061), ("2026-12-05", 0.0065)]:
+            admin.insert("Currency Exchange", date=date, from_currency="JPY", to_currency="EUR", exchange_rate=rate,
+                         for_buying=1)
+        self.commit()
+        yen = {"vendor": self.foreign, "total": money("12000", "JPY", 0)}
+        invoice, sent = self.create(**yen, posting_date="2026-12-01")
+        self.commit()
+        admin.post(sent["id"])
+        later = {**yen, "posting_date": "2026-12-10"}
+        draft, sent = self.create_credit(**later, credited_invoice=invoice["invoice_number"])
+        note = self.doc(sent)
+        self.assertEqual((note.conversion_rate, note.grand_total), (0.0061, -12000))
+        self.assertTrue(note.return_against)
+        self.assertEqual(self.read(sent)["total"], yen["total"])
+        self.update_credit(draft, sent, credited_invoice=None)
+        self.assertEqual(self.doc(sent).conversion_rate, 0.0065)
+        # The rate of the invoice is enough.
+        frappe.db.delete("Currency Exchange")
+        self.commit()
+        _, sent = self.create_credit(**later, credited_invoice=invoice["invoice_number"])
+        self.assertEqual(self.doc(sent).conversion_rate, 0.0061)
+        # An invoice in another currency is not the credited one for ERPNext.
+        _, sent = self.create_credit(**{**later, "total": money("5.00")}, credited_invoice=invoice["invoice_number"])
+        self.assertFalse(self.doc(sent).return_against)
+
+    def test_a_credit_note_made_in_erpnext_is_reported_with_positive_amounts(self):
+        invoice = self.posted("100.00")
+        note = self.credit(invoice, 30, update_outstanding_for_self=1)
+        self.commit()
+        found = self.read({"id": note.billcraft_id})
+        self.assertEqual((found["kind"], found["credited_invoice"], found["total"], found["subtotal"]),
+                         ("credit_note", invoice.bill_no, money("30.00"), money("30.00")))
+
+    def test_an_update_keeps_what_a_person_entered_on_a_credit_note(self):
+        taxes = [tax("20.02", "100.08")]
+        draft, sent = self.create_credit(subtotal=money("100.08"), taxes=taxes)
+        account = frappe.db.get_value("Account", {"company": SETTINGS["company"], "root_type": "Expense", "is_group": 0,
+                                                  "name": ["!=", self.doc(sent).items[0].expense_account]})
+        note = self.doc(sent)
+        note.items[0].expense_account = account
+        note.save()
+        frappe.db.commit()
+        self.assertEqual(self.read(sent)["revision"], sent["revision"])
+        sent = self.update_credit(draft, sent, invoice_number=new("C"))
+        self.assertEqual(self.doc(sent).items[0].expense_account, account)
+        found = self.read(sent)
+        self.assertEqual((found["subtotal"], found["taxes"]), (money("100.08"), taxes))
+
+    def test_an_invoice_keeps_the_revision_of_older_versions(self):
+        from billcraft_connector.purchase_invoices import digest
+
+        _, sent = self.create()
+        found = self.read(sent)
+        old = {name: value for name, value in found.items()
+               if name not in ("kind", "credited_invoice", "revision", "url", "attachments")}
+        self.assertEqual(found["revision"], digest(old))
+
     # Simultaneous requests
 
     def test_one_key_creates_one_invoice(self):

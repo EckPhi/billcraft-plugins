@@ -99,21 +99,30 @@ class BillcraftController(http.Controller):
 
     @route("draft", "POST")
     def draft(self, **_query):
+        return self._save("invoice")
+
+    @route("credit_note", "POST")
+    def credit_note(self, **_query):
+        return self._save("credit_note")
+
+    def _save(self, kind):
         data = body()
         env = env_for(data.get("company"))
         # Checked first, because a saved reply needs the same rights as the write.
         env["account.move"].check_access("create")
         try:
-            values = draft.parse(data)
+            values = draft.parse(data, kind)
         except (KeyError, TypeError, ValueError):
             raise BadRequest("A field of the draft is missing or invalid.")
 
         def save():
-            bill = env["account.move"]._billcraft_save(values)
+            bill = env["account.move"]._billcraft_save(values, kind)
             return {"id": str(bill.id), "revision": bill._billcraft_snapshot()["revision"]}
 
+        # The key belongs to the kind too. Requests for bills keep the digest that older versions have stored.
+        content = digest(data) if kind == "invoice" else digest(kind, data)
         return reply({"invoice": env["billcraft.request"]._once(
-            "draft", idempotency_key(), values["document"], digest(data), save)})
+            "draft", idempotency_key(), values["document"], content, save)})
 
     @route("draft_result", "GET")
     def draft_result(self, **_query):

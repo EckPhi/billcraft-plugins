@@ -12,6 +12,8 @@ from .. import records, routing
 
 # The fields of a line that appear in the reply to BillCraft.
 CONTENT = {"move_id", "analytic_distribution", "quantity", "price_unit", "discount", "tax_ids", "amount_currency"}
+# The kinds of the protocol, and Odoo's types for them.
+KINDS = {"invoice": "in_invoice", "credit_note": "in_refund"}
 
 
 def _money(value, currency):
@@ -43,6 +45,8 @@ class AccountMove(models.Model):
     billcraft_payment = fields.Json("Reviewed Payment Details", readonly=True, copy=False)
     # Only set if the bill was created without an Odoo tax: {"vendor", "total", "subtotal", "taxes"}
     billcraft_tax_summary = fields.Json("Reviewed Tax Summary", readonly=True, copy=False)
+    # Only a number. Odoo would reconcile a linked bill as soon as someone posts the credit note.
+    billcraft_credited_invoice = fields.Char("Credited Bill", copy=False)
     billcraft_reviewed = fields.Text("Reviewed Values", compute="_compute_billcraft_reviewed")
 
     _billcraft_document_unique = models.Constraint(
@@ -151,11 +155,11 @@ class AccountMove(models.Model):
 
     @api.model
     def _billcraft_domain(self):
-        return [("move_type", "=", "in_invoice"), ("company_id", "=", self.env.company.id)]
+        return [("move_type", "in", list(KINDS.values())), ("company_id", "=", self.env.company.id)]
 
     @api.model
     def _billcraft_find(self, domain, matches=lambda bill: True):
-        """The company's bills, latest first.
+        """The company's bills and credit notes, latest first.
 
         BillCraft takes a missing bill for a deleted one. So if the account may not read one of them, this
         fails. sudo only serves to notice that.
@@ -176,6 +180,15 @@ class AccountMove(models.Model):
                 and summary["total"] == _money(self.amount_total, currency)):
             return {"subtotal": summary["subtotal"], "taxes": summary["taxes"]}
         return {"subtotal": _money(self.amount_untaxed, currency), "taxes": self._billcraft_taxes()}
+
+    def _billcraft_kind(self):
+        """The kind, and the number of the credited bill: the one that Odoo links, or else the reviewed one."""
+        self.ensure_one()
+        if self.move_type != KINDS["credit_note"]:
+            return {"kind": "invoice", "credited_invoice": None}
+        # The number of a linked bill is no secret for an account that may read the credit note.
+        linked = self.sudo().reversed_entry_id.ref
+        return {"kind": "credit_note", "credited_invoice": linked or self.billcraft_credited_invoice or None}
 
     def _billcraft_snapshot(self):
         from .. import bank
@@ -201,11 +214,15 @@ class AccountMove(models.Model):
             **self._billcraft_amounts(),
             "payment": self.billcraft_payment or None,
         }
-        revision = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+        kind = self._billcraft_kind()
+        # Bills keep the revision that they had before the module supported credit notes.
+        content = values if kind["kind"] == "invoice" else {**values, **kind}
+        revision = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
         files = self.env["ir.attachment"].search([
             ("res_model", "=", self._name), ("res_id", "=", self.id), ("billcraft_sha256", "!=", False)], order="id")
         return {
             **values,
+            **kind,
             "revision": revision,
             **(dict(settlement=settlement) if (settlement := bank.settlement(self)) is not None else {}),
             "url": records.url(self),
@@ -213,18 +230,20 @@ class AccountMove(models.Model):
         }
 
     def _billcraft_taxes(self):
-        """The taxes as Odoo has recorded them on the bill's journal items."""
+        """The taxes as Odoo has recorded them on the bill's journal items. Those of a credit note are positive."""
+        # Odoo has the opposite sign on the items of a credit note.
+        sign = -1 if self.move_type == KINDS["credit_note"] else 1
         currency, company_currency = self.currency_id, self.company_currency_id
         tax_lines = self.line_ids.filtered("tax_line_id")
         result = []
         for tax in (tax_lines.tax_line_id | self.invoice_line_ids.tax_ids.flatten_taxes_hierarchy()).sorted("id"):
             lines = tax_lines.filtered(lambda line: line.tax_line_id == tax)
-            amount = sum(lines.mapped("amount_currency"))
+            amount = sign * sum(lines.mapped("amount_currency"))
             # Each item names the taxes on it. For a tax on a tax, this includes the line of the first tax.
             base_lines = self.line_ids.filtered(lambda line: tax in line.tax_ids.flatten_taxes_hierarchy())
-            base = sum(base_lines.mapped("amount_currency"))
+            base = sign * sum(base_lines.mapped("amount_currency"))
             # Odoo also records the base, but only in the company's currency. Each part of a tax repeats it.
-            recorded = {company_currency.round(sum(part.mapped("tax_base_amount")))
+            recorded = {company_currency.round(sign * sum(part.mapped("tax_base_amount")))
                         for part in lines.grouped("tax_repartition_line_id").values()}
             if len(recorded) > 1:
                 base = None
@@ -232,7 +251,7 @@ class AccountMove(models.Model):
                 base = recorded.pop()
             elif recorded:
                 # Confirms the items above, which Odoo has converted and rounded one by one.
-                difference = abs(recorded.pop() - sum(base_lines.mapped("balance")))
+                difference = abs(recorded.pop() - sign * sum(base_lines.mapped("balance")))
                 if company_currency.compare_amounts(difference, company_currency.rounding * len(base_lines)) > 0:
                     base = None
             # The rate is only in the tax's settings, which can have changed since. BillCraft has no negative
@@ -263,22 +282,24 @@ class AccountMove(models.Model):
         return bill
 
     @api.model
-    def _billcraft_save(self, draft):
+    def _billcraft_save(self, draft, kind="invoice"):
         expected = draft["expected"]
         if expected:
             bill = self._billcraft_editable(expected["id"], draft["document"])
+            if bill.move_type != KINDS[kind]:
+                raise Conflict("The draft is of the other kind.")
             if bill._billcraft_snapshot()["revision"] != expected["revision"]:
                 raise Conflict("The bill has changed.")
-            routing.as_billcraft(bill).write(bill._billcraft_values(draft))
+            routing.as_billcraft(bill).write(bill._billcraft_values(draft, kind))
         else:
             # The unique constraint also refuses a bill that this account or transaction cannot see.
             if self.search_count([*self._billcraft_domain(), ("billcraft_document", "=", draft["document"])]):
                 raise Conflict("The company already has a bill for this document.")
             bill = routing.as_billcraft(routing.allow(self)).create({
-                "move_type": "in_invoice",
+                "move_type": KINDS[kind],
                 "company_id": self.env.company.id,
                 "billcraft_document": draft["document"],
-                **self._billcraft_values(draft),
+                **self._billcraft_values(draft, kind),
             }).with_env(self.env)
         # Check what the database holds, not what was assigned.
         self.env.flush_all()
@@ -287,7 +308,7 @@ class AccountMove(models.Model):
             raise BadRequest("Odoo would store another total.")
         return bill
 
-    def _billcraft_values(self, draft):
+    def _billcraft_values(self, draft, kind):
         vendor = records.find(self.env, "vendor", [draft["vendor"]])
         if not vendor:
             raise BadRequest("Unknown vendor.")
@@ -299,7 +320,8 @@ class AccountMove(models.Model):
             "billcraft_service_through": period["through"],
             "billcraft_due_date": draft["due_date"] or False,
             "billcraft_payment": draft["payment"] or False,
-            **self._billcraft_lines(draft, vendor, currency),
+            "billcraft_credited_invoice": draft["credited_invoice"] or False,
+            **self._billcraft_lines(draft, vendor, currency, kind == "credit_note"),
         }
         # Writing the same value again would reset what Odoo derives from it and a person has changed.
         if self.commercial_partner_id != vendor:
@@ -329,7 +351,7 @@ class AccountMove(models.Model):
             values.update(invoice_payment_term_id=False, invoice_date_due=due)
         return values
 
-    def _billcraft_lines(self, draft, vendor, currency):
+    def _billcraft_lines(self, draft, vendor, currency, refund):
         """One line with the reviewed amounts and tags. What a person entered is kept, or this fails."""
         distribution = self._billcraft_distribution(draft["tags"])
         summary = self._billcraft_summary(draft, vendor, currency)
@@ -338,8 +360,8 @@ class AccountMove(models.Model):
         old_vendor = self.commercial_partner_id
         if same_amounts and old_vendor != vendor and (lines.tax_ids or len(lines) == 1):
             # Another tax can apply to the new vendor.
-            tax = self._billcraft_tax(draft, vendor, currency)
-            if lines.tax_ids not in (tax, self._billcraft_tax(draft, old_vendor, currency)):
+            tax = self._billcraft_tax(draft, vendor, currency, refund)
+            if lines.tax_ids not in (tax, self._billcraft_tax(draft, old_vendor, currency, refund)):
                 raise Conflict("A person has chosen a tax.")
             same_amounts = lines.tax_ids == tax
         same_tags = lines and {str(tag) for tag in lines.distribution_analytic_account_ids.ids} == draft["tags"]
@@ -355,7 +377,7 @@ class AccountMove(models.Model):
         if not same_amounts:
             if self.billcraft_tax_summary and lines.tax_ids:
                 raise Conflict("A person has chosen a tax.")
-            tax = self._billcraft_tax(draft, vendor, currency)
+            tax = self._billcraft_tax(draft, vendor, currency, refund)
             values.update(
                 quantity=1, discount=0, tax_ids=[Command.set(tax.ids)],
                 price_unit=float(draft["taxes"][0]["taxable"] if tax else draft["total"]))
@@ -392,7 +414,7 @@ class AccountMove(models.Model):
             raise BadRequest("An amount has more decimal places than the currency.")
         return currency
 
-    def _billcraft_tax(self, draft, vendor, currency):
+    def _billcraft_tax(self, draft, vendor, currency, refund):
         """The company's only purchase tax for the reviewed rate, if it gives exactly the reviewed amounts."""
         Tax = self.env["account.tax"]
         if len(draft["taxes"]) != 1:
@@ -410,7 +432,8 @@ class AccountMove(models.Model):
         position = self.env["account.fiscal.position"]._get_fiscal_position(vendor)
         if position and (position.foreign_vat or position.map_tax(tax) != tax):
             return Tax
-        result = tax.compute_all(float(reviewed["taxable"]), currency=currency, partner=vendor)
+        result = tax.compute_all(
+            float(reviewed["taxable"]), currency=currency, partner=vendor, is_refund=refund)
         untaxed, total = _exact(result["total_excluded"], currency), _exact(result["total_included"], currency)
         agrees = (untaxed, total - untaxed, total) == (reviewed["taxable"], reviewed["amount"], draft["total"])
         return tax if agrees else Tax

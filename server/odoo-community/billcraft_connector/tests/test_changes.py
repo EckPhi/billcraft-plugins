@@ -121,7 +121,8 @@ class TestChanges(AccountTestInvoicingCommon, HttpCase):
         refund = self.env["account.move"].create(self.values(move_type="in_refund"))
         refund.action_post()
         self.assertEqual(
-            self.changed((self.payable(bill) | self.payable(refund)).reconcile), (set(), {bill.id}))
+            self.changed((self.payable(bill) | self.payable(refund)).reconcile), (set(), {bill.id, refund.id}))
+        self.assertEqual(self.changed(refund.button_draft), (set(), {bill.id, refund.id}))
 
     def test_changes_of_bills_are_reported_but_not_those_of_billcraft(self):
         self.notify()

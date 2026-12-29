@@ -4,6 +4,7 @@ Simultaneous requests are in dev/test_concurrency.py, because Odoo's tests share
 """
 import base64
 import hashlib
+import json
 from unittest.mock import patch
 
 from odoo import Command, fields
@@ -84,8 +85,8 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         return {"total": self.money(total), "subtotal": self.money(net),
                 "taxes": [{"rate": rate, "taxable": self.money(net), "amount": self.money(amount)}]}
 
-    def send(self, draft, status=200, **options):
-        reply = self.call("POST", "draft", json=draft, status=status,
+    def send(self, draft, status=200, name="draft", **options):
+        reply = self.call("POST", name, json=draft, status=status,
                           headers={"Idempotency-Key": self.new("key")}, **options)
         return self.env["account.move"].browse(int(reply["invoice"]["id"])) if status == 200 else None
 
@@ -813,6 +814,69 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual((found["posting_date"], found["due_date"], found["taxes"][0]["rate"]),
                          ("2026-12-06", "2026-12-16", "13"))
 
+    def create_credit(self, **changes):
+        draft = self.draft(**{"credited_invoice": None, **changes})
+        return draft, self.send(draft, name="credit_note")
+
+    def test_a_credit_note_is_a_draft_refund_with_positive_amounts(self):
+        draft, note = self.create_credit(tags=[str(self.house_a.id)], credited_invoice="R 1", **self.taxed())
+        self.assertEqual((note.move_type, note.state, note.amount_total, note.invoice_line_ids.tax_ids),
+                         ("in_refund", "draft", 120.10, self.tax))
+        found = self.read(note)
+        self.assertEqual({name: found[name] for name in ("kind", "credited_invoice", "tags", *self.taxed())},
+                         {"kind": "credit_note", "credited_invoice": "R 1", "tags": draft["tags"], **self.taxed()})
+        # Without a fitting tax, the reviewed taxes are kept as text.
+        _, other = self.create_credit(**self.taxed(rate="13"))
+        found = self.read(other)
+        self.assertEqual({name: found[name] for name in self.taxed()}, self.taxed(rate="13"))
+        other.action_post()
+        self.assertEqual(self.read(other)["total"], self.money("120.10"))
+        eur = self.env.ref("base.EUR")
+        eur.active = True
+        self.env["res.currency.rate"].create({"currency_id": eur.id, "name": "2026-01-02", "rate": 0.8731})
+        _, foreign = self.create_credit(total=self.money("12.34", "EUR"))
+        self.assertEqual((foreign.currency_id, self.read(foreign)["total"]), (eur, self.money("12.34", "EUR")))
+
+    def test_the_credited_bill_is_only_named(self):
+        bill = self.posted_bill("100.00")
+        draft, note = self.create_credit(total=self.money("30.00"), credited_invoice=bill.ref)
+        # Odoo would reconcile a linked bill as soon as someone posts the credit note.
+        self.assertEqual((note.billcraft_credited_invoice, note.reversed_entry_id.id), (bill.ref, False))
+        note.action_post()
+        self.assertEqual(self.settled(bill), ("100.00", "0.00"))
+        self.assertNotIn("settlement", self.read(note))
+        self.payable(bill | note).reconcile()
+        self.assertEqual(self.settled(bill), ("70.00", "30.00"))
+
+    def test_a_credit_note_made_in_odoo_names_the_bill_that_it_reverses(self):
+        bill = self.posted_bill("100.00")
+        wizard = self.env["account.move.reversal"].with_context(active_model="account.move", active_ids=bill.ids).create(
+            {"journal_id": bill.journal_id.id})
+        note = self.env["account.move"].browse(wizard.refund_moves()["res_id"])
+        found = self.read(note)
+        self.assertEqual((found["kind"], found["credited_invoice"], found["total"]),
+                         ("credit_note", bill.ref, self.money("100.00")))
+
+    def test_edits_of_a_credit_note_change_its_revision(self):
+        draft, note = self.create_credit(credited_invoice="R 1")
+        before = self.read(note)["revision"]
+        note.billcraft_credited_invoice = "R 2"
+        found = self.read(note)
+        self.assertNotEqual(found["revision"], before)
+        self.assertEqual(found["credited_invoice"], "R 2")
+        expected = {"id": str(note.id), "revision": before}
+        self.send({**draft, "expected": expected}, name="credit_note", status=409)
+        expected["revision"] = found["revision"]
+        self.send({**draft, "expected": expected}, status=409)
+        self.send({**draft, "expected": expected, "credited_invoice": None}, name="credit_note")
+        self.assertFalse(note.billcraft_credited_invoice)
+
+    def test_a_bill_keeps_the_revision_of_older_versions(self):
+        found = self.read(self.create_bill())
+        old = {name: value for name, value in found.items()
+               if name not in ("kind", "credited_invoice", "revision", "url", "attachments")}
+        self.assertEqual(found["revision"], hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest())
+
     def update(self, bill, draft, status=200, **changes):
         """Sends the draft again, as BillCraft does after it has read the bill."""
         found = self.read(bill)
@@ -928,9 +992,9 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
             # A person can still see them.
             self.assertIn("Tax: rate 13", bill.billcraft_reviewed)
 
-    def taxes_of(self, *taxes, currency=None, amounts=(100,)):
+    def taxes_of(self, *taxes, currency=None, amounts=(100,), move_type="in_invoice"):
         bill = self.env["account.move"].create({
-            "move_type": "in_invoice", "partner_id": self.vendor.id, "invoice_date": "2026-12-01",
+            "move_type": move_type, "partner_id": self.vendor.id, "invoice_date": "2026-12-01",
             "currency_id": (currency or self.usd).id, "invoice_line_ids": [
                 Command.create({"price_unit": amount, "tax_ids": [Command.set([tax.id for tax in taxes])]})
                 for amount in amounts]})
@@ -964,8 +1028,9 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
                 ((reverse,), [(None, "100.00", "0.00")]),
                 ((self._tax(0),), [("0", "100.00", "0.00")]),
             ]:
-                with self.subTest(currency=currency.name, taxes=[tax.name for tax in taxes]):
-                    self.assertEqual(self.taxes_of(*taxes, currency=currency)[1], expected)
+                for move_type in ("in_invoice", "in_refund"):
+                    with self.subTest(currency=currency.name, taxes=[tax.name for tax in taxes], move_type=move_type):
+                        self.assertEqual(self.taxes_of(*taxes, currency=currency, move_type=move_type)[1], expected)
         # Several lines, with amounts that are rounded in both currencies.
         for currency in (self.usd, eur):
             self.assertEqual(self.taxes_of(self.tax, currency=currency, amounts=(33.33, 0.07, 1.11))[1],
@@ -992,9 +1057,10 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
     # Access
 
     def test_the_service_account_cannot_post_or_pay(self):
-        bill = self.create_bill().with_user(self.service)
-        with self.assertRaises(AccessError):
-            bill.action_post()
+        bill, note = (found.with_user(self.service) for found in (self.create_bill(), self.create_credit()[1]))
+        for draft in (bill, note):
+            with self.assertRaises(AccessError):
+                draft.action_post()
         for operation in ("read", "create"):
             self.assertFalse(self.env["account.payment"].with_user(self.service).has_access(operation))
         invoice = self.init_invoice("out_invoice", amounts=[10])
@@ -1004,9 +1070,13 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(bill.sudo().state, "draft")
 
     def test_the_service_account_only_writes_drafts_through_other_apis(self):
-        bill = self.create_bill().with_user(self.service)
+        for bill in (self.create_bill(), self.create_credit()[1]):
+            with self.subTest(move_type=bill.move_type):
+                self.check_drafts_only(bill.with_user(self.service))
+
+    def check_drafts_only(self, bill):
         Move = self.env["account.move"].with_user(self.service)
-        values = {"move_type": "in_invoice", "partner_id": self.vendor.id}
+        values = {"move_type": bill.move_type, "partner_id": self.vendor.id}
         for write in (lambda: bill.write({"state": "posted"}), lambda: bill.write({"state": "cancel"}),
                       lambda: Move.create({**values, "state": "cancel"}), lambda: Move.create({**values, "state": "posted"})):
             with self.assertRaises(UserError):

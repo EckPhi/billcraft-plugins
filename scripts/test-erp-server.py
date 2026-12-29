@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
        b"trailer<</Root 1 0 R/Size 3>>\nstartxref\n0\n%%EOF\n%")
 SNAPSHOT = {"id", "revision", "state", "document", "url", "vendor", "tags", "invoice_number", "invoice_date",
-            "posting_date", "due_date", "service_period", "total", "subtotal", "taxes", "payment", "attachments"}
+            "posting_date", "due_date", "service_period", "total", "subtotal", "taxes", "payment", "attachments",
+            "kind", "credited_invoice"}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -93,6 +94,11 @@ class ServerTests(unittest.TestCase):
         draft = self.draft(**changes)
         return draft, self.ok("upsert_invoice", body=draft, key=new("key"))["invoice"]
 
+    def credit(self, **changes):
+        """Create a credit note. Its amounts are positive, like those of an invoice."""
+        draft = self.draft(**{"credited_invoice": None, **changes})
+        return draft, self.ok("upsert_credit_note", body=draft, key=new("key"))["invoice"]
+
     def read(self, invoice):
         return self.ok("read_invoice", {"company": SETTINGS["company"], "id": invoice})["invoice"]
 
@@ -141,6 +147,7 @@ class ServerTests(unittest.TestCase):
                      "service_period"):
             self.assertEqual(found[name], draft[name], name)
         self.assertEqual(found["attachments"], [])
+        self.assertEqual((found["kind"], found["credited_invoice"]), ("invoice", None))
         if found["url"] is not None:
             self.assertTrue(found["url"].startswith("https://"))
 
@@ -301,6 +308,85 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(find(draft["document"], f" {number.lower()} "), [by_document, ("invoice_number", second["id"])])
         self.assertEqual(find(new("doc"), number, vendor=SETTINGS["vendor"]), [("invoice_number", first["id"])])
         self.assertEqual(find(new("doc"), number.replace("R-", "%")), [])
+
+    def test_a_credit_note_holds_the_reviewed_values(self):
+        line = {"rate": "20", "taxable": self.money("100.08"), "amount": self.money("20.02")}
+        for changes in [{}, {"credited_invoice": new("R")},
+                        {"subtotal": self.money("100.08"), "taxes": [line], "credited_invoice": new("R")}]:
+            with self.subTest(changes=changes):
+                draft, sent = self.credit(**changes)
+                found = self.read(sent["id"])
+                self.assertEqual(set(found), SNAPSHOT)
+                self.assertEqual((found["kind"], found["state"], found["revision"]),
+                                 ("credit_note", "draft", sent["revision"]))
+                for name in ("document", "vendor", "tags", "invoice_number", "invoice_date", "due_date", "total",
+                             "service_period", "credited_invoice"):
+                    self.assertEqual(found[name], draft[name], name)
+                if draft["taxes"]:
+                    self.assertEqual((found["subtotal"], found["taxes"]), (draft["subtotal"], draft["taxes"]))
+                self.assertEqual([match["invoice"] for match in self.find(draft)], [found])
+
+    def test_a_credit_note_is_updated_until_it_is_posted(self):
+        draft, sent = self.credit()
+        update = {**draft, "expected": sent, "total": self.money("99.90"), "credited_invoice": new("R")}
+        changed = self.ok("upsert_credit_note", body=update, key=new("key"))["invoice"]
+        found = self.read(sent["id"])
+        self.assertEqual((changed["id"], found["total"], found["credited_invoice"], found["revision"]),
+                         (sent["id"], update["total"], update["credited_invoice"], changed["revision"]))
+        number = {**update, "expected": changed, "credited_invoice": None}
+        other = self.ok("upsert_credit_note", body=number, key=new("key"))["invoice"]
+        self.assertNotEqual(other["revision"], changed["revision"])
+        self.assertIsNone(self.read(sent["id"])["credited_invoice"])
+        self.accountant("edit", sent["id"], "2026-12-28")
+        edited = self.read(sent["id"])
+        self.assertEqual((edited["due_date"], edited["total"]), ("2026-12-28", update["total"]))
+        self.refused({409}, "upsert_credit_note", body={**number, "expected": other}, key=new("key"))
+        self.ok(**self.upload(draft, sent["id"], PDF))
+        self.accountant("post", sent["id"])
+        posted = self.read(sent["id"])
+        self.assertEqual((posted["kind"], posted["state"], posted["total"]), ("credit_note", "posted", update["total"]))
+        # Open and credited amounts belong to an invoice.
+        self.assertNotIn("settlement", posted)
+        late = {**number, "expected": {"id": sent["id"], "revision": posted["revision"]}}
+        self.refused({409}, "upsert_credit_note", body=late, key=new("key"))
+
+    def test_a_repeated_credit_note_is_created_once(self):
+        draft, key = self.draft(credited_invoice=None), new("key")
+        query = {"company": SETTINGS["company"], "document": draft["document"]}
+        first = self.ok("upsert_credit_note", body=draft, key=key)
+        self.assertEqual(self.ok("upsert_credit_note", body=draft, key=key), first)
+        self.assertEqual(self.ok("lookup_invoice_write", query, key=key), first)
+        self.assertEqual(len(self.find(draft)), 1)
+        # The kind belongs to the request, and a document is stored once, whatever its kind is.
+        self.refused({409}, "upsert_invoice", body=draft, key=key)
+        self.refused({409}, "upsert_invoice", body=draft, key=new("key"))
+
+    def test_an_update_never_changes_the_kind(self):
+        for create, other in [(self.create, "upsert_credit_note"), (self.credit, "upsert_invoice")]:
+            draft, sent = create()
+            before = self.read(sent["id"])
+            body = {**draft, "credited_invoice": None, "expected": sent}
+            self.refused({409}, other, body=body, key=new("key"))
+            self.assertEqual(self.read(sent["id"]), before)
+
+    def test_invalid_credit_notes_leave_nothing(self):
+        for changes in [{"total": self.money("-1.00")}, {"credited_invoice": " "}, {"credited_invoice": 1},
+                        {"vendor": "no-such-vendor"}]:
+            with self.subTest(changes=changes):
+                draft = self.draft(**{"credited_invoice": None, **changes})
+                self.refused({400}, "upsert_credit_note", body=draft, key=new("key"))
+                self.assertEqual(self.find(draft), [])
+        self.refused({400}, "upsert_credit_note", body=self.draft(), key=new("key"))
+        self.refused({403}, "upsert_credit_note", body=self.draft(credited_invoice=None), key=new("key"),
+                     authorization=SETTINGS["readonly_authorization"])
+
+    def test_both_kinds_are_found_by_number(self):
+        number = new("R")
+        _, invoice = self.create(invoice_number=number)
+        _, credit = self.credit(invoice_number=number)
+        query = {"company": SETTINGS["company"], "document": new("doc"), "invoice_number": number}
+        found = [(match["invoice"]["id"], match["invoice"]["kind"]) for match in self.ok("find_invoices", query)["matches"]]
+        self.assertCountEqual(found, [(invoice["id"], "invoice"), (credit["id"], "credit_note")])
 
     def test_records_are_searched_in_pages(self):
         for kind, expected in [("vendor", SETTINGS["vendor"]), ("tag_target", SETTINGS["tag"])]:

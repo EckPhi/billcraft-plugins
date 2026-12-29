@@ -178,7 +178,7 @@ def allocation_facts(statement, *, user_env=None):
 
 def settlement(bill):
     """Use residuals and distinguish explicit vendor credits from bank and payment links."""
-    if bill.state != "posted":
+    if bill.state != "posted" or bill.move_type != "in_invoice":
         return None
     credited = Decimal(0)
     currency = bill.currency_id
