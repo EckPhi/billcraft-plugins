@@ -274,6 +274,216 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual((deleted_booking["id"], deleted_booking["status"]), (booked["id"], "retracted"))
         self.assertEqual((deleted_allocation["id"], deleted_allocation["status"]), (linked["id"], "retracted"))
 
+    # Bank payments. Each amount comes from Odoo's own payments and reconciliation.
+
+    def bank_journal(self):
+        """A bank journal whose payments wait on an outstanding account for their booking."""
+        code = self.new("P")
+        journal = self.env["account.journal"].create({
+            "type": "bank", "name": f"Bank {code}", "code": code, "company_id": self.company.id})
+        journal.outbound_payment_method_line_ids.payment_account_id = self.env["account.account"].create({
+            "name": f"Outstanding {code}", "code": f"OUT{self.count}", "account_type": "asset_current",
+            "reconcile": True})
+        return journal
+
+    def posted_bill(self, amount, currency="USD"):
+        bill = self.create_bill(total=self.money(amount, currency))
+        bill.action_post()
+        return bill
+
+    def payable(self, moves):
+        return moves.line_ids.filtered(lambda line: line.account_id.account_type == "liability_payable")
+
+    def pay(self, journal, bills, **values):
+        return self.env["account.payment.register"].with_context(
+            active_model="account.move", active_ids=bills.ids,
+        ).create({"journal_id": journal.id, "payment_date": "2026-12-10", **values})._create_payments()
+
+    def outstanding(self, payment):
+        return payment.move_id.line_ids.filtered(lambda line: line.account_id == payment.outstanding_account_id)
+
+    def book(self, journal, date, amount, lines=None):
+        """A bank statement line, matched with these open journal items."""
+        statement = self.env["account.bank.statement.line"].create({
+            "date": date, "journal_id": journal.id, "amount": amount, "payment_ref": self.new("Transfer"),
+            "partner_id": self.vendor.id})
+        if lines:
+            _, suspense, _ = statement._seek_for_lines()
+            suspense.account_id = lines.account_id
+            (lines | suspense).reconcile()
+        return statement
+
+    def bank(self, name, journal):
+        return self.call("GET", name, params={"company": str(self.company.id), "account": str(journal.id),
+                                              "from": "2026-07-01", "through": "2026-12-31"})["items"]
+
+    def shares(self, journal, status="confirmed"):
+        """The bill, booking date, bank amount and bill amount of each allocation."""
+        return sorted((int(row["invoice"]), row["booking_date"], row["bank_amount"]["amount"],
+                       row["invoice_amount"]["amount"])
+                      for row in self.bank("confirmed_allocations", journal) if row["status"] == status)
+
+    def settled(self, bill):
+        settlement = self.read(bill)["settlement"]
+        return settlement["open"]["amount"], settlement["credited"]["amount"]
+
+    def test_a_partial_payment_leaves_the_rest_open(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        self.book(journal, "2026-12-11", -40, self.payable(bill))
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-12-11", "-40.00", "-40.00")])
+        self.assertEqual(self.settled(bill), ("60.00", "0.00"))
+
+    def test_bookings_in_two_months_keep_their_dates(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        self.book(journal, "2026-07-30", -40, self.payable(bill))
+        self.book(journal, "2026-08-02", -60, self.payable(bill))
+        self.assertEqual(self.shares(journal), [
+            (bill.id, "2026-07-30", "-40.00", "-40.00"), (bill.id, "2026-08-02", "-60.00", "-60.00")])
+        self.assertEqual(self.settled(bill), ("0.00", "0.00"))
+
+    def test_one_payment_can_have_several_bookings(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        payment = self.pay(journal, bill)
+        first = self.book(journal, "2026-07-30", -40, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-07-30", "-40.00", "-40.00")])
+        self.book(journal, "2026-08-02", -60, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [
+            (bill.id, "2026-07-30", "-40.00", "-40.00"), (bill.id, "2026-08-02", "-60.00", "-60.00")])
+        first.action_undo_reconciliation()
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-08-02", "-60.00", "-60.00")])
+        self.assertEqual(self.shares(journal, "retracted"), [(bill.id, "2026-07-30", "-40.00", "-40.00")])
+
+    def test_unlinking_a_payment_retracts_all_its_bookings(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        payment = self.pay(journal, bill)
+        self.book(journal, "2026-07-30", -40, self.outstanding(payment))
+        self.book(journal, "2026-08-02", -60, self.outstanding(payment))
+        self.payable(bill).remove_move_reconcile()
+        self.assertEqual(self.shares(journal), [])
+        self.assertEqual([row[1] for row in self.shares(journal, "retracted")], ["2026-07-30", "2026-08-02"])
+        self.assertEqual(self.settled(bill), ("100.00", "0.00"))
+
+    def test_a_part_of_a_payment_in_another_currency_has_no_known_share(self):
+        eur = self.env.ref("base.EUR")
+        eur.active = True
+        self.env["res.currency.rate"].create({
+            "currency_id": eur.id, "company_id": self.company.id, "name": "2026-11-01", "rate": 0.8})
+        journal, bill = self.bank_journal(), self.posted_bill("80.00", "EUR")
+        payment = self.pay(journal, bill, currency_id=self.usd.id, amount=100)
+        self.assertEqual(bill.amount_residual, 0)
+        first = self.book(journal, "2026-12-11", -40, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [])
+        first.action_undo_reconciliation()
+        self.book(journal, "2026-12-12", -100, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-12-12", "-100.00", "-80.00")])
+
+    def test_one_booking_can_pay_several_bills(self):
+        journal, first, second = self.bank_journal(), self.posted_bill("100.00"), self.posted_bill("50.00")
+        self.book(journal, "2026-12-11", -150, self.payable(first | second))
+        self.assertEqual(self.shares(journal), [
+            (first.id, "2026-12-11", "-100.00", "-100.00"), (second.id, "2026-12-11", "-50.00", "-50.00")])
+
+    def test_one_booking_can_cover_a_payment_of_several_bills(self):
+        journal, first, second = self.bank_journal(), self.posted_bill("100.00"), self.posted_bill("50.00")
+        payment = self.pay(journal, first | second, group_payment=True)
+        self.assertEqual(len(payment), 1)
+        self.book(journal, "2026-12-11", -150, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [
+            (first.id, "2026-12-11", "-100.00", "-100.00"), (second.id, "2026-12-11", "-50.00", "-50.00")])
+
+    def test_bookings_that_share_a_payment_of_several_bills_are_not_split_by_a_guess(self):
+        journal, first, second = self.bank_journal(), self.posted_bill("100.00"), self.posted_bill("50.00")
+        payment = self.pay(journal, first | second, group_payment=True)
+        self.book(journal, "2026-12-11", -90, self.outstanding(payment))
+        self.book(journal, "2026-12-12", -60, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [])
+        self.assertEqual(self.settled(first), ("0.00", "0.00"))
+
+    def test_an_overpayment_is_not_assigned_to_the_bill(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        self.book(journal, "2026-12-11", -130, self.payable(bill))
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-12-11", "-100.00", "-100.00")])
+        self.assertEqual(self.settled(bill), ("0.00", "0.00"))
+
+    def test_an_overpaid_payment_only_counts_what_the_bill_uses(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        payment = self.pay(journal, bill, amount=130)
+        self.book(journal, "2026-12-11", -130, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-12-11", "-100.00", "-100.00")])
+        self.assertEqual(self.settled(bill), ("0.00", "0.00"))
+
+    def test_a_part_of_an_overpaid_payment_is_not_assigned(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        payment = self.pay(journal, bill, amount=130)
+        self.book(journal, "2026-12-11", -40, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [])
+
+    def credit(self, bill, amount):
+        note = self.env["account.move"].create({
+            "move_type": "in_refund", "partner_id": bill.partner_id.id, "invoice_date": "2026-12-05",
+            "date": "2026-12-05", "ref": self.new("C"),
+            "invoice_line_ids": [Command.create({"name": "Credit", "price_unit": amount, "tax_ids": []})]})
+        note.action_post()
+        return note
+
+    def test_a_credit_note_counts_as_credited_and_not_as_paid(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        self.payable(bill | self.credit(bill, 30)).reconcile()
+        self.assertEqual(self.settled(bill), ("70.00", "30.00"))
+        self.book(journal, "2026-12-11", -70, self.payable(bill))
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-12-11", "-70.00", "-70.00")])
+        self.assertEqual(self.settled(bill), ("0.00", "30.00"))
+
+    def test_a_refund_is_no_payment_of_the_bill(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        self.book(journal, "2026-12-11", -100, self.payable(bill))
+        self.book(journal, "2026-12-13", 30, self.payable(self.credit(bill, 30)))
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-12-11", "-100.00", "-100.00")])
+        self.assertEqual(self.settled(bill), ("0.00", "0.00"))
+        self.assertEqual([row["amount"]["amount"] for row in self.bank("booked_transactions", journal)],
+                         ["-100.00", "30.00"])
+
+    def test_a_returned_payment_reopens_the_bill(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        outgoing = self.book(journal, "2026-12-11", -100, self.payable(bill))
+        outgoing.action_undo_reconciliation()
+        _, suspense, _ = outgoing._seek_for_lines()
+        suspense.account_id = self.payable(bill).account_id
+        incoming = self.book(journal, "2026-12-14", 100, suspense)
+        self.assertEqual(self.shares(journal), [])
+        self.assertEqual(self.shares(journal, "retracted"), [(bill.id, "2026-12-11", "-100.00", "-100.00")])
+        self.assertEqual([(row["id"], row["status"]) for row in self.bank("booked_transactions", journal)],
+                         [(str(outgoing.id), "confirmed"), (str(incoming.id), "confirmed")])
+        self.assertEqual(self.settled(bill), ("100.00", "0.00"))
+
+    def test_a_payment_without_a_booking_is_not_confirmed(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        self.book(journal, "2026-12-11", -100)
+        self.pay(journal, bill)
+        self.assertEqual(self.shares(journal), [])
+        self.assertEqual(self.settled(bill), ("0.00", "0.00"))
+
+    def test_a_cancelled_payment_retracts_its_allocation(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        payment = self.pay(journal, bill)
+        self.book(journal, "2026-12-11", -100, self.outstanding(payment))
+        self.assertEqual(len(self.shares(journal)), 1)
+        payment.action_draft()
+        payment.action_cancel()
+        self.assertEqual(self.shares(journal), [])
+        self.assertEqual(self.shares(journal, "retracted"), [(bill.id, "2026-12-11", "-100.00", "-100.00")])
+
+    def test_a_bill_reset_to_draft_retracts_its_allocations_until_it_is_posted_again(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        self.book(journal, "2026-12-11", -40, self.payable(bill))
+        self.book(journal, "2026-12-12", -60, self.outstanding(self.pay(journal, bill)))
+        both = [(bill.id, "2026-12-11", "-40.00", "-40.00"), (bill.id, "2026-12-12", "-60.00", "-60.00")]
+        self.assertEqual(self.shares(journal), both)
+        bill.button_draft()
+        self.assertEqual(self.shares(journal), [])
+        self.assertEqual(self.shares(journal, "retracted"), both)
+        bill.action_post()
+        self.assertEqual(self.shares(journal), both)
 
     def upload(self, bill, content=b"%PDF-1.7 original", **options):
         digest = base64.b64encode(hashlib.sha256(content).digest()).decode()

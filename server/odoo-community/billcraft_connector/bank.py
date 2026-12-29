@@ -82,20 +82,17 @@ def payable(line):
 
 
 def payment_matches(statement, partial, outstanding):
-    """Only distribute a voucher across invoices when this booking covers the whole voucher."""
+    """The bill lines that this booking pays through a payment, with the bank and bill amount of each.
+
+    A booking of the whole payment covers every bill of it. A booking of a part has a certain share only
+    if the payment has one bill in the same currency and nothing else.
+    """
     payment = outstanding.move_id.origin_payment_id
     if not payment or payment.company_id != statement.company_id or payment.move_id.state != "posted":
         return []
     bank_currency = statement.currency_id
     paid = side_amount(partial, outstanding, bank_currency)
     if not paid or bank_currency != outstanding.currency_id:
-        return []
-    if paid != abs(_exact(outstanding.amount_currency, bank_currency)):
-        return []
-    # The generated exchange entry balances company currency without consuming another booking.
-    exchange_moves = (outstanding.matched_debit_ids | outstanding.matched_credit_ids).exchange_move_id
-    matched_lines = [other for _, other in matches(outstanding) if other.move_id not in exchange_moves]
-    if len(matched_lines) != 1:
         return []
     terms = payment.move_id.line_ids.filtered(payable)
     if len(terms) != 1 or terms.currency_id != bank_currency:
@@ -104,10 +101,17 @@ def payment_matches(statement, partial, outstanding):
     for applied, invoice_line in matches(terms):
         value = side_amount(applied, terms, bank_currency)
         if value and invoice_line.move_id.move_type == "in_invoice":
-            result.append((applied, invoice_line, value))
-    if sum(value for _, _, value in result) != paid:
+            bill_amount = side_amount(applied, invoice_line, invoice_line.move_id.currency_id)
+            result.append((invoice_line, value, bill_amount))
+    total = abs(_exact(outstanding.amount_currency, bank_currency))
+    applied_total = sum(value for _, value, _ in result)
+    if paid == total:
+        # The payment can have more money than its bills use.
+        return result if applied_total <= paid else []
+    bills = terms.browse([line.id for line, _, _ in result]).move_id
+    if len(bills) != 1 or bills.currency_id != bank_currency or applied_total != total:
         return []
-    return result
+    return [(result[0][0], paid, paid)]
 
 
 def allocation_facts(statement, *, user_env=None):
@@ -123,15 +127,15 @@ def allocation_facts(statement, *, user_env=None):
             if other.company_id != statement.company_id or other.move_id.state != "posted":
                 continue
             if other.move_id.move_type == "in_invoice" and payable(other):
-                sources = [(partial, other, side_amount(partial, line, currency))]
+                sources = [(other, side_amount(partial, line, currency),
+                            side_amount(partial, other, other.move_id.currency_id))]
             else:
                 sources = payment_matches(statement, partial, other)
-            for allocation, invoice_line, bank_amount in sources:
+            for invoice_line, bank_amount, invoice_amount in sources:
                 bill = invoice_line.move_id
-                if bill.company_id != statement.company_id or bill.state != "posted" or not bank_amount:
+                if bill.company_id != statement.company_id or bill.state != "posted":
                     continue
-                invoice_amount = side_amount(allocation, invoice_line, bill.currency_id)
-                if not invoice_amount:
+                if not bank_amount or not invoice_amount:
                     continue
                 if user_env is not None:
                     user_env["account.move"].browse(bill.id).check_access("read")
@@ -280,6 +284,13 @@ def affected_statements(move_lines):
     payment_terms = payments.line_ids
     payment_matches_ = payment_terms.matched_debit_ids.debit_move_id | payment_terms.matched_credit_ids.credit_move_id
     return (moves | payment_matches_.move_id).statement_line_ids
+
+
+def statements_of(moves):
+    """Statement lines whose evidence depends on the state of these bills, payments or bookings."""
+    lines = moves.line_ids
+    counterparts = lines.matched_debit_ids.debit_move_id | lines.matched_credit_ids.credit_move_id
+    return affected_statements(lines | counterparts)
 
 
 def before_change(statements):

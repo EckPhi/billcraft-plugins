@@ -45,7 +45,11 @@ class AccountMove(models.Model):
     _inherit = "account.move"
 
     def write(self, vals):
-        before = bank.before_change(self.sudo().statement_line_ids) if "state" in vals else []
+        before = []
+        if vals.get("state", "posted") != "posted":
+            # Odoo changes the state before it removes the partial reconciliations, or keeps them.
+            posted = self.sudo().filtered(lambda move: move.state == "posted")
+            before = bank.before_change(bank.statements_of(posted))
         result = super().write(vals)
         bank.after_change(before)
         return result

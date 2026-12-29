@@ -98,9 +98,27 @@ empty. Odoo's statement balance checks do not prove continuous bank coverage,
 so coverage is unknown and can be confirmed in BillCraft.
 
 Allocations follow native partial reconciliations, either directly to a bill
-or through an explicitly linked payment and outstanding account. A payment with
-several bills requires a provable share for each one. The connector omits
-ambiguous shares. Posted invoices report the open amount and explicit vendor
+or through an explicitly linked payment and outstanding account. It makes no
+difference whether Odoo or a person made the match. Each booking of a bill is
+reported separately, with its own date and amount.
+
+| Match in Odoo | Reported to BillCraft |
+| --- | --- |
+| A booking with one or more bills | Yes, with the amount of each bill |
+| A booking with a whole payment | Yes, for every bill of the payment |
+| Several bookings with a payment of one bill | Yes, if the payment and the bill have the same currency and the bill uses the whole payment |
+| Several bookings with a payment of several bills | No, because Odoo does not record which booking paid which bill |
+| A booking with a journal entry, or a refund | Not as a payment of a bill |
+
+If a share is not reported, the payment status of the bill stays unknown in
+BillCraft. To correct this, undo the match, remove the payment, and match each
+booking directly with its bills. You can also register one payment for each
+booking. Money that no bill uses is not assigned to a bill.
+
+Resetting a matched bill or payment to draft retracts its allocations. They
+return if it is posted again and Odoo has kept the match.
+
+Posted invoices report the open amount and explicit vendor
 credits. Settlement is omitted if a write-off or discount cannot be attributed
 reliably to the bill.
 
