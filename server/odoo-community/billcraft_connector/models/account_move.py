@@ -10,6 +10,10 @@ from odoo.exceptions import AccessError, ValidationError
 from .. import records, routing
 
 
+# The fields of a line that appear in the reply to BillCraft.
+CONTENT = {"move_id", "analytic_distribution", "quantity", "price_unit", "discount", "tax_ids", "amount_currency"}
+
+
 def _money(value, currency):
     """An exact amount for a reply, from Odoo's rounded float or a Decimal."""
     # "or 0" avoids a negative zero.
@@ -265,7 +269,7 @@ class AccountMove(models.Model):
             bill = self._billcraft_editable(expected["id"], draft["document"])
             if bill._billcraft_snapshot()["revision"] != expected["revision"]:
                 raise Conflict("The bill has changed.")
-            bill.write(bill._billcraft_values(draft))
+            bill.with_context(billcraft_own_write=True).write(bill._billcraft_values(draft))
         else:
             # The unique constraint also refuses a bill that this account or transaction cannot see.
             if self.search_count([*self._billcraft_domain(), ("billcraft_document", "=", draft["document"])]):
@@ -454,4 +458,11 @@ class AccountMoveLine(models.Model):
         # Odoo itself writes the same bill again.
         if "move_id" in vals and self.move_id.ids != [vals["move_id"]] and _is_restricted(self.env):
             raise AccessError(self.env._("The BillCraft service account cannot move lines to another bill."))
-        return super().write(vals)
+        changes = self.env["billcraft.change"]
+        noted = CONTENT & vals.keys() and changes._billcraft_companies()
+        before = self.sudo().move_id if noted else None
+        result = super().write(vals)
+        if noted:
+            # A person can edit lines without the form of the bill, for example in the list of journal items.
+            changes._billcraft_note(bills=before | self.sudo().move_id)
+        return result

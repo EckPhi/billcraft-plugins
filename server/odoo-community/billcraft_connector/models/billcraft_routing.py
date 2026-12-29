@@ -29,6 +29,10 @@ class BillcraftRouting(models.Model):
     company_id = fields.Many2one(
         "res.company", required=True, ondelete="cascade", default=lambda self: self.env.company)
     enabled = fields.Boolean("Route vendor bills through BillCraft")
+    notify = fields.Boolean("Notify BillCraft about changes")
+    notify_result = fields.Char(readonly=True, copy=False)
+    notified_at = fields.Datetime("Last Notification", readonly=True, copy=False)
+    notify_problem = fields.Char("Notification Problem", compute="_compute_notify_problem")
     address = fields.Char("BillCraft Address")
     # Only administrators can read this model. The other methods use sudo.
     credential = fields.Char(copy=False, groups="base.group_system")
@@ -56,10 +60,38 @@ class BillcraftRouting(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        self.env.transaction.invalidate_ormcache()
         return super().create([self._billcraft_clean(vals) for vals in vals_list])
 
     def write(self, vals):
+        if {"notify", "company_id"} & vals.keys():
+            self.env.transaction.invalidate_ormcache()
+        if {"notify", "address", "credential"} & vals.keys():
+            # New settings can work at once.
+            vals = {**vals, "notify_result": False}
         return super().write(self._billcraft_clean(vals))
+
+    def unlink(self):
+        self.env.transaction.invalidate_ormcache()
+        return super().unlink()
+
+    @api.depends("notify", "notify_result")
+    def _compute_notify_problem(self):
+        for routing in self:
+            routing.notify_problem = routing.notify and self._billcraft_problem(routing.notify_result)
+
+    @api.model
+    def _billcraft_problem(self, reason):
+        """Why BillCraft refuses something, or False. For administrators."""
+        _ = self.env._
+        return reason and {
+            client.UNREACHABLE: _("BillCraft could not be reached."),
+            client.UNCONFIRMED: _("BillCraft did not answer in time."),
+            client.BUSY: _("BillCraft is not ready. Try again later."),
+            client.CREDENTIAL: _("BillCraft rejected the credential. It may have been revoked."),
+            client.PERMISSION: _("The credential does not have this scope."),
+            client.UNSUPPORTED: _("This version of BillCraft has no change notifications, or the address is wrong."),
+        }.get(reason, _("There is no BillCraft server at this address."))
 
     def _billcraft_clean(self, vals):
         vals = dict(vals)
@@ -73,25 +105,32 @@ class BillcraftRouting(models.Model):
                 "The BillCraft address must start with https://, and the credential must be the one from BillCraft."))
         return vals
 
-    @api.constrains("enabled", "address", "credential")
+    @api.constrains("enabled", "notify", "address", "credential")
     def _check_enabled(self):
         for routing in self:
-            if routing.enabled and not (routing.address and routing.credential):
-                raise ValidationError(self.env._("Enter the address of BillCraft and a credential with the scope upload."))
+            if (routing.enabled or routing.notify) and not (routing.address and routing.credential):
+                raise ValidationError(self.env._("Enter the address of BillCraft and a credential."))
 
     def action_check(self):
         """Asks BillCraft whether it accepts the credential."""
         self.ensure_one()
         self.check_access("write")
         if not self.address or not self.credential:
-            raise UserError(self.env._("Enter the address of BillCraft and a credential with the scope upload."))
-        reason = client.check(self.address, self.credential)
-        if reason:
-            raise UserError(self.env["billcraft.upload"]._billcraft_text(client.FAILED, reason))
+            raise UserError(self.env._("Enter the address of BillCraft and a credential."))
+        upload = client.check(self.address, self.credential)
+        notify = client.notify(self.address, self.credential, str(self.company_id.id))
+        works = self.env._("Works")
         return {
             "type": "ir.actions.client",
             "tag": "display_notification",
-            "params": {"type": "success", "message": self.env._("BillCraft accepts uploads with this credential.")},
+            "params": {
+                "type": "danger" if upload and notify else "warning" if upload or notify else "success",
+                "sticky": bool(upload or notify),
+                "message": self.env._(
+                    "Uploads: %(upload)s Change notifications: %(notify)s",
+                    upload=self._billcraft_problem(upload) or f"{works}.",
+                    notify=self._billcraft_problem(notify) or f"{works}."),
+            },
         }
 
     @api.model

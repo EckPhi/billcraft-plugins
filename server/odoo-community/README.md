@@ -3,7 +3,8 @@
 This Odoo module serves the [ERP server protocol](../../docs/erp-server-protocol.md) that BillCraft's
 **Odoo Community** adapter uses. BillCraft can create and update draft vendor bills, attach the original
 PDF, and read bills, vendors and analytic accounts. It can also
-[send all vendor bills through BillCraft](#route-vendor-bills-through-billcraft). The module cannot post a bill, register a payment or
+[send all vendor bills through BillCraft](#route-vendor-bills-through-billcraft) and
+[tell BillCraft what changed](#notify-billcraft-about-changes). The module cannot post a bill, register a payment or
 create a bank account.
 
 Tested with Odoo Community `20.0-20261215`, PostgreSQL 16.16 and the modules that `account` installs. Other
@@ -177,8 +178,8 @@ phone. Files that somebody attaches to an existing bill are not sent, nor are up
   reached, Odoo also repeats this every hour, up to 10 attempts. This never creates a second invoice in
   BillCraft, because it recognises the same PDF.
 - BillCraft also counts ignored and deleted invoices as **already in BillCraft**. The result says whether the
-  invoice waits in the inbox, was accepted or was ignored. BillCraft does not report that it was deleted, so also
-  look in **Recently Deleted** if you cannot find it.
+  invoice waits in the inbox, was accepted, was ignored or was deleted. Restore an ignored or deleted one in BillCraft
+  before a draft can appear here. An older BillCraft does not report all of this, so the result is then more general.
 
 ### Email address for vendor bills
 
@@ -215,6 +216,34 @@ exceptions. Code of other modules that runs with all rights is not restricted ei
 
 To connect one, upload its PDF to BillCraft and accept it there. Then select **Link to** next to the bill in
 BillCraft's ERP preview. This changes nothing in Odoo.
+
+## Notify BillCraft about changes
+
+BillCraft reads vendor bills, bank transactions and payments at regular times. That can take an hour for recent
+months, and up to a week for old ones. With this optional setting, Odoo tells BillCraft what changed, and
+BillCraft reads it right away. It applies to one company, is off by default, and does not depend on the routing
+above.
+
+1. In BillCraft, open **Settings → Server → Automation credentials**, and create a credential for the
+   organization of this company with the scope `notify`. If you also route vendor bills, choose `upload` and
+   `notify` for the same credential.
+2. In Odoo, open **Accounting → Configuration → BillCraft Routing**, and enter the company, BillCraft's address
+   and the credential.
+3. Save, select **Check Connection**, and then turn on **Notify BillCraft about changes**.
+
+- **What is sent:** the company, the ID of a changed vendor bill, or the ID of a bank account with the first and
+  last changed booking date of a month. It contains no amounts, names or matches. BillCraft reads those with the
+  service account.
+- **When:** after Odoo has saved the change, in the background, so scheduled actions must run. An unreachable
+  BillCraft does not slow down or stop anybody's work. Changes that are made at the same time are combined.
+- **After a failure:** Odoo tries again every five minutes, up to five attempts in total. Then BillCraft's
+  regular read finds the change. The settings show the time and the problem of the last attempt.
+- **What counts:** changes to existing vendor bills, bank transactions and their matches, and payments, credit
+  notes and journal entries for a vendor bill. BillCraft ignores vendor bills and bank accounts that it does not
+  use.
+- **Requirements:** a BillCraft version with the scope `notify`. An older one is reported as a problem, and
+  everything else works as before. Odoo must be able to reach BillCraft, so this does not work with BillCraft's
+  desktop app.
 
 ## Not supported
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload supplier invoices to a disposable BillCraft server with the client of the ERP modules.
+"""Upload supplier invoices and send notifications to a disposable BillCraft server with the client of the ERP modules.
 
 The tests of the modules use a stand-in for BillCraft. This one shows that the real server behaves like it.
 """
@@ -52,8 +52,18 @@ def main():
         for status in ("ignored", "accepted"):
             expect(server.request("POST", "/api/documents/status", {"ids": [document], "status": status})[0], 200)
             expect(client.send(server.base, upload, PDF), ("duplicate", status, document))
+        expect(server.request("POST", "/api/documents/delete", {"ids": [document]})[0], 200)
+        expect(client.send(server.base, upload, PDF), ("duplicate", "deleted", document))
         largest = PDF + bytes(client.MAX_SIZE - len(PDF))
         expect(client.send(server.base, upload, largest)[:2], ("accepted", None))
+
+        # One credential can serve both. Unknown records get the same answer, so that nothing is revealed.
+        both = credential(server, organization, ["upload", "notify"])
+        expect((client.check(server.base, both), client.notify(server.base, both, "1")), (None, None))
+        period = {"bank_account": "7", "from": "2026-12-01", "through": "2026-12-31"}
+        expect(client.notify(server.base, both, "1", [period], ["17"]), None)
+        expect(client.notify(server.base, both, "1", [{**period, "through": "2026-11-30"}]), "rejected")
+        expect(client.notify(server.base, upload, "1"), "permission")
 
         read = credential(server, organization, ["read"])
         expect(client.check(server.base, read), "permission")
@@ -61,9 +71,10 @@ def main():
             expect(server.request("DELETE", f"/api/credentials/{found['id']}")[0], 200)
         expect(client.check(server.base, upload), "credential")
         expect(client.send(server.base, upload, PDF), ("failed", "credential", None))
+        expect(client.notify(server.base, both, "1"), "credential")
         address = server.base
     expect(client.send(address, upload, PDF), ("failed", "unreachable", None))
-    print("BillCraft accepts, recognises and refuses uploads as the ERP modules expect.")
+    print("BillCraft accepts, recognises and refuses uploads and notifications as the ERP modules expect.")
 
 
 if __name__ == "__main__":

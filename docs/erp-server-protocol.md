@@ -149,3 +149,19 @@ written in the transaction of the ERP's own reconciliation operation.
 A posted invoice snapshot may also carry `settlement: {open, credited}` as
 exact amounts in invoice currency. Count only evidenced non-payment settlement
 in `credited`. Exclude settlement from the invoice content revision.
+
+## Change notifications
+
+Optionally, a module tells BillCraft that something changed, so that BillCraft does not wait for its next scheduled
+read. This is the only part of the protocol in which the ERP calls BillCraft, with a credential that has the scope
+`notify`. The request is described in BillCraft's
+[financial contract](https://github.com/EckPhi/billcraft/blob/main/docs/financial-integrations.md).
+
+- Send only the company, invoice IDs, and bank account IDs with a period of booking dates. These are the IDs of the
+  endpoints above. BillCraft reads the data itself, so a notification never contains amounts, states or matches.
+- Store a change in the transaction that makes it, and send it only after the commit and in the background. A change that
+  is rolled back must not be sent, and an unreachable BillCraft must not block or slow down the ERP.
+- Name the old and the new booking date if a booking moves.
+- Do not report what BillCraft itself has written.
+- Use HTTPS, follow no redirects, and never log the credential.
+- Stop after a few failed attempts. BillCraft's scheduled reads continue and find the change.

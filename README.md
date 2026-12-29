@@ -110,8 +110,7 @@ on scheduled collection.
 
 ## Exporters
 
-Install Paperless-ngx, sevdesk, and Lexware Office individually from **Settings → Exporter
-Plugins**. Other exporters are part of BillCraft itself. Use **Settings → Export** to configure
+Install Paperless-ngx, sevdesk, and Lexware Office individually from **Settings → Plugins**. Other exporters are part of BillCraft itself. Use **Settings → Export** to configure
 destinations for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office
 destinations keep their saved settings while waiting for the matching exporter to be installed.
 
@@ -119,16 +118,16 @@ destinations keep their saved settings while waiting for the matching exporter t
 
 The ERPNext and Odoo Community adapters create draft supplier invoices from BillCraft and attach the
 original PDF. They never post an invoice or pay it. Optionally, the ERP sends uploaded supplier invoices to
-BillCraft's inbox and refuses new ones that did not come from BillCraft. Each one consists of two parts:
+BillCraft's inbox, refuses new ones that did not come from BillCraft, and tells BillCraft what changed. Each one consists of two parts:
 
-- the package that you install in BillCraft 2.10.0 or later, from `src/erpnext` or `src/odoo-community`
+- the package that you install in BillCraft 2.11.0 or later, from `src/erpnext` or `src/odoo-community`
 - a module for the ERP, which accepts nothing but drafts from the service account. See the instructions
   for [ERPNext 15 and 16](server/erpnext/README.md) and [Odoo Community 20.0](server/odoo-community/README.md).
 
 Both ERP modules follow the same [server protocol](docs/erp-server-protocol.md), so BillCraft's contract
 tests run unchanged against both adapters, and `scripts/test-erp-server.py` runs unchanged against both
-modules. Reading bank transactions, allocations and coverage is not supported yet, and the adapters
-report it as unsupported.
+modules. The adapters also read bank transactions and confirmed payments, so BillCraft can show whether an
+invoice was paid.
 
 To run the contract tests on the built packages, pass a BillCraft source checkout:
 

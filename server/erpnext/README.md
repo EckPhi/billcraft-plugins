@@ -1,7 +1,8 @@
 # BillCraft Connector for ERPNext
 
 A Frappe app that lets [BillCraft](https://github.com/EckPhi/billcraft) create draft Purchase Invoices
-in ERPNext. It can also [send all supplier invoices through BillCraft](#route-supplier-invoices-through-billcraft).
+in ERPNext. It can also [send all supplier invoices through BillCraft](#route-supplier-invoices-through-billcraft)
+and [tell BillCraft what changed](#notify-billcraft-about-changes).
 The [`erpnext`](../../src/erpnext) plugin calls it through the
 [ERP server protocol](../../docs/erp-server-protocol.md). It never submits an invoice, registers a
 payment or creates a bank account.
@@ -169,8 +170,8 @@ to an existing invoice are not sent.
   reason. ERPNext keeps the file, and **Try Again** sends a failed one again. This never creates a second
   invoice in BillCraft, because it recognises the same PDF.
 - BillCraft also counts ignored and deleted invoices as **already in BillCraft**. The result says whether the
-  invoice waits in the inbox, was accepted or was ignored. BillCraft does not report that it was deleted, so also
-  look in **Recently Deleted** if you cannot find it.
+  invoice waits in the inbox, was accepted, was ignored or was deleted. Restore an ignored or deleted one in BillCraft
+  before a draft can appear here. An older BillCraft does not report all of this, so the result is then more general.
 
 ### New purchase invoices
 
@@ -202,6 +203,35 @@ exceptions, for example for opening invoices. The user **Administrator** always 
 To connect one, upload its PDF to BillCraft and accept it there. Then select **Link to** next to the invoice in
 BillCraft's ERP preview. This changes nothing in ERPNext.
 
+## Notify BillCraft about changes
+
+BillCraft reads purchase invoices, bank transactions and payments at regular times. That can take an hour for
+recent months, and up to a week for old ones. With this optional setting, ERPNext tells BillCraft what changed,
+and BillCraft reads it right away. It applies to one company, is off by default, and does not depend on the
+routing above.
+
+1. In BillCraft, open **Settings → Server → Automation credentials**, and create a credential for the
+   organization of this company with the scope `notify`. If you also route supplier invoices, choose `upload`
+   and `notify` for the same credential.
+2. In ERPNext, open **BillCraft Routing** as a System Manager, and enter the company, BillCraft's address and
+   the credential.
+3. Save, select **Check Connection**, and then turn on **Notify BillCraft About Changes**.
+
+- **What is sent:** the company, the ID of a changed purchase invoice, or the ID of a bank account with the
+  first and last changed booking date of a month. It contains no amounts, names or matches. BillCraft reads
+  those with the service account.
+- **When:** after ERPNext has saved the change, in the background, so the workers of the bench must run. An
+  unreachable BillCraft does not slow down or stop anybody's work. Changes that are made at the same time are
+  combined.
+- **After a failure:** ERPNext tries again every five minutes, up to five attempts in total. Then BillCraft's
+  regular read finds the change. The settings show the time and the problem of the last attempt.
+- **What counts:** changes to existing purchase invoices, bank transactions and their matches, and payments,
+  credit notes and journal entries for a purchase invoice. BillCraft ignores purchase invoices and bank accounts
+  that it does not use.
+- **Requirements:** a BillCraft version with the scope `notify`. An older one is reported as a problem, and
+  everything else works as before. ERPNext must be able to reach BillCraft, so this does not work with
+  BillCraft's desktop app.
+
 ## Not supported
 
 - Several cost centers on one invoice, and other accounting dimensions
@@ -216,8 +246,9 @@ reply. BillCraft does not send such requests.
 To upgrade, replace `apps/billcraft_connector`, run `bench --site <site> migrate` and restart the bench.
 
 `bench --site <site> uninstall-app billcraft_connector` removes the fields from the forms and deletes the
-request log, the routing settings and the list of uploads. Send failed uploads before. Invoices and files stay. The database columns also stay, so records have the same IDs if
-you install the app again. Disable the connection in BillCraft first, and finish all transfers.
+request log, the BillCraft settings, waiting notifications and the list of uploads. Send failed uploads before.
+Invoices and files stay. The database columns also stay, so records have the same IDs if you install the app
+again. Disable the connection in BillCraft first, and finish all transfers.
 
 ## Tests
 
@@ -231,7 +262,7 @@ python3 server/erpnext/dev/stop.py
 ```
 
 The first script checks the protocol with every ERP. The second one checks what only ERPNext can show, such
-as simultaneous edits, user permissions, rounding and the routing of invoices. Set `ERPNEXT_VERSION=v16.64.1` and
+as simultaneous edits, user permissions, rounding, the routing of invoices and notifications. Set `ERPNEXT_VERSION=v16.64.1` and
 `MARIADB_VERSION=11.8.10` for ERPNext 16.
 
 `scripts/test-erp-transfer.py` sends invoices from BillCraft itself through the adapter to this ERP. It checks

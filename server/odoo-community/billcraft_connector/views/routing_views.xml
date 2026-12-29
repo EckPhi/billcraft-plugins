@@ -12,13 +12,23 @@
                     <group>
                         <field name="company_id" readonly="id"/>
                         <field name="enabled"/>
-                        <field name="address" placeholder="https://billcraft.example.com" required="enabled"/>
-                        <field name="credential" password="True" required="enabled"/>
+                        <field name="notify"/>
+                        <field name="address" placeholder="https://billcraft.example.com" required="enabled or notify"/>
+                        <field name="credential" password="True" required="enabled or notify"/>
+                        <field name="notified_at" invisible="not notify"/>
+                        <field name="notify_problem" invisible="not notify_problem" class="text-danger"/>
                     </group>
                     <p class="text-muted">
                         Uploaded vendor bills go to the BillCraft inbox. New vendor bills can then only come from
-                        BillCraft, except for users in the group BillCraft Direct Bills. Use an automation credential
-                        that belongs to this company's organization in BillCraft and has only the scope upload.
+                        BillCraft, except for users in the group BillCraft Direct Bills.
+                    </p>
+                    <p class="text-muted">
+                        With notifications, BillCraft reads changed bills, bank transactions and payments right away
+                        instead of with its next scheduled read.
+                    </p>
+                    <p class="text-muted">
+                        Use an automation credential that belongs to this company's organization in BillCraft. It needs
+                        the scope upload to route bills, and the scope notify for notifications.
                     </p>
                 </sheet>
             </form>
@@ -31,6 +41,7 @@
             <list>
                 <field name="company_id"/>
                 <field name="enabled"/>
+                <field name="notify"/>
                 <field name="address"/>
             </list>
         </field>

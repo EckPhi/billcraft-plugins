@@ -40,7 +40,6 @@ def save_draft(company, draft):
         if frappe.db.get_all(INVOICE, {"company": company, "billcraft_document": document}, limit=1):
             raise Refused(409, "The company already has an invoice for this document.")
         invoice = frappe.new_doc(INVOICE, company=company, billcraft_document=document)
-        invoice.flags.billcraft = FROM_BILLCRAFT
         current = None
     else:
         expected = mapping(draft, "expected")
@@ -48,6 +47,7 @@ def save_draft(company, draft):
         current = snapshot(invoice)
         if current["revision"] != expected.get("revision"):
             raise Refused(409, "The invoice has changed.")
+    invoice.flags.billcraft = FROM_BILLCRAFT
     fill(invoice, current, company, draft)
     invoice.save()
     keep_reviewed(invoice, draft)
