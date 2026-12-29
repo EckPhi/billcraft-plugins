@@ -69,23 +69,21 @@ def bank_id(doctype, name):
     return id
 
 
-def reversed_booking(booking, net):
-    """ERPNext links both rows when a bank transaction offsets an earlier one."""
-    matches = []
+def reciprocal_offsets(booking, net):
+    """Find explicit full offsets on the same account with the opposite bank amount."""
     for link in booking.payment_entries:
         if link.payment_document != BOOKING or amount(link.allocated_amount) != abs(net):
             continue
         counter = frappe.db.get_value(BOOKING, {
             "name": link.payment_entry, "company": booking.company, "bank_account": booking.bank_account,
-            "currency": booking.currency, "docstatus": 1, "date": ["<", booking.date],
-        }, ["name", "deposit", "withdrawal"], as_dict=True)
+            "currency": booking.currency, "docstatus": 1,
+        }, ["name", "date", "deposit", "withdrawal"], as_dict=True)
         if counter and amount(counter.deposit) - amount(counter.withdrawal) == -net:
             if frappe.db.exists("Bank Transaction Payments", {
                 "parenttype": BOOKING, "parent": counter.name, "payment_document": BOOKING,
                 "payment_entry": booking.name, "allocated_amount": abs(net),
             }):
-                matches.append(bank_id(BOOKING, counter.name))
-    return matches[0] if len(matches) == 1 else None
+                yield counter
 
 
 def booking_fact(booking):
@@ -93,9 +91,17 @@ def booking_fact(booking):
     if not bank_amount or not booking.currency:
         return None
     id = booking.get("billcraft_id") or bank_id(BOOKING, booking.name)
-    reverses = reversed_booking(booking, bank_amount)
+    state, source, reverses = "confirmed", "submitted_bank_transaction", None
+    offsets = list(reciprocal_offsets(booking, bank_amount))
+    earlier = [other for other in offsets if str(other.date) < str(booking.date)]
+    if len(offsets) == 1 and earlier:
+        state, source = "reversed", "reciprocal_bank_offset"
+        reverses = bank_id(BOOKING, earlier[0].name)
+    elif offsets and (len(offsets) > 1 or str(offsets[0].date) == str(booking.date)):
+        # Reciprocal links prove the offset. They do not prove which same-day row came first.
+        state, source = "reversed", "reciprocal_bank_offset_direction_unknown"
     return fact(
-        id, booking, "reversed" if reverses else "confirmed", "submitted_bank_transaction",
+        id, booking, state, source,
         reverses=reverses,
         amount=money(bank_amount, booking.currency, booking.precision("withdrawal")),
         description=booking.description or None,

@@ -198,6 +198,30 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(status, 200, reply)
         return reply["items"]
 
+    def test_same_day_reciprocal_bank_offsets_are_not_confirmed(self):
+        company = SETTINGS["company"]
+        account = admin.create_bank_account(company, new("Offset Bank"))
+        date = "2026-12-11"
+        outgoing = admin.insert("Bank Transaction", bank_account=account.name, date=date,
+                                currency="EUR", withdrawal=40)
+        incoming = admin.insert("Bank Transaction", bank_account=account.name, date=date,
+                                currency="EUR", deposit=40)
+        outgoing.submit()
+        incoming.submit()
+        incoming.append("payment_entries", {"payment_document": "Bank Transaction",
+                                            "payment_entry": outgoing.name, "allocated_amount": 0})
+        incoming.save()
+        self.commit()
+
+        status, reply = send("booked_transactions", {"company": company, "account": account.billcraft_id,
+                                                    "from": date, "through": date})
+        self.assertEqual(status, 200, reply)
+        self.assertCountEqual([row["id"] for row in reply["items"]], [outgoing.billcraft_id, incoming.billcraft_id])
+        for row in reply["items"]:
+            self.assertEqual(row["status"], "reversed")
+            self.assertIsNone(row["reverses"])
+            self.assertEqual(row["provenance"]["provider_status"], "reciprocal_bank_offset_direction_unknown")
+
     def test_booked_payment_can_be_retracted_and_matched_again(self):
         from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 

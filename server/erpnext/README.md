@@ -115,8 +115,10 @@ Payment Entries and their Purchase Invoice references. A full single-invoice
 voucher can provide both currencies directly. Multi-booking and multi-invoice
 vouchers require unambiguous amounts for each pair. The connector leaves
 ambiguous shares and other voucher types unallocated. Unapplied cash is not
-assigned to an invoice. A linked, equal offset to an earlier bank transaction
-can carry the original booking ID. Removals use the app's own retraction
+assigned to an invoice, and vouchers with deductions are omitted when the cash
+contribution cannot be established. A linked, equal offset to an earlier bank
+transaction can carry the original booking ID. Reciprocal same-day full
+offsets report both bookings as reversed without asserting their order. Removals use the app's own retraction
 records and start being tracked after the migration.
 
 Posted invoice settlement comes from the outstanding amount and explicit
