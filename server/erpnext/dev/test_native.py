@@ -183,8 +183,9 @@ class NativeTests(unittest.TestCase):
         admin.post(sent["id"])
         invoice = self.doc(sent)
         account = admin.create_bank_account(invoice.company, new("USD Bank"), currency="USD")
-        admin.insert("Currency Exchange", date="2026-01-01", from_currency="USD", to_currency="EUR",
-                     exchange_rate=0.8, for_buying=1)
+        rate = {"date": "2026-01-01", "from_currency": "USD", "to_currency": "EUR"}
+        if not frappe.db.exists("Currency Exchange", rate):
+            admin.insert("Currency Exchange", **rate, exchange_rate=0.8, for_buying=1)
         payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
         payment.reference_no = new("bank-ref")
         payment.reference_date = "2026-12-11"
