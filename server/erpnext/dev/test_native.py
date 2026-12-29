@@ -214,6 +214,7 @@ class NativeTests(unittest.TestCase):
         self.commit()
         try:
             _, sent = self.create(total=money("100.00", "USD"), posting_date="2026-12-01")
+            frappe.db.rollback()
             admin.post(sent["id"])
             invoice = self.doc(sent)
             self.assertEqual((invoice.currency, invoice.party_account_currency), ("USD", "EUR"))
@@ -231,10 +232,11 @@ class NativeTests(unittest.TestCase):
         parent = frappe.db.get_value("Account", {"company": company, "root_type": "Liability", "is_group": 1})
         payable = admin.insert("Account", account_name=new("USD Payable"), company=company,
                                parent_account=parent, account_type="Payable", account_currency="USD")
-        vendor = admin.supplier(new("USD Supplier"), accounts=[{"company": company, "account": payable.name}])
+        vendor = admin.supplier(new("USD Supplier"), default_currency="USD", accounts=[{"company": company, "account": payable.name}])
         self.usd_rate()
         self.commit()
         _, sent = self.create(vendor=vendor.billcraft_id, total=money("100.00", "USD"), posting_date="2026-12-01")
+        frappe.db.rollback()
         admin.post(sent["id"])
         invoice = self.doc(sent)
         self.assertEqual(invoice.party_account_currency, "USD")
@@ -377,6 +379,7 @@ class NativeTests(unittest.TestCase):
             for operation in ("unreconcile", "cancel_invoice"):
                 with self.subTest(operation=operation):
                     _, sent = self.create()
+                    frappe.db.rollback()
                     admin.post(sent["id"])
                     account = admin.bank_payment(sent["id"], "2026-12-11")
                     query = {"company": SETTINGS["company"], "account": account["account"],

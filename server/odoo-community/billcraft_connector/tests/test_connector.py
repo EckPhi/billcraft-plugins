@@ -144,11 +144,10 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         term = bill.line_ids.filtered(lambda line: line.account_id.account_type == "liability_payable")
         journal = self.env["account.journal"].create({
             "type": "bank", "name": "Foreign bank", "code": "FXBNK", "company_id": self.company.id,
-            "currency_id": eur.id,
         })
         statement = self.env["account.bank.statement.line"].create({
             "date": "2026-12-11", "journal_id": journal.id, "amount": -100, "payment_ref": "Euro payment",
-            "partner_id": self.vendor.id,
+            "partner_id": self.vendor.id, "foreign_currency_id": eur.id, "amount_currency": -100,
         })
         _, suspense, _ = statement._seek_for_lines()
         suspense.account_id = term.account_id
