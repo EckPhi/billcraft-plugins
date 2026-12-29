@@ -214,6 +214,7 @@ class RoutingTests(unittest.TestCase):
             {}, {"flags": {"billcraft": True, "updater_reference": {"doctype": "Auto Repeat"}}},
             {"amended_from": draft.name}, {"inter_company_invoice_reference": sales.name},
             {"subscription": subscription.name},
+            {"subscription": subscription.name, "from_date": "2027-03-01", "to_date": "2027-03-31"},
         ):  # fmt: skip
             with self.subTest(changes=changes):
                 before = frappe.db.count(INVOICE)
@@ -376,8 +377,9 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(invoice.subscription, subscription.name)
         self.assert_refused(lambda: frappe.copy_doc(invoice).insert())
         copy = frappe.copy_doc(invoice)
-        copy.from_date = invoice.from_date
-        self.assert_refused(copy.insert)
+        # Also for a period that has no invoice yet.
+        for copy.from_date in (invoice.from_date, "2027-03-01"):
+            self.assert_refused(copy.insert)
 
     def test_invoices_between_companies_are_allowed(self):
         from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_inter_company_purchase_invoice

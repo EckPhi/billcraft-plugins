@@ -41,5 +41,7 @@ doc_events["Purchase Invoice"] = {
 }
 doc_events["Email Account"] = {"validate": "billcraft_connector.routing.check_email_account"}
 
+override_doctype_class = {"Subscription": "billcraft_connector.subscription.RoutedSubscription"}
+
 doctype_js = {"Purchase Invoice": "public/js/purchase_invoice.js"}
 doctype_list_js = {"Purchase Invoice": "public/js/purchase_invoice_list.js"}

@@ -1,7 +1,23 @@
+import functools
+
 from odoo import api, fields, models
 from odoo.exceptions import RedirectWarning, UserError, ValidationError
 
-from .. import client
+from .. import client, routing
+
+# Where Odoo fetches electronic invoices with the rights of a person. Leaving Peppol fetches the last ones without the
+# button. A refusal would lose them, and a request cannot call the second method.
+FETCH = (("account.journal", "button_fetch_in_einvoices"),
+         ("account_edi_proxy_client.user", "_peppol_get_new_documents"))
+
+
+def _allowed(native):
+    @functools.wraps(native)
+    def fetch(records, *args, **kwargs):
+        return native(routing.allow(records), *args, **kwargs)
+
+    fetch.billcraft_native = native
+    return fetch
 
 
 class BillcraftRouting(models.Model):
@@ -18,6 +34,25 @@ class BillcraftRouting(models.Model):
     credential = fields.Char(copy=False, groups="base.group_system")
 
     _company_unique = models.Constraint("UNIQUE(company_id)", "The company already has settings for BillCraft.")
+
+    def _register_hook(self):
+        """Allows fetched electronic invoices, because they are data that BillCraft cannot read.
+
+        The modules that fetch them can load later than this one, so a normal override would not reach them.
+        """
+        super()._register_hook()
+        for name, method in FETCH:
+            model = self.env.registry.get(name)
+            native = getattr(model, method, None)
+            if native and not hasattr(native, "billcraft_native"):
+                setattr(model, method, _allowed(native))
+
+    def _unregister_hook(self):
+        super()._unregister_hook()
+        for name, method in FETCH:
+            model = self.env.registry.get(name)
+            if model and hasattr(vars(model).get(method), "billcraft_native"):
+                delattr(model, method)
 
     @api.model_create_multi
     def create(self, vals_list):

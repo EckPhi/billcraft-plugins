@@ -73,12 +73,9 @@ def is_recurring(invoice):
     # Auto Repeat only runs in the background. A request could imitate its flag.
     if source.get("doctype") == "Auto Repeat" and not getattr(frappe.local, "request", None):
         return True
-    if not invoice.subscription or not invoice.from_date:
-        return False
-    party = {"name": invoice.subscription, "party_type": "Supplier", "party": invoice.supplier}
-    # A copy of a subscription's invoice also names the subscription, so allow one for each period.
-    period = {"subscription": invoice.subscription, "from_date": invoice.from_date, "docstatus": ["<", 2]}
-    return bool(frappe.db.exists("Subscription", party)) and not frappe.db.exists(INVOICE, period)
+    # RoutedSubscription sets this while ERPNext creates the invoice.
+    running = getattr(frappe.local, "billcraft_subscription", None)
+    return bool(running) and invoice.subscription == running
 
 
 def inbox(address):

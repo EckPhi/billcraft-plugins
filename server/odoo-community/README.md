@@ -183,7 +183,8 @@ phone. Files that somebody attaches to an existing bill are not sent, nor are up
 ### Email address for vendor bills
 
 Suppliers can keep using the address of the purchase journal. Each PDF of an email becomes an upload, and the
-email stays with the first one. An email without a PDF creates no bill. It appears as failed in the list of
+email stays with the first one. This includes PDFs in answers about older bills, if they are sent to that address.
+An email without a PDF creates no bill. It appears as failed in the list of
 uploads, so check **Needs Attention** there regularly. You can also give suppliers an address that BillCraft
 collects from.
 
@@ -201,8 +202,7 @@ Odoo refuses new vendor bills of the company, with a link to BillCraft. Existing
 | Credit notes, **Reverse and Create Invoice**, changes to existing bills | Allowed |
 | Recurring bills | Allowed, but BillCraft does not see these bills |
 | Purchase receipts, expenses | Allowed, because they are not vendor bills |
-| Peppol | Allowed, because it delivers data that BillCraft cannot read |
-| Other electronic invoices that a scheduled action fetches | Allowed. Fetching them by hand can be refused. Only Peppol was tested |
+| Electronic invoices that Odoo fetches, by a scheduled action or the button on the journal | Allowed, because they are data that BillCraft cannot read. Only Peppol was tested |
 
 Members of the group **BillCraft Direct Bills** can still create any vendor bill. Add only people who need
 exceptions. Code of other modules that runs with all rights is not restricted either.

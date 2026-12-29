@@ -226,12 +226,35 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
         order.with_user(self.person).action_create_invoice()
         self.assertTrue(order.invoice_ids)
 
-    def test_peppol_bills_are_allowed(self):
+    def test_fetched_peppol_bills_are_allowed(self):
         if "peppol_message_uuid" not in self.env["account.move"]._fields:
             self.skipTest("Needs the module account_peppol")
+        from odoo.addons.account_peppol.tests.common import mock_ack, mock_documents_retrieval
+
+        self.person.group_ids += self.env.ref("base.group_partner_manager")
         self.route()
-        bill = self.moves().create(self.values(peppol_message_uuid="uuid"))
-        self.assert_refused(bill.copy)
+        # The field alone is no proof, because anybody can fill it in.
+        self.assert_refused(lambda: self.moves().create(self.values(peppol_message_uuid="uuid")))
+        self.env["ir.config_parameter"].sudo().set_str("account_peppol.edi.mode", "test")
+        self.company.write({"country_id": self.env.ref("base.be").id, "routing_identifier": "0208:0477472701",
+                            "account_peppol_proxy_state": "receiver", "peppol_purchase_journal_id": self.journal.id})
+        users = self.env["account_edi_proxy_client.user"]
+        key = self.env["certificate.key"].create({
+            "name": "Test", "content": self.file_read("account_peppol/tests/assets/private_key.pem")})
+        users.create({
+            "id_client": "test", "proxy_type": "peppol", "edi_mode": "test", "private_key_id": key.id,
+            "edi_identification": users._get_proxy_identification(self.company, "peppol"),
+            "refresh_token": "deadbeef-0000-0000-0000-000000000000"})
+        self.startPatcher(patch.object(type(users), "_peppol_post_process_new_messages", lambda *args: None))
+        with mock_documents_retrieval([{"uuid": "fetched", "direction": "incoming"}]), mock_ack():
+            self.journal.with_user(self.person).button_fetch_in_einvoices()
+        bill = self.env["account.move"].search([("peppol_message_uuid", "=", "fetched")])
+        self.assertEqual((bill.move_type, bill.create_uid), ("in_invoice", self.person))
+        self.assert_refused(bill.with_user(self.person).with_context({}).copy)
+        # Leaving Peppol fetches the last bills without the button.
+        with mock_documents_retrieval([{"uuid": "last", "direction": "incoming"}]), mock_ack():
+            users.with_user(self.person)._cron_peppol_get_new_documents()
+        self.assertTrue(self.env["account.move"].search([("peppol_message_uuid", "=", "last")]))
 
     # Uploads
 
@@ -289,6 +312,26 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(self.uploads().state, "waiting")
         self.run_cron()
         self.assertEqual(self.uploads().state, "accepted")
+
+    def test_overlapping_attempts_keep_a_success(self):
+        self.route()
+        with patch("odoo.addons.billcraft_connector.models.billcraft_upload.REQUEST_TIME", -1):
+            self.upload(PDF + b"one", PDF + b"two")
+        first, second = self.uploads().sudo()
+
+        def send(*args):
+            # Meanwhile, somebody selects Try Again for the second one, and then BillCraft stops.
+            second.write({"state": "accepted", "document": "doc-9"})
+            return "failed", "unreachable", None
+
+        with patch("odoo.addons.billcraft_connector.client.send", side_effect=send) as sent:
+            (first + second)._billcraft_send_all(45)
+        self.assertEqual(sent.call_count, 1)
+        self.assertEqual((first.state, second.state, second.document), ("failed", "accepted", "doc-9"))
+        # Another transaction is sending the file.
+        with patch.object(type(first), "try_lock_for_update", lambda upload: upload.browse()):
+            first.with_user(self.person).action_retry()
+        self.assertEqual((first.state, self.billcraft.requests), ("failed", []))
 
     def test_unsuitable_files_are_refused_before_anything_is_sent(self):
         self.route()
@@ -349,6 +392,24 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
         self.email(("three.pdf", PDF + b"three", "pdf"), In_Reply_To="<1@example.com>")
         self.run_cron()
         self.assertEqual(self.billcraft.files[-1], PDF + b"three")
+        self.assertEqual(self.env["account.move"].search_count([]), count)
+
+    def test_answers_about_older_bills_are_forwarded(self):
+        self.prepare_alias()
+        self.email(("one.pdf", PDF + b"one", "pdf"))
+        bill = self.env["account.move"].search([("journal_id", "=", self.journal.id)], order="id desc", limit=1)
+        count = self.env["account.move"].search_count([])
+        self.route()
+        reply = {"In_Reply_To": "<1@example.com>"}
+        self.email(("two.pdf", PDF + b"two", "pdf"), **reply)
+        self.assertEqual(self.uploads().mapped("name"), ["two.pdf"])
+        self.assertIn("two.pdf", bill.message_ids.attachment_ids.mapped("name"))
+        # An answer without a PDF, or to another address, is only a message.
+        self.email(("a.xml", b"<a/>", "xml"), **reply)
+        self.email(("three.pdf", PDF + b"three", "pdf"), To="catchall@erp.example.com", **reply)
+        self.assertEqual(len(self.uploads()), 1)
+        self.run_cron()
+        self.assertEqual(self.billcraft.files, [PDF + b"two"])
         self.assertEqual(self.env["account.move"].search_count([]), count)
 
     def test_emails_without_a_pdf_are_kept_for_a_person(self):

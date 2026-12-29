@@ -99,7 +99,14 @@ class BillcraftUpload(models.Model):
             if time.monotonic() > end:
                 self.env.ref("billcraft_connector.cron_send")._trigger()
                 break
-            upload._billcraft_send()
+            # Start a new transaction, so that the lock shows what others have saved.
+            self.env.cr.commit()
+            # Somebody else can be sending the same file, or have finished it since this batch began.
+            if not upload.try_lock_for_update():
+                continue
+            upload.invalidate_recordset()
+            if upload.state in ("waiting", "failed"):
+                upload._billcraft_send()
             self.env.cr.commit()
 
     def _billcraft_send(self):
@@ -144,17 +151,19 @@ class BillcraftUpload(models.Model):
     # Emails to the address for vendor bills
 
     @api.model
+    def _billcraft_pdfs(self, message):
+        return [file for file in message.get("attachments") or []
+                if isinstance(file.content, bytes) and file.content.startswith(b"%PDF-")]
+
+    @api.model
     def _billcraft_receive_email(self, company, message):
         """One upload for each PDF of the email. The email itself becomes a message of the first one."""
         values = {"company_id": company.id, "source_email": message.get("email_from") or message.get("from")}
         uploads = self.browse()
-        for file in message.get("attachments") or []:
-            content = file.content
-            if not isinstance(content, bytes) or not content.startswith(b"%PDF-"):
-                continue
+        for file in self._billcraft_pdfs(message):
             upload = self.create({**values, "name": file.fname or "invoice.pdf"})
             upload.attachment_id = self.env["ir.attachment"].create({
-                "name": upload.name, "raw": content, "mimetype": "application/pdf",
+                "name": upload.name, "raw": file.content, "mimetype": "application/pdf",
                 "res_model": self._name, "res_id": upload.id})
             uploads += upload
         if not uploads:
@@ -166,7 +175,6 @@ class BillcraftUpload(models.Model):
 
     def message_update(self, msg_dict, update_vals=None):
         """A supplier's answer in the same conversation can contain another invoice."""
-        if any(isinstance(file.content, bytes) and file.content.startswith(b"%PDF-")
-               for file in msg_dict.get("attachments") or []):
+        if self._billcraft_pdfs(msg_dict):
             self.sudo()._billcraft_receive_email(self.company_id, msg_dict)
         return super().message_update(msg_dict, update_vals)

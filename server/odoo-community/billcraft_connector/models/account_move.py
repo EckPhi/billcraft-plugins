@@ -6,6 +6,7 @@ from werkzeug.exceptions import BadRequest, Conflict
 
 from odoo import Command, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tools.mail import email_normalize_all
 
 from .. import records, routing
 
@@ -113,8 +114,7 @@ class AccountMove(models.Model):
         if self._billcraft_exempt():
             return
         for move in self:
-            # Peppol delivers the invoice as data. BillCraft could not read it.
-            if move.move_type != "in_invoice" or ("peppol_message_uuid" in move._fields and move.peppol_message_uuid):
+            if move.move_type != "in_invoice":
                 continue
             if found := self.env["billcraft.routing"]._billcraft_for(move.company_id):
                 found._billcraft_refuse()
@@ -132,6 +132,18 @@ class AccountMove(models.Model):
             if self.env["billcraft.routing"]._billcraft_for(company):
                 return self.env["billcraft.upload"].sudo()._billcraft_receive_email(company, msg_dict)[0]
         return super().message_new(msg_dict, custom_values=custom_values)
+
+    def message_update(self, msg_dict, update_vals=None):
+        """An answer about an older bill can bring another invoice to the address of a purchase journal."""
+        uploads = self.env["billcraft.upload"].sudo()
+        if uploads._billcraft_pdfs(msg_dict):
+            addresses = email_normalize_all(msg_dict.get("recipients") or msg_dict.get("to") or "")
+            journals = self.env["account.journal"].sudo().search([
+                ("type", "=", "purchase"), ("alias_id.alias_full_name", "in", addresses)])
+            for company in journals.company_id:
+                if self.env["billcraft.routing"]._billcraft_for(company):
+                    uploads._billcraft_receive_email(company, msg_dict)
+        return super().message_update(msg_dict, update_vals)
 
     # Reading
 

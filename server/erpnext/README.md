@@ -184,9 +184,12 @@ ERPNext refuses new purchase invoices of the company, with a link to BillCraft. 
 | Changing a return to an invoice, or moving an invoice to this company | Refused |
 | Drafts from BillCraft | Allowed |
 | Returns and debit notes, amendments of cancelled invoices, changes to existing invoices | Allowed |
-| Auto Repeat and Subscription | Allowed, but BillCraft does not see these invoices |
+| Auto Repeat and Subscription | Allowed if ERPNext creates the invoice itself, but BillCraft does not see it |
 | Invoice for a sales invoice of another company in ERPNext | Allowed, because there is no supplier's PDF |
 | Email Account that creates purchase invoices | Cannot be combined with the setting, because ERPNext would lose the emails. Suppliers can write to the inbox that BillCraft collects from |
+
+The app extends ERPNext's **Subscription** to recognise its invoices. If another app replaces the same class, invoices of
+supplier subscriptions can be refused.
 
 If someone adds lines from an order to a draft, BillCraft treats the draft as edited and no longer updates it by
 itself.
