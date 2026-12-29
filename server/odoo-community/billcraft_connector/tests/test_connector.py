@@ -163,6 +163,63 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
             "open": self.money("0.00", "EUR"), "credited": self.money("0.00", "EUR"),
         })
 
+    def test_outstanding_payment_keeps_bank_allocation_after_exchange_difference(self):
+        eur = self.env.ref("base.EUR")
+        eur.active = True
+        self.env["res.currency.rate"].create({
+            "currency_id": eur.id, "company_id": self.company.id, "name": "2026-12-01", "rate": 0.8,
+        })
+        journal = self.env["account.journal"].create({
+            "type": "bank", "name": "EUR bank", "code": "EURBK", "company_id": self.company.id,
+            "currency_id": eur.id,
+        })
+        outstanding_account = self.env["account.account"].create({
+            "name": "Outstanding EUR payments", "code": "EURPAY", "account_type": "asset_current",
+            "company_ids": [Command.set(self.company.ids)], "currency_id": eur.id, "reconcile": True,
+        })
+        method = journal.outbound_payment_method_line_ids[:1]
+        method.payment_account_id = outstanding_account
+        bill = self.create_bill(total=self.money("100.00", "EUR"), posting_date="2026-12-01")
+        bill.action_post()
+        payment = self.env["account.payment.register"].with_context(
+            active_model="account.move", active_ids=bill.ids,
+        ).create({
+            "journal_id": journal.id, "payment_method_line_id": method.id, "payment_date": "2026-12-01",
+        })._create_payments()
+        outstanding = payment.move_id.line_ids.filtered(lambda line: line.account_id == outstanding_account)
+        self.assertEqual((outstanding.balance, outstanding.amount_currency), (-125, -100))
+
+        statement = self.env["account.bank.statement.line"].create({
+            "date": "2026-12-11", "journal_id": journal.id, "amount": -100,
+            "payment_ref": "EUR payment at bank rate", "partner_id": self.vendor.id,
+            # The bank books EUR 100 at USD 100, while the payment was posted at USD 125.
+            "line_ids": [Command.create({
+                "name": "EUR payment at bank rate", "account_id": account.id,
+                "partner_id": self.vendor.id, "currency_id": eur.id, "amount_currency": value,
+                "debit": max(value, 0), "credit": -min(value, 0),
+            }) for account, value in ((journal.default_account_id, -100), (outstanding_account, 100))],
+        })
+        counterpart = statement.line_ids.filtered(lambda line: line.account_id == outstanding_account)
+        self.assertEqual((counterpart.balance, counterpart.amount_currency), (100, 100))
+        (outstanding | counterpart).reconcile()
+
+        partials = outstanding.matched_debit_ids | outstanding.matched_credit_ids
+        exchange = partials.exchange_move_id
+        self.assertTrue(exchange)
+        self.assertTrue(any(exchange in (partial.debit_move_id | partial.credit_move_id).move_id
+                            for partial in partials))
+        self.assertEqual(bill.payment_state, "paid")
+        self.assertEqual(self.read(bill)["settlement"]["open"], self.money("0.00", "EUR"))
+        reply = self.call("GET", "confirmed_allocations", params={
+            "company": str(self.company.id), "account": str(journal.id),
+            "from": "2026-12-11", "through": "2026-12-11",
+        })
+        self.assertEqual(len(reply["items"]), 1, reply)
+        [allocation] = reply["items"]
+        self.assertEqual((allocation["invoice"], allocation["transaction"]), (str(bill.id), str(statement.id)))
+        self.assertEqual(allocation["bank_amount"], self.money("-100.00", "EUR"))
+        self.assertEqual(allocation["invoice_amount"], self.money("-100.00", "EUR"))
+
     def test_bank_statement_payment_can_be_retracted_and_matched_again(self):
         bill = self.create_bill()
         bill.action_post()

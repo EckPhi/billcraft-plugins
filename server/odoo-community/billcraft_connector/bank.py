@@ -92,7 +92,10 @@ def payment_matches(statement, partial, outstanding):
         return []
     if paid != abs(_exact(outstanding.amount_currency, bank_currency)):
         return []
-    if len(list(matches(outstanding))) != 1:
+    # The generated exchange entry balances company currency without consuming another booking.
+    exchange_moves = (outstanding.matched_debit_ids | outstanding.matched_credit_ids).exchange_move_id
+    matched_lines = [other for _, other in matches(outstanding) if other.move_id not in exchange_moves]
+    if len(matched_lines) != 1:
         return []
     terms = payment.move_id.line_ids.filtered(payable)
     if len(terms) != 1 or terms.currency_id != bank_currency:
