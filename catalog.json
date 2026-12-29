@@ -1,11 +1,20 @@
 {
   "schemaVersion": 1,
-  "generation": 12,
+  "generation": 13,
   "plugins": [
     {
       "id": "billcraft-lexware",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.1.1",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-lexware-v1.1.1/billcraft-lexware.zip",
+          "sha256": "c72ae82d40dddbdd6fb9c28a5971cddd7e9e235a1f17dfdaf5d196406d94bbae",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.1.0",
           "minBillCraftVersion": "2.8.0",
@@ -50,6 +59,15 @@
       "kind": "exporter",
       "releases": [
         {
+          "version": "1.1.1",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-paperless-v1.1.1/billcraft-paperless.zip",
+          "sha256": "a742e6f98bba9674079785a984b86d09c1a4d87c580c4d9b74ee0cc93d1ea233",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "1.1.0",
           "minBillCraftVersion": "2.8.0",
           "packageSchemaVersion": 1,
@@ -92,6 +110,15 @@
       "id": "billcraft-sevdesk",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.1.1",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-sevdesk-v1.1.1/billcraft-sevdesk.zip",
+          "sha256": "0454c6d617a0da4cd2ef73434ce6522cb8716faca36ebd78e7d36af6f86f28eb",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.1.0",
           "minBillCraftVersion": "2.8.0",
