@@ -139,6 +139,11 @@ def booking_fact(booking):
     )
 
 
+def has_cash_deductions(rows, cross_currency):
+    """Exchange differences reconcile company-currency values without changing the cash amounts."""
+    return any(amount(row.amount) and not (cross_currency and row.is_exchange_gain_loss) for row in rows)
+
+
 def payment_pairs(booking, link, payment, signed_bank_amount):
     """Derive pairs whose two amounts are determined by the recorded voucher."""
     if payment.docstatus != 1 or payment.company != booking.company:
@@ -149,7 +154,8 @@ def payment_pairs(booking, link, payment, signed_bank_amount):
     if not (paying or receiving):
         return []
     bank_currency = payment.paid_from_account_currency if paying else payment.paid_to_account_currency
-    if bank_currency != booking.currency or any(amount(row.amount) for row in payment.deductions):
+    party_currency = payment.paid_to_account_currency if paying else payment.paid_from_account_currency
+    if bank_currency != booking.currency or has_cash_deductions(payment.deductions, bank_currency != party_currency):
         # A deduction can change the invoice amount independently of what the bank transferred.
         return []
     total = amount(payment.paid_amount if paying else payment.received_amount)
@@ -160,7 +166,6 @@ def payment_pairs(booking, link, payment, signed_bank_amount):
     if not references or any(row.reference_doctype != INVOICE or amount(row.allocated_amount) <= 0
                              for row in references):
         return []
-    party_currency = payment.paid_to_account_currency if paying else payment.paid_from_account_currency
     party_amount = amount(payment.received_amount if paying else payment.paid_amount)
     referenced = sum(amount(row.allocated_amount) for row in references)
     if referenced != party_amount:
@@ -354,9 +359,16 @@ def settlement(invoice):
         if row.voucher_type == INVOICE and row.voucher_no == invoice.name:
             continue
         if row.voucher_type == PAYMENT:
-            # Deductions and write-offs mixed with a payment need independent evidence.
-            if frappe.db.exists("Payment Entry Deduction", {"parent": row.voucher_no, "amount": ["!=", 0]}):
-                return None
+            deductions = frappe.get_all("Payment Entry Deduction", filters={
+                "parent": row.voucher_no, "parenttype": PAYMENT, "amount": ["!=", 0],
+            }, fields=["amount", "is_exchange_gain_loss"])
+            if deductions:
+                currencies = frappe.db.get_value(
+                    PAYMENT, {"name": row.voucher_no, "company": invoice.company},
+                    ["paid_from_account_currency", "paid_to_account_currency"],
+                )
+                if not currencies or has_cash_deductions(deductions, currencies[0] != currencies[1]):
+                    return None
             continue
         if row.voucher_type != INVOICE or row.account_currency != invoice.currency:
             return None

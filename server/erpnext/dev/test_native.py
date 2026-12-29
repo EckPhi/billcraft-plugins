@@ -190,14 +190,18 @@ class NativeTests(unittest.TestCase):
         payment.reference_no = new("bank-ref")
         payment.reference_date = "2026-12-11"
         payment.paid_amount, payment.received_amount = 125, 100
-        payment.source_exchange_rate, payment.target_exchange_rate = 0.8, 1
+        payment.source_exchange_rate, payment.target_exchange_rate = 0.808, 1
         payment.insert().submit()
+        self.assertTrue(any(row.is_exchange_gain_loss and row.amount for row in payment.deductions))
         [allocation] = self.bank_allocations(account, payment, "USD", 125)
         self.assertEqual(allocation["invoice"], sent["id"])
         self.assertEqual(allocation["bank_amount"]["currency"], "USD")
         self.assertEqual(Decimal(allocation["bank_amount"]["amount"]), Decimal("-125"))
         self.assertEqual(allocation["invoice_amount"]["currency"], "EUR")
         self.assertEqual(Decimal(allocation["invoice_amount"]["amount"]), Decimal("-100"))
+        settlement = self.read(sent)["settlement"]
+        self.assertEqual(Decimal(settlement["open"]["amount"]), 0)
+        self.assertEqual(Decimal(settlement["credited"]["amount"]), 0)
 
     def bank_allocations(self, account, payment, currency, withdrawal):
         date = "2026-12-11"
