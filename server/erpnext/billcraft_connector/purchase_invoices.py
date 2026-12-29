@@ -282,6 +282,8 @@ def erp_amounts(invoice):
 
 def snapshot(invoice):
     """The invoice as ERPNext holds it now, in the form of the protocol."""
+    from billcraft_connector import bank
+
     reviewed, current = kept(invoice), erp_amounts(invoice)
     vendor = record_id("Supplier", invoice.supplier)
     if invoice.docstatus == 0 and reviewed.get("vendor") == vendor and reviewed.get("applies_to") == current:
@@ -306,6 +308,7 @@ def snapshot(invoice):
     return {
         **values,
         "revision": digest(values),
+        **(dict(settlement=settlement) if (settlement := bank.settlement(invoice)) is not None else {}),
         "url": url(INVOICE, invoice.name),
         "attachments": attachments(invoice),
     }

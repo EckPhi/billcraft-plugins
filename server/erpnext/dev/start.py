@@ -39,6 +39,8 @@ def main():
         "invoice_edit_command": [*ADMIN, "edit"],
         "invoice_cancel_command": [*ADMIN, "cancel"],
         "invoice_delete_command": [*ADMIN, "delete"],
+        "bank_payment_command": [*ADMIN, "bank_payment"],
+        "bank_undo_command": [*ADMIN, "bank_undo"],
         "rename_vendor_command": [*ADMIN, "rename_vendor"],
     }
     for _ in range(60):

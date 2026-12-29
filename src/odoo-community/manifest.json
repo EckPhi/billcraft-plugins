@@ -1,10 +1,10 @@
 {
   "id": "odoo-community",
   "name": "Odoo Community",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Creates draft vendor bills in Odoo Community 20.0. Needs the BillCraft module in Odoo.",
   "homepage": "https://github.com/EckPhi/billcraft-plugins/tree/main/server/odoo-community",
-  "minBillCraftVersion": "2.10.0",
+  "minBillCraftVersion": "2.11.0",
   "kind": "financial-integration",
   "schemaVersion": 1,
   "contractVersion": 1,
@@ -19,6 +19,9 @@
     {"name": "read_invoice", "operation": "read_invoice", "method": "GET", "path": "/billcraft/v1/invoice", "queryFields": ["company", "id"]},
     {"name": "search_records", "operation": "search_records", "method": "GET", "path": "/billcraft/v1/search", "queryFields": ["company", "kind", "text", "cursor"]},
     {"name": "resolve_vendor", "operation": "resolve_vendor", "method": "POST", "path": "/billcraft/v1/records"},
-    {"name": "resolve_tags", "operation": "resolve_tags", "method": "POST", "path": "/billcraft/v1/records"}
+    {"name": "resolve_tags", "operation": "resolve_tags", "method": "POST", "path": "/billcraft/v1/records"},
+    {"name": "booked_transactions", "operation": "booked_transactions", "method": "GET", "path": "/billcraft/v1/booked_transactions", "queryFields": ["company", "account", "from", "through", "cursor"]},
+    {"name": "confirmed_allocations", "operation": "confirmed_allocations", "method": "GET", "path": "/billcraft/v1/confirmed_allocations", "queryFields": ["company", "account", "from", "through", "cursor"]},
+    {"name": "coverage", "operation": "coverage", "method": "GET", "path": "/billcraft/v1/coverage", "queryFields": ["company", "account", "from", "through"]}
   ]
 }

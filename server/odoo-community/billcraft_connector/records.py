@@ -3,7 +3,7 @@ from werkzeug.exceptions import BadRequest
 
 from odoo.http import request
 
-MODELS = {"vendor": "res.partner", "tag_target": "account.analytic.account"}
+MODELS = {"vendor": "res.partner", "tag_target": "account.analytic.account", "bank_account": "account.journal"}
 
 
 def domain(env, kind):
@@ -11,6 +11,8 @@ def domain(env, kind):
     if kind not in MODELS:
         raise BadRequest("Unknown kind.")
     found = [*env[MODELS[kind]]._check_company_domain(env.company)]
+    if kind == "bank_account":
+        return [("company_id", "=", env.company.id), ("type", "=", "bank")]
     if kind == "vendor":
         # Odoo's commercial partners. The contacts and addresses of a company are not vendors.
         found += ["|", ("is_company", "=", True), ("parent_id", "=", False)]
@@ -47,6 +49,8 @@ def url(record):
 def describe(record):
     if record._name == "res.partner":
         details = [record.vat, record.city]
+    elif record._name == "account.journal":
+        details = [record.code, record.currency_id.name or record.company_id.currency_id.name]
     else:
         details = [record.plan_id.name, record.code]
     return {

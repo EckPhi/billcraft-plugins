@@ -114,3 +114,37 @@ for anything else, such as a comment or an upload. A digest of the values meets 
   four pages, so this order must hold across the first 100 records. A rename between two pages must not
   hide or repeat a record. Empty text lists all of them. `next_cursor` is an opaque string of at most
   2048 characters, or null on the last page.
+
+### Bank evidence
+
+Bank-capable connector releases grant three dedicated GET endpoints. All take
+`company`, `account`, `from`, and `through`. The two record endpoints also
+take an optional opaque `cursor`. Dates are ISO calendar dates and the window is
+inclusive. An account ID comes from `search` with `kind=bank_account`. Validate
+company and account access for each call.
+
+- `booked_transactions` returns `{items, next_cursor}`. A row has `id`,
+  `revision`, `booking_date`, exact signed `amount`, `status`, and
+  `provenance` with `provider_status` and UTC `observed_at`. Optional fields
+  are `value_date`, `reverses` (a booking ID), `counterparty`,
+  `counterparty_iban`, `description`, and an HTTPS `url`.
+- `confirmed_allocations` returns `{items, next_cursor}`. A row has the same
+  identity, date, status, and provenance fields, plain `invoice` and
+  `transaction` IDs, `bank_amount`, and `invoice_amount` when known. It may
+  name another allocation in `reverses`. Both amounts follow the booking sign.
+  Consolidate explicit links for the same booking and invoice into one stable
+  ID. Report removals with the original ID, the original booking date, a newer
+  observation and revision, and `status: "retracted"`.
+- `coverage` returns `{state, intervals, source, last_successful_at}`. Return
+  `unknown` with empty intervals if the source cannot prove coverage. An empty
+  page and an unavailable source are different results. A connector may return
+  `{"status":"unsupported"}` for an unavailable capability.
+
+Booking dates come from bank-origin transactions. Omit value dates the ERP
+does not store. Drafts and pending entries are excluded. There are no matching,
+posting, or payment operations in these endpoints. Internal removal records are
+written in the transaction of the ERP's own reconciliation operation.
+
+A posted invoice snapshot may also carry `settlement: {open, credited}` as
+exact amounts in invoice currency. Count only evidenced non-payment settlement
+in `credited`. Exclude settlement from the invoice content revision.

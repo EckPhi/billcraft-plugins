@@ -1,7 +1,7 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-IDENTIFIED = ("Supplier", "Cost Center", "Purchase Invoice")
+IDENTIFIED = ("Supplier", "Cost Center", "Purchase Invoice", "Bank Account", "Bank Transaction")
 # The module lets an uninstall find the fields.
 COMMON = {"module": "BillCraft Connector", "read_only": 1, "no_copy": 1, "print_hide": 1}
 

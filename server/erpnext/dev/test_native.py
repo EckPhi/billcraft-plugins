@@ -10,6 +10,7 @@ import time
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -116,6 +117,66 @@ class NativeTests(unittest.TestCase):
         checksum = base64.b64encode(hashlib.sha256(content).digest()).decode()
         headers = {"Content-Type": "application/pdf", "Content-Digest": f"sha-256=:{checksum}:"}
         return send("original", query, content, new("key"), headers, authorization)
+
+    def test_booked_payment_can_be_retracted_and_matched_again(self):
+        from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+        company = SETTINGS["company"]
+        _, sent = self.create()
+        admin.post(sent["id"])
+        invoice = self.doc(sent)
+        ledger = frappe.db.get_value("Account", {"company": company, "account_type": "Bank", "is_group": 0})
+        account = admin.insert("Bank Account", account_name=new("Current"), company=company,
+                               is_company_account=1, account=ledger)
+        payment = get_payment_entry(INVOICE, invoice.name, bank_account=ledger)
+        payment.reference_no = new("bank-ref")
+        payment.reference_date = "2026-12-10"
+        payment.insert().submit()
+        booking = admin.insert("Bank Transaction", bank_account=account.name, date="2026-12-11",
+                               withdrawal=120.10, currency="EUR", description="Bank\nraw")
+        booking.submit()
+        self.commit()
+
+        query = {"company": company, "account": account.billcraft_id, "from": "2026-12-11", "through": "2026-12-11"}
+        def read(name, **changes):
+            status, reply = send(name, {**query, **changes})
+            self.assertEqual(status, 200, reply)
+            return reply
+
+        status, found = send("search", {"company": company, "kind": "bank_account", "text": account.account_name})
+        self.assertEqual(status, 200, found)
+        self.assertEqual([row["id"] for row in found["items"]], [account.billcraft_id])
+        self.assertEqual(read("coverage")["state"], "unknown")
+        [booked] = read("booked_transactions")["items"]
+        self.assertEqual((booked["id"], booked["booking_date"]), (booking.billcraft_id, "2026-12-11"))
+        self.assertEqual(Decimal(booked["amount"]["amount"]), Decimal("-120.10"))
+        self.assertEqual(read("confirmed_allocations")["items"], [])
+        self.refused(403, send("booked_transactions", {**query, "company": SETTINGS["other_company"]}))
+        self.refused(403, send("confirmed_allocations", {**query, "account": new("invalid")}))
+
+        def match():
+            frappe.db.rollback()
+            current = frappe.get_doc("Bank Transaction", booking.name)
+            current.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name})
+            current.save()
+            self.commit()
+
+        match()
+        [linked] = read("confirmed_allocations")["items"]
+        self.assertEqual((linked["invoice"], linked["transaction"]), (sent["id"], booking.billcraft_id))
+        self.assertEqual(Decimal(linked["bank_amount"]["amount"]), Decimal("-120.10"))
+        self.assertEqual(Decimal(self.read(sent)["settlement"]["open"]["amount"]), 0)
+
+        frappe.db.rollback()
+        frappe.get_doc("Bank Transaction", booking.name).remove_payment_entries()
+        self.commit()
+        [removed] = read("confirmed_allocations")["items"]
+        self.assertEqual((removed["id"], removed["status"]), (linked["id"], "retracted"))
+        self.assertNotEqual(removed["revision"], linked["revision"])
+        match()
+        [again] = read("confirmed_allocations")["items"]
+        self.assertEqual((again["id"], again["status"]), (linked["id"], "confirmed"))
+        self.assertGreater(again["provenance"]["observed_at"], removed["provenance"]["observed_at"])
 
     # Simultaneous requests
 

@@ -1,0 +1,253 @@
+"""Read bank-origin bookings and the explicit reconciliation graph."""
+
+import hashlib
+import json
+from collections import defaultdict
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+from werkzeug.exceptions import BadRequest, Forbidden
+
+from . import records
+from .models.account_move import _exact, _money
+
+PAGE_SIZE = 50
+STATEMENT = "account.bank.statement.line"
+RETRACTION = "billcraft.bank.retraction"
+
+
+def journal_for(env, id):
+    journal = records.find(env, "bank_account", [id])
+    if not journal:
+        raise Forbidden("The account cannot read this bank journal.")
+    return journal
+
+
+def window(start, end):
+    try:
+        start, end = date.fromisoformat(start), date.fromisoformat(end)
+    except ValueError:
+        raise BadRequest("The dates are invalid.") from None
+    if start > end:
+        raise BadRequest("The dates are invalid.")
+    return start, end
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def observed():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def fact(id, line, provider_status, **data):
+    value = {"id": str(id), "booking_date": line.date.isoformat(), "status": "confirmed", **data}
+    return {**value, "revision": digest(value),
+            "provenance": {"provider_status": provider_status, "observed_at": observed()}}
+
+
+def booking_fact(line):
+    if line.state != "posted" or not line.amount:
+        return None
+    related = line.move_id.reversed_entry_id.statement_line_ids.filtered(
+        lambda old: old.journal_id == line.journal_id and old.company_id == line.company_id
+    )
+    reversal = related.id if len(related) == 1 else None
+    return fact(
+        line.id, line, "posted_bank_statement_line", status="reversed" if reversal else "confirmed",
+        reverses=str(reversal) if reversal else None, amount=_money(line.amount, line.currency_id),
+        counterparty=line.partner_name or None, description=line.payment_ref or None,
+    )
+
+
+def matches(line):
+    for partial in line.matched_debit_ids:
+        yield partial, partial.debit_move_id
+    for partial in line.matched_credit_ids:
+        yield partial, partial.credit_move_id
+
+
+def side_amount(partial, line, currency):
+    if currency == line.currency_id:
+        value = partial.debit_amount_currency if line == partial.debit_move_id else partial.credit_amount_currency
+        return _exact(value, currency)
+    if currency == line.company_currency_id:
+        return _exact(partial.amount, currency)
+    return None
+
+
+def payable(line):
+    return line.account_id.account_type == "liability_payable"
+
+
+def payment_matches(statement, partial, outstanding):
+    """Only distribute a voucher across invoices when this booking covers the whole voucher."""
+    payment = outstanding.move_id.origin_payment_id
+    if not payment or payment.company_id != statement.company_id or payment.move_id.state != "posted":
+        return []
+    bank_currency = statement.currency_id
+    paid = side_amount(partial, outstanding, bank_currency)
+    if not paid or bank_currency != outstanding.currency_id:
+        return []
+    if paid != abs(_exact(outstanding.amount_currency, bank_currency)):
+        return []
+    if len(list(matches(outstanding))) != 1:
+        return []
+    terms = payment.move_id.line_ids.filtered(payable)
+    if len(terms) != 1 or terms.currency_id != bank_currency:
+        return []
+    result = []
+    for applied, invoice_line in matches(terms):
+        value = side_amount(applied, terms, bank_currency)
+        if value and invoice_line.move_id.move_type == "in_invoice":
+            result.append((applied, invoice_line, value))
+    if sum(value for _, _, value in result) != paid:
+        return []
+    return result
+
+
+def allocation_facts(statement, *, user_env=None):
+    if not booking_fact(statement):
+        return {}
+    currency = statement.currency_id
+    direction = -1 if statement.amount < 0 else 1
+    totals = defaultdict(lambda: [Decimal(0), Decimal(0)])
+    invoices = {}
+    _, _, counterparts = statement._seek_for_lines()
+    for line in counterparts:
+        for partial, other in matches(line):
+            if other.company_id != statement.company_id or other.move_id.state != "posted":
+                continue
+            if other.move_id.move_type == "in_invoice" and payable(other):
+                sources = [(partial, other, side_amount(partial, line, currency))]
+            else:
+                sources = payment_matches(statement, partial, other)
+            for allocation, invoice_line, bank_amount in sources:
+                bill = invoice_line.move_id
+                if bill.company_id != statement.company_id or bill.state != "posted" or not bank_amount:
+                    continue
+                invoice_amount = side_amount(allocation, invoice_line, bill.currency_id)
+                if not invoice_amount:
+                    continue
+                if user_env is not None:
+                    user_env["account.move"].browse(bill.id).check_access("read")
+                invoices[bill.id] = bill
+                totals[bill.id][0] += bank_amount * direction
+                totals[bill.id][1] += invoice_amount * direction
+    if sum(abs(bank_amount) for bank_amount, _ in totals.values()) > abs(_exact(statement.amount, currency)):
+        return {}
+    result = {}
+    for invoice, (bank_amount, invoice_amount) in totals.items():
+        id = f"{statement.id}-{invoice}"
+        result[id] = fact(
+            id, statement, "explicit_partial_reconciliation", invoice=str(invoice), transaction=str(statement.id),
+            bank_amount=_money(bank_amount, currency), invoice_amount=_money(invoice_amount, invoices[invoice].currency_id),
+        )
+    return result
+
+
+def settlement(bill):
+    """Use residuals and distinguish explicit vendor credits from bank and payment links."""
+    if bill.state != "posted":
+        return None
+    credited = Decimal(0)
+    currency = bill.currency_id
+    for term in bill.sudo().line_ids.filtered(payable):
+        for partial, other in matches(term):
+            move = other.move_id
+            if move.company_id != bill.company_id or move.state != "posted":
+                return None
+            if move.move_type == "in_refund":
+                value = side_amount(partial, term, currency)
+                if value is None:
+                    return None
+                credited += value
+            elif not (move.origin_payment_id or move.statement_line_ids or move == partial.exchange_move_id):
+                # An ordinary journal entry can be a write-off, transfer or payment.
+                return None
+            elif move.line_ids.filtered(lambda line: line.display_type == "epd"):
+                # The payment can include a discount. Its invoice-specific share needs proof.
+                return None
+    return {"open": _money(bill.amount_residual, currency), "credited": _money(credited, currency)}
+
+
+def page(env, journal, start, end, cursor, *, allocations):
+    company = env.company.id
+    kind = "allocation" if allocations else "bank_transaction"
+    saved = env[RETRACTION].sudo().search([
+        ("company_id", "=", company), ("journal_number", "=", journal.id),
+        ("kind", "=", kind), ("booking_date", ">=", start), ("booking_date", "<=", end),
+    ])
+    items = {}
+    for row in saved:
+        if allocations:
+            bill = env["account.move"].browse(records.number(row.payload["invoice"])).exists()
+            if bill:
+                bill.check_access("read")
+        items[row.evidence_id] = row.payload
+    lines = env[STATEMENT].sudo().search([
+        ("company_id", "=", company), ("journal_id", "=", journal.id), ("state", "=", "posted"),
+        ("date", ">=", start), ("date", "<=", end),
+    ])
+    for line in lines:
+        if allocations:
+            items.update(allocation_facts(line, user_env=env))
+        elif item := booking_fact(line):
+            items[item["id"]] = item
+    if cursor:
+        try:
+            day, id = cursor.split(",", 1)
+            date.fromisoformat(day)
+            ids = id.split("-")
+            if len(ids) != (2 if allocations else 1) or not all(records.number(part) for part in ids):
+                raise ValueError
+        except ValueError:
+            raise BadRequest("The cursor is invalid.") from None
+    selected = sorted((item["booking_date"], id) for id, item in items.items()
+                      if not cursor or f'{item["booking_date"]},{id}' > cursor)
+    page = selected[:PAGE_SIZE]
+    return {"items": [items[id] for _, id in page],
+            "next_cursor": ",".join(page[-1]) if len(selected) > PAGE_SIZE else None}
+
+
+def affected_statements(move_lines):
+    """Statement lines on either side of a partial, including via its payment move."""
+    moves = move_lines.move_id
+    payments = moves.filtered("origin_payment_id")
+    payment_terms = payments.line_ids
+    payment_matches_ = payment_terms.matched_debit_ids.debit_move_id | payment_terms.matched_credit_ids.credit_move_id
+    return (moves | payment_matches_.move_id).statement_line_ids
+
+
+def before_change(statements):
+    return [(line, line.company_id.id, line.journal_id.id, booking_fact(line), allocation_facts(line))
+            for line in statements.sudo() if line.journal_id.type == "bank"]
+
+
+def after_change(before):
+    for line, company, journal, booking, allocations in before:
+        remaining = line.exists()
+        if remaining and remaining.state == "posted":
+            current = allocation_facts(remaining)
+        else:
+            current = {}
+            if booking:
+                remember(line.env, company, journal, "bank_transaction", booking)
+        for id in allocations.keys() - current.keys():
+            remember(line.env, company, journal, "allocation", allocations[id])
+
+
+def remember(env, company, journal, kind, fact):
+    stamp = observed()
+    fact = {**fact, "status": "retracted", "reverses": None,
+            "revision": digest([fact["revision"], stamp]),
+            "provenance": {"provider_status": "odoo_removed", "observed_at": stamp}}
+    store = env[RETRACTION].sudo()
+    row = store.search([("kind", "=", kind), ("evidence_id", "=", fact["id"])], limit=1)
+    values = {"company_id": company, "journal_number": journal, "kind": kind, "evidence_id": fact["id"],
+              "booking_date": fact["booking_date"], "payload": fact}
+    if row:
+        row.write(values)
+    else:
+        store.create(values)

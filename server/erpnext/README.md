@@ -96,9 +96,35 @@ ERPNext's **Error Log**. ERPNext refuses PDFs that contain scripts or that it ca
 **BillCraft Request** stores the first reply to each request key. Do not delete entries while a transfer
 is unfinished, because BillCraft uses them to find out whether an interrupted request succeeded.
 
+## Bank evidence
+
+Run the app migration before updating the Wasm adapter. In addition to the draft
+permissions above, grant **Read** on **Bank Account**, **Bank Transaction**,
+**Payment Entry**, and **Payment Ledger Entry**. Restrict the user to the
+required companies and bank accounts with ERPNext user permissions. The app
+assigns stable connector IDs to bank accounts and transactions at migration and
+on creation.
+
+Use the date supplied by the bank as the Bank Transaction date when importing a
+statement. The connector returns submitted transactions using that date.
+ERPNext has no separate value date on these records. Coverage is unknown and
+can be confirmed in BillCraft.
+
+Confirmed allocations follow Bank Transaction payment rows to submitted
+Payment Entries and their Purchase Invoice references. A full single-invoice
+voucher can provide both currencies directly. Multi-booking and multi-invoice
+vouchers require unambiguous amounts for each pair. The connector leaves
+ambiguous shares and other voucher types unallocated. Unapplied cash is not
+assigned to an invoice. A linked, equal offset to an earlier bank transaction
+can carry the original booking ID. Removals use the app's own retraction
+records and start being tracked after the migration.
+
+Posted invoice settlement comes from the outstanding amount and explicit
+vendor credits in the payment ledger. When a voucher or deduction cannot be
+classified, settlement is omitted.
+
 ## Not supported
 
-- Bank transactions, allocations and bank coverage
 - Several cost centers on one invoice, and other accounting dimensions
 - Credit notes and negative totals
 - Attachments that another app keeps outside the site's own file storage

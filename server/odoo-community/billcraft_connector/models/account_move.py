@@ -114,6 +114,8 @@ class AccountMove(models.Model):
         return {"subtotal": _money(self.amount_untaxed, currency), "taxes": self._billcraft_taxes()}
 
     def _billcraft_snapshot(self):
+        from .. import bank
+
         self.ensure_one()
         currency = self.currency_id
         period = None
@@ -141,6 +143,7 @@ class AccountMove(models.Model):
         return {
             **values,
             "revision": revision,
+            **(dict(settlement=settlement) if (settlement := bank.settlement(self)) is not None else {}),
             "url": records.url(self),
             "attachments": [{"id": str(file.id), "sha256": file.billcraft_sha256} for file in files],
         }

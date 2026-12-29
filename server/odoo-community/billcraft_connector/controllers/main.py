@@ -9,7 +9,7 @@ from odoo import http, release
 from odoo.http import request
 from odoo.tools.sql import escape_psql
 
-from .. import draft, records
+from .. import bank, draft, records
 
 MAX_ORIGINAL = 25 * 1024 * 1024
 MAX_MATCHES = 50
@@ -200,6 +200,26 @@ class BillcraftController(http.Controller):
             after = page[-1:].id or after
         return reply({"items": [records.describe(record) for record in page],
                       "next_cursor": ",".join(map(str, [after, *shown])) if len(found) > PAGE else None})
+
+    def _bank_window(self):
+        env = env_for(query("company"))
+        if not env.user.has_group("billcraft_connector.group_connector"):
+            raise Forbidden("Bank evidence access is not enabled for this account.")
+        journal = bank.journal_for(env, query("account"))
+        return env, journal, *bank.window(query("from", 10), query("through", 10))
+
+    @route("booked_transactions", "GET")
+    def booked_transactions(self, **_query):
+        return reply(bank.page(*self._bank_window(), request.httprequest.args.get("cursor"), allocations=False))
+
+    @route("confirmed_allocations", "GET")
+    def confirmed_allocations(self, **_query):
+        return reply(bank.page(*self._bank_window(), request.httprequest.args.get("cursor"), allocations=True))
+
+    @route("coverage", "GET")
+    def coverage(self, **_query):
+        self._bank_window()
+        return reply({"state": "unknown", "intervals": [], "source": None, "last_successful_at": None})
 
     @route("records", "POST")
     def records(self, **_query):

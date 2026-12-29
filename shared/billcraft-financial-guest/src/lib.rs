@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 pub type Exchanged = Result<String, String>;
 
 /// The endpoint names that a plugin's manifest declares.
-const OPERATIONS: [&str; 9] = [
+const OPERATIONS: [&str; 12] = [
     "health",
     "upsert_invoice",
     "lookup_invoice_write",
@@ -25,6 +25,9 @@ const OPERATIONS: [&str; 9] = [
     "search_records",
     "resolve_vendor",
     "resolve_tags",
+    "booked_transactions",
+    "confirmed_allocations",
+    "coverage",
 ];
 
 /// Exports the Wasm entry points of a financial integration.
@@ -209,7 +212,35 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
                 })
                 .collect()
         }
-        // Bank operations follow once BillCraft reads bookings.
+        "booked_transactions" | "confirmed_allocations" | "coverage" => {
+            let account = &input["account"];
+            let dates = &input["dates"];
+            let mut query = json!({
+                "company": company, "account": account,
+                "from": dates["from"], "through": dates["through"],
+            });
+            if !invocation["cursor"].is_null() {
+                query["cursor"] = invocation["cursor"].clone();
+            }
+            let found = get(query)?;
+            if found["status"] == "unsupported" {
+                return Err(Failure::Unsupported);
+            }
+            if operation == "coverage" {
+                let mut coverage = pick(
+                    &found,
+                    &["state", "intervals", "source", "last_successful_at"],
+                );
+                coverage["scope"] = invocation["scope"].clone();
+                coverage["account"] = account.clone();
+                return Ok(coverage);
+            }
+            let items = list(&found["items"])?
+                .iter()
+                .map(|item| records.bank_item(operation, account, item))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(json!({"items": items, "next_cursor": field(&found, "next_cursor")?}))
+        }
         _ => Err(Failure::Unsupported),
     }
 }
@@ -254,6 +285,38 @@ impl Records<'_> {
         id.is_string()
             .then(|| json!({"scope": self.0, "account": null, "kind": kind, "id": id}))
             .ok_or_else(unusable)
+    }
+
+    fn bank_id(&self, kind: &str, account: &Value, id: &Value) -> Result<Value, Failure> {
+        let mut record = self.id(&json!(kind), id)?;
+        record["account"] = account.clone();
+        Ok(record)
+    }
+
+    fn bank_item(&self, operation: &str, account: &Value, found: &Value) -> Result<Value, Failure> {
+        let mut item = pick(found, &["booking_date", "status", "provenance"]);
+        let kind = if operation == "booked_transactions" {
+            for field in ["value_date", "amount", "url"] {
+                item[field] = found[field].clone();
+            }
+            for field in ["counterparty", "counterparty_iban", "description"] {
+                item[field] = bank_text(&found[field]);
+            }
+            "bank_transaction"
+        } else {
+            item["invoice"] = self.id(&json!("invoice"), &found["invoice"])?;
+            item["transaction"] =
+                self.bank_id("bank_transaction", account, &found["transaction"])?;
+            item["bank_amount"] = found["bank_amount"].clone();
+            item["invoice_amount"] = found["invoice_amount"].clone();
+            "allocation"
+        };
+        item["version"] = json!({
+            "record": self.bank_id(kind, account, &found["id"])?,
+            "revision": found["revision"],
+        });
+        item["reverses"] = optional(&found["reverses"], |id| self.bank_id(kind, account, id))?;
+        Ok(item)
     }
 
     fn version(&self, found: &Value) -> Result<Value, Failure> {
@@ -308,6 +371,9 @@ impl Records<'_> {
             .map(|file| self.attachment(file))
             .collect::<Result<_, _>>()?;
         snapshot["content"] = content;
+        if let Some(settlement) = found.get("settlement").filter(|value| !value.is_null()) {
+            snapshot["settlement"] = settlement.clone();
+        }
         Ok(snapshot)
     }
 }
@@ -331,6 +397,22 @@ fn plain(value: &Value) -> Value {
         Value::Null
     } else {
         text.into()
+    }
+}
+
+fn bank_text(value: &Value) -> Value {
+    let Value::String(mut text) = plain(value) else {
+        return Value::Null;
+    };
+    let mut end = text.len().min(2048);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    if text.trim().is_empty() {
+        Value::Null
+    } else {
+        Value::String(text)
     }
 }
 
@@ -643,15 +725,21 @@ mod tests {
     }
 
     #[test]
-    fn bank_operations_are_unsupported() {
-        for operation in ["booked_transactions", "confirmed_allocations", "coverage"] {
-            let (reply, _) = ask(
-                json!({"operation": operation, "input": {}}),
-                Value::Null,
-                &[],
-            );
-            assert_eq!(reply, json!({"status": "unsupported"}));
-            assert!(!OPERATIONS.contains(&operation));
-        }
+    fn bank_reads_forward_the_window_and_preserve_unsupported() {
+        let (reply, sent) = ask(
+            json!({"operation": "booked_transactions", "input": {
+                "account": "bank-a", "dates": {"from": "2026-12-01", "through": "2026-12-31"}
+            }}),
+            json!("cursor-2"),
+            &[ok(json!({"status": "unsupported"}))],
+        );
+        assert_eq!(reply, json!({"status": "unsupported"}));
+        assert_eq!(
+            sent[0]["query"],
+            json!({
+                "company": "ACME", "account": "bank-a", "from": "2026-12-01",
+                "through": "2026-12-31", "cursor": "cursor-2"
+            })
+        );
     }
 }

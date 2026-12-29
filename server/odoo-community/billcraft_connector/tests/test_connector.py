@@ -95,6 +95,54 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
     def read(self, bill, **options):
         return self.call("GET", "invoice", params={"company": str(self.company.id), "id": str(bill.id)}, **options).get("invoice")
 
+    def test_bank_statement_payment_can_be_retracted_and_matched_again(self):
+        bill = self.create_bill()
+        bill.action_post()
+        revision = self.read(bill)["revision"]
+        payable = bill.line_ids.filtered(lambda line: line.account_id.account_type == "liability_payable")
+        journal = self.env["account.journal"].search([
+            ("company_id", "=", self.company.id), ("type", "=", "bank")], limit=1)
+        statement = self.env["account.bank.statement.line"].create({
+            "date": "2026-12-11", "journal_id": journal.id, "amount": -120.10, "payment_ref": "Bank transfer",
+            "partner_id": self.vendor.id,
+        })
+        params = {"company": str(self.company.id), "account": str(journal.id),
+                  "from": "2026-12-11", "through": "2026-12-11"}
+
+        def query(name, **changes):
+            return self.call("GET", name, params={**params, **changes})
+
+        found = self.call("GET", "search", params={"company": str(self.company.id), "kind": "bank_account",
+                                                   "text": journal.name})
+        self.assertIn(str(journal.id), [found["id"] for found in found["items"]])
+        self.assertEqual(query("coverage")["state"], "unknown")
+        [booked] = query("booked_transactions")["items"]
+        self.assertEqual((booked["id"], booked["booking_date"]), (str(statement.id), "2026-12-11"))
+        self.assertEqual(booked["amount"], self.money("-120.10"))
+        self.assertEqual(query("confirmed_allocations")["items"], [])
+        self.call("GET", "booked_transactions", status=403, params={**params, "company": str(self.other_company.id)})
+        self.call("GET", "confirmed_allocations", status=403, params={**params, "account": "0"})
+
+        def match():
+            _, suspense, _ = statement._seek_for_lines()
+            suspense.account_id = payable.account_id
+            (payable | suspense).reconcile()
+
+        match()
+        [linked] = query("confirmed_allocations")["items"]
+        self.assertEqual((linked["invoice"], linked["transaction"]), (str(bill.id), str(statement.id)))
+        self.assertEqual(linked["bank_amount"], self.money("-120.10"))
+        paid = self.read(bill)
+        self.assertEqual(paid["settlement"]["open"], self.money("0.00"))
+        self.assertEqual(paid["revision"], revision)
+        statement.action_undo_reconciliation()
+        [removed] = query("confirmed_allocations")["items"]
+        self.assertEqual((removed["id"], removed["status"]), (linked["id"], "retracted"))
+        self.assertNotEqual(removed["revision"], linked["revision"])
+        match()
+        [again] = query("confirmed_allocations")["items"]
+        self.assertEqual((again["id"], again["status"]), (linked["id"], "confirmed"))
+
     def upload(self, bill, content=b"%PDF-1.7 original", **options):
         digest = base64.b64encode(hashlib.sha256(content).digest()).decode()
         return self.call("POST", "original", data=content, headers={
