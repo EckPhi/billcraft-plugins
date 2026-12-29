@@ -39,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
         duplicate = file in self.server.files
         if not duplicate:
             self.server.files.append(file)
-        return 200, {"id": f"doc-{self.server.files.index(file)}", "duplicate": duplicate, "status": "pending"}
+        return 200, {"id": f"doc-{self.server.files.index(file)}", "duplicate": duplicate, **self.server.known}
 
     def log_message(self, *args):
         pass
@@ -71,6 +71,7 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
         self.billcraft = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.billcraft.credentials, self.billcraft.files = {"bc_test"}, []
         self.billcraft.requests, self.billcraft.status = [], None
+        self.billcraft.known = {"status": "pending"}
         threading.Thread(target=self.billcraft.serve_forever, daemon=True).start()
         self.addCleanup(self.billcraft.server_close)
         self.addCleanup(self.billcraft.shutdown)
@@ -248,11 +249,17 @@ class TestRouting(AccountTestInvoicingCommon, HttpCase):
         action = self.upload(PDF + b"one", default_journal_id=self.journal.id)
         again = self.env["billcraft.upload"].browse(action["res_id"])
         self.assertEqual((again.state, again.document), ("duplicate", "doc-0"))
+        self.assertIn("waiting in the inbox", again.result)
         self.assertEqual(self.env["account.move"].search_count([]), count)
         # A finished upload is not sent again.
         again.with_user(self.person).action_retry()
         self.assertEqual(len(self.billcraft.requests), 3)
         self.assertEqual(bytes(again.with_user(self.person).attachment_id.raw), PDF + b"one")
+        for known, text in [({"status": "accepted"}, "was accepted"), ({"status": "ignored"}, "was ignored"),
+                            ({}, "ignored and deleted")]:
+            self.billcraft.known = known
+            action = self.upload(PDF + b"one")
+            self.assertIn(text, self.env["billcraft.upload"].browse(action["res_id"]).result)
 
     def test_a_failed_upload_keeps_the_file_for_another_attempt(self):
         routing = self.route(address="http://127.0.0.1:1")

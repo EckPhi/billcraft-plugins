@@ -61,6 +61,11 @@ class UploadClientTests(unittest.TestCase):
     def test_reports_a_file_that_billcraft_already_has(self):
         self.answer = 200, {"id": "doc-1", "duplicate": True}
         self.assertEqual(client.send(self.address, "x", PDF), ("duplicate", None, "doc-1"))
+        for status, place in [("pending", "pending"), ("accepted", "accepted"), ("ignored", "ignored"),
+                              ("something new", None), (["pending"], None)]:
+            with self.subTest(status=status):
+                self.answer = 200, {"id": "doc-1", "duplicate": True, "status": status}
+                self.assertEqual(client.send(self.address, "x", PDF), ("duplicate", place, "doc-1"))
 
     def test_failures_have_a_reason(self):
         for answer, reason in [

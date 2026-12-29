@@ -176,8 +176,9 @@ phone. Files that somebody attaches to an existing bill are not sent, nor are up
   with the reason. Odoo keeps the file, and **Try Again** sends a failed one again. If BillCraft could not be
   reached, Odoo also repeats this every hour, up to 10 attempts. This never creates a second invoice in
   BillCraft, because it recognises the same PDF.
-- BillCraft also counts ignored and deleted invoices as **already in BillCraft**. Look there if you cannot
-  find the invoice.
+- BillCraft also counts ignored and deleted invoices as **already in BillCraft**. The result says whether the
+  invoice waits in the inbox, was accepted or was ignored. BillCraft does not report that it was deleted, so also
+  look in **Recently Deleted** if you cannot find it.
 
 ### Email address for vendor bills
 

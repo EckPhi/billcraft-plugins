@@ -45,10 +45,13 @@ def main():
         expect(client.check(server.base, upload), None)
         state, reason, document = client.send(server.base, upload, PDF)
         expect((state, reason), ("accepted", None))
-        expect(client.send(server.base, upload, PDF), ("duplicate", None, document))
+        expect(client.send(server.base, upload, PDF), ("duplicate", "pending", document))
         # The invoice waits for its review. An accepted one could reach the ERP without anybody seeing it.
         documents = server.for_organization(organization).request("GET", "/api/documents")[1]
         expect([(found["id"], found["status"]) for found in documents], [(document, "pending")])
+        for status in ("ignored", "accepted"):
+            expect(server.request("POST", "/api/documents/status", {"ids": [document], "status": status})[0], 200)
+            expect(client.send(server.base, upload, PDF), ("duplicate", status, document))
         largest = PDF + bytes(client.MAX_SIZE - len(PDF))
         expect(client.send(server.base, upload, largest)[:2], ("accepted", None))
 

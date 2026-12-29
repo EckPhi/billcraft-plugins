@@ -46,8 +46,15 @@ class BillcraftUpload(models.Model):
         if state == client.ACCEPTED:
             return _("The file is in the BillCraft inbox. The draft appears here after the review.")
         if state == client.DUPLICATE:
-            return _("BillCraft already has this file. If you cannot find it, also look at the ignored and deleted "
-                     "invoices.")
+            return {
+                client.IN_INBOX: _("BillCraft already has this file. It is waiting in the inbox for its review. If you "
+                                   "cannot find it there, look in Recently Deleted."),
+                client.IN_INVOICES: _("BillCraft already has this file, and the invoice was accepted there. If you "
+                                      "cannot find it, look in Recently Deleted."),
+                client.IGNORED: _("BillCraft already has this file, but the invoice was ignored there. Move it back to "
+                                  "the inbox if you need it. If you cannot find it, look in Recently Deleted."),
+            }.get(reason) or _("BillCraft already has this file. If you cannot find it, also look at the ignored and "
+                               "deleted invoices.")
         return {
             client.UNREACHABLE: _("BillCraft could not be reached. Try again later."),
             client.UNCONFIRMED: _("BillCraft did not confirm the file. You can safely try again."),
@@ -106,7 +113,7 @@ class BillcraftUpload(models.Model):
         else:
             result = client.send(routing.address, routing.credential, bytes(content))
         state, reason, document = result
-        if reason:
+        if state == client.FAILED:
             _logger.info("BillCraft upload %s failed: %s", self.id, reason)
         self.write({
             "state": state, "reason": reason, "document": document, "attempts": self.attempts + 1,

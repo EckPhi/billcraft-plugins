@@ -15,6 +15,8 @@ TIMEOUT = 60
 UPLOAD = "/api/documents/upload?mode=scan"
 
 ACCEPTED, DUPLICATE, FAILED = "accepted", "duplicate", "failed"
+# What BillCraft did with a file that it already has. It does not say whether the invoice was deleted since.
+IN_INBOX, IN_INVOICES, IGNORED = KNOWN = "pending", "accepted", "ignored"
 # Reasons of a failure. Another attempt can help with these, and is always safe, because BillCraft
 # recognises a PDF that it already has.
 UNREACHABLE, UNCONFIRMED, BUSY = "unreachable", "unconfirmed", "busy"
@@ -69,7 +71,7 @@ def refusal(content):
 
 
 def send(address, credential, content):
-    """Upload a PDF. Returns the state, the reason of a failure, and BillCraft's document ID."""
+    """Upload a PDF. Returns the state, the reason of a failure or the place of a duplicate, and the document ID."""
     if reason := refusal(content):
         return FAILED, reason, None
     boundary = uuid.uuid4().hex
@@ -84,7 +86,10 @@ def send(address, credential, content):
     if not isinstance(reply, dict) or not isinstance(reply.get("id"), str) or not isinstance(reply.get("duplicate"), bool):
         # Something else answers at this address, for example a sign-in page.
         return FAILED, ADDRESS, None
-    return DUPLICATE if reply["duplicate"] else ACCEPTED, None, reply["id"][:140]
+    document = reply["id"][:140]
+    if not reply["duplicate"]:
+        return ACCEPTED, None, document
+    return DUPLICATE, reply.get("status") if reply.get("status") in KNOWN else None, document
 
 
 def check(address, credential):
