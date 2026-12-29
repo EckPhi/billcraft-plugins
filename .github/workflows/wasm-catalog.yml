@@ -104,7 +104,7 @@ jobs:
           if-no-files-found: error
 
   test-erp-transfer:
-    name: Send invoices from BillCraft to ${{ matrix.plugin }}
+    name: Send invoices from BillCraft to ${{ matrix.plugin }} ${{ matrix.version }}
     needs: test-packages
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -113,12 +113,19 @@ jobs:
       matrix:
         include:
           - plugin: erpnext
+            version: v15.129.5
+            mariadb: "10.6"
+            start: python3 server/erpnext/dev/start.py
+          - plugin: erpnext
+            version: v16.64.1
+            mariadb: 11.8.10
             start: python3 server/erpnext/dev/start.py
           - plugin: odoo-community
+            version: 20.0-20261215
             start: server/odoo-community/dev/start.sh
     env:
-      ERPNEXT_VERSION: v16.64.1
-      MARIADB_VERSION: 11.8.10
+      ERPNEXT_VERSION: ${{ matrix.version }}
+      MARIADB_VERSION: ${{ matrix.mariadb }}
       SETTINGS: ${{ github.workspace }}/erp.json
     steps:
       - uses: actions/checkout@v6

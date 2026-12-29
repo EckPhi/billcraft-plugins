@@ -167,8 +167,33 @@ class Transfer:
         self.call("POST", path, {"action": "check", "version": before["version"]})
         return self.wait(path, lambda view: view["status"] == status)
 
-    def accountant(self, command, *values):
-        subprocess.run([*self.settings[command], *values], check=True, stdout=subprocess.DEVNULL)
+    def accountant(self, command, *values, capture=False):
+        result = subprocess.run([*self.settings[command], *values], check=False, text=True,
+                                stdout=subprocess.PIPE if capture else subprocess.DEVNULL)
+        if result.returncode:
+            raise packages.CheckFailed(f"ERP operator command {command} exited with status {result.returncode}")
+        return result.stdout
+
+    def bank_payment(self, document, record):
+        date = "2026-12-11"
+        output = self.accountant("bank_payment_command", record, date, capture=True)
+        bank = json.loads(output.splitlines()[-1])
+        fields = {"revision": self.revision()}
+        self.call("PUT", "/api/erp-bank/accounts", {**fields, "account": bank["account"], "start": "2026-12-01"})
+        self.call("POST", "/api/erp-bank/refresh", fields)
+        path = f"/api/erp-payments/{document}"
+        paid = self.wait(path, lambda view: view["status"] == "paid")
+        check("booking confirmed by the ERP", [row["booking_date"] for row in paid["payments"]], [date])
+
+        self.accountant("bank_undo_command", bank["booking"])
+        self.call("POST", "/api/erp-bank/refresh", fields)
+        allocation = paid["payments"][0]["allocation"]
+        retracted = self.wait(path, lambda view: view["status"] == "unknown" and any(
+            row["allocation"] == allocation and row["standing"] == "retracted" for row in view["payments"]))
+        check("no bank-confirmed payment after undo", retracted["paid"]["amount"], "0.00")
+        # Undoing a match can leave the ERP payment in place, as it does in ERPNext.
+        if retracted["doubt"] not in {"coverage", "unconfirmed"}:
+            raise packages.CheckFailed(f"Unexpected payment status after retraction: {retracted['doubt']}")
 
 
 def run(transfer):
@@ -221,10 +246,14 @@ def run(transfer):
     check("edited draft: due date in the ERP", transfer.in_erp(document, first)["due_date"], "2026-12-30")
     print("edit in the ERP: passed", flush=True)
 
-    transfer.accountant("invoice_post_command", transfer.in_erp(other, second)["id"])
+    posted_record = transfer.in_erp(other, second)["id"]
+    transfer.accountant("invoice_post_command", posted_record)
     view = transfer.check_link(other, "posted")
     check("posted invoice: state", view["state"], "posted")
     print("posting in the ERP: passed", flush=True)
+    if "booked_transactions" in paths:
+        transfer.bank_payment(other, posted_record)
+        print("bank payment and retraction: passed", flush=True)
 
 
 def main():

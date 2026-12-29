@@ -10,7 +10,9 @@ import time
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -116,6 +118,298 @@ class NativeTests(unittest.TestCase):
         checksum = base64.b64encode(hashlib.sha256(content).digest()).decode()
         headers = {"Content-Type": "application/pdf", "Content-Digest": f"sha-256=:{checksum}:"}
         return send("original", query, content, new("key"), headers, authorization)
+
+    def test_bookings_are_paged_within_the_account_and_date(self):
+        company = SETTINGS["company"]
+        primary = admin.create_bank_account(company, new("Bank"))
+        secondary = admin.create_bank_account(company, new("Bank"))
+        date = "2026-12-11"
+
+        def add(account, booking_date):
+            booking = admin.insert("Bank Transaction", bank_account=account.name, date=booking_date,
+                                   deposit=1, currency="EUR")
+            booking.submit()
+            return booking.billcraft_id
+
+        ids = [add(primary, date) for _ in range(101)]
+        cancelled = frappe.get_doc("Bank Transaction", {"billcraft_id": sorted(ids)[49]})
+        cancelled.cancel()
+        add(primary, "2026-12-10")
+        add(secondary, date)
+        self.commit()
+
+        query = {"company": company, "account": primary.billcraft_id, "from": date, "through": date}
+        status, first = send("booked_transactions", query)
+        self.assertEqual(status, 200, first)
+        self.assertEqual(len(first["items"]), 50)
+        self.assertTrue(first["next_cursor"])
+        from datetime import date as calendar_date
+
+        from billcraft_connector import bank
+
+        day = calendar_date.fromisoformat(date)
+        with patch.object(bank, "booking_fact", wraps=bank.booking_fact) as expanded:
+            second = bank.page(company, primary.name, day, day, first["next_cursor"], allocations=False)
+            self.assertEqual(expanded.call_count, 50)
+            expanded.reset_mock()
+            third = bank.page(company, primary.name, day, day, second["next_cursor"], allocations=False)
+            self.assertEqual(expanded.call_count, 1)
+        self.assertIsNone(third["next_cursor"])
+        items = first["items"] + second["items"] + third["items"]
+        self.assertCountEqual([row["id"] for row in items], ids)
+        self.assertEqual([row["id"] for row in items if row["status"] == "retracted"], [cancelled.billcraft_id])
+
+    def test_bank_allocation_excludes_a_deduction(self):
+        from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+        _, sent = self.create(total=money("100.00"))
+        admin.post(sent["id"])
+        invoice = self.doc(sent)
+        account = admin.create_bank_account(invoice.company, new("Deduction Bank"))
+        payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
+        payment.reference_no = new("bank-ref")
+        payment.reference_date = "2026-12-11"
+        payment.paid_amount, payment.received_amount = 90, 100
+        expense = frappe.db.get_value("Company", invoice.company, "default_expense_account")
+        payment.append("deductions", {"account": expense, "amount": -10, "cost_center": invoice.items[0].cost_center})
+        payment.insert().submit()
+        self.assertEqual(payment.references[0].allocated_amount, 100)
+        self.assertEqual(self.bank_allocations(account, payment, "EUR", 90), [])
+
+    def test_bank_allocation_preserves_full_cross_currency_amounts(self):
+        from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+        _, sent = self.create(total=money("100.00"))
+        admin.post(sent["id"])
+        invoice = self.doc(sent)
+        account = admin.create_bank_account(invoice.company, new("USD Bank"), currency="USD")
+        self.usd_rate()
+        payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
+        payment.reference_no = new("bank-ref")
+        payment.reference_date = "2026-12-11"
+        payment.paid_amount, payment.received_amount = 125, 100
+        payment.source_exchange_rate, payment.target_exchange_rate = 0.808, 1
+        payment.insert().submit()
+        self.assertTrue(any(row.is_exchange_gain_loss and row.amount for row in payment.deductions))
+        [allocation] = self.bank_allocations(account, payment, "USD", 125)
+        self.assertEqual(allocation["invoice"], sent["id"])
+        self.assertEqual(allocation["bank_amount"]["currency"], "USD")
+        self.assertEqual(Decimal(allocation["bank_amount"]["amount"]), Decimal("-125"))
+        self.assertEqual(allocation["invoice_amount"]["currency"], "EUR")
+        self.assertEqual(Decimal(allocation["invoice_amount"]["amount"]), Decimal("-100"))
+        settlement = self.read(sent)["settlement"]
+        self.assertEqual(Decimal(settlement["open"]["amount"]), 0)
+        self.assertEqual(Decimal(settlement["credited"]["amount"]), 0)
+
+    def usd_rate(self):
+        rate = {"date": "2026-01-01", "from_currency": "USD", "to_currency": "EUR"}
+        if not frappe.db.exists("Currency Exchange", rate):
+            admin.insert("Currency Exchange", **rate, exchange_rate=0.8, for_buying=1)
+
+    def test_open_amount_is_omitted_when_payable_currency_differs(self):
+        setting = "allow_multi_currency_invoices_against_single_party_account"
+        previous = frappe.db.get_single_value("Accounts Settings", setting)
+        frappe.db.set_single_value("Accounts Settings", setting, 1)
+        self.usd_rate()
+        self.commit()
+        try:
+            _, sent = self.create(total=money("100.00", "USD"), posting_date="2026-12-01")
+            frappe.db.rollback()
+            admin.post(sent["id"])
+            invoice = self.doc(sent)
+            self.assertEqual((invoice.currency, invoice.party_account_currency), ("USD", "EUR"))
+            self.assertEqual(Decimal(str(invoice.outstanding_amount)), Decimal("80"))
+            self.assertNotIn("settlement", self.read(sent))
+        finally:
+            frappe.db.rollback()
+            frappe.db.set_single_value("Accounts Settings", setting, previous)
+            self.commit()
+
+    def test_exchange_journal_does_not_withhold_foreign_invoice_settlement(self):
+        from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+        company = SETTINGS["company"]
+        parent = frappe.db.get_value("Account", {"company": company, "root_type": "Liability", "is_group": 1})
+        payable = admin.insert("Account", account_name=new("USD Payable"), company=company,
+                               parent_account=parent, account_type="Payable", account_currency="USD")
+        vendor = admin.supplier(new("USD Supplier"), default_currency="USD", accounts=[{"company": company, "account": payable.name}])
+        self.usd_rate()
+        self.commit()
+        _, sent = self.create(vendor=vendor.billcraft_id, total=money("100.00", "USD"), posting_date="2026-12-01")
+        frappe.db.rollback()
+        admin.post(sent["id"])
+        invoice = self.doc(sent)
+        self.assertEqual(invoice.party_account_currency, "USD")
+        self.assertEqual(Decimal(str(invoice.conversion_rate)), Decimal("0.8"))
+        account = admin.create_bank_account(company, new("USD Exchange Bank"), currency="USD")
+        payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
+        payment.reference_no = new("bank-ref")
+        payment.reference_date = "2026-12-11"
+        payment.source_exchange_rate = payment.target_exchange_rate = 0.92
+        payment.insert().submit()
+        self.assertTrue(any(row.exchange_gain_loss for row in payment.references))
+        self.assertFalse(any(row.amount for row in payment.deductions))
+        journal_rows = frappe.get_all("Payment Ledger Entry", filters={
+            "company": company, "against_voucher_type": INVOICE, "against_voucher_no": invoice.name,
+            "voucher_type": "Journal Entry", "delinked": 0,
+        }, fields=["voucher_no", "amount_in_account_currency"])
+        self.assertTrue(any(amount.amount_in_account_currency == 0 and frappe.db.get_value(
+            "Journal Entry", amount.voucher_no, "voucher_type") == "Exchange Gain Or Loss"
+            for amount in journal_rows))
+        [allocation] = self.bank_allocations(account, payment, "USD", 100)
+        self.assertEqual(allocation["invoice"], sent["id"])
+        self.assertEqual(self.read(sent)["settlement"], {"open": money("0.00", "USD"), "credited": money("0.00", "USD")})
+
+    def bank_allocations(self, account, payment, currency, withdrawal):
+        date = "2026-12-11"
+        booking = admin.insert("Bank Transaction", bank_account=account.name, date=date,
+                               currency=currency, withdrawal=withdrawal)
+        booking.submit()
+        booking.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name,
+                                           "allocated_amount": 0})
+        booking.save()
+        self.commit()
+        status, reply = send("confirmed_allocations", {"company": payment.company, "account": account.billcraft_id,
+                                                      "from": date, "through": date})
+        self.assertEqual(status, 200, reply)
+        return reply["items"]
+
+    def test_same_day_reciprocal_bank_offsets_are_not_confirmed(self):
+        company = SETTINGS["company"]
+        account = admin.create_bank_account(company, new("Offset Bank"))
+        date = "2026-12-11"
+        outgoing = admin.insert("Bank Transaction", bank_account=account.name, date=date,
+                                currency="EUR", withdrawal=40)
+        incoming = admin.insert("Bank Transaction", bank_account=account.name, date=date,
+                                currency="EUR", deposit=40)
+        outgoing.submit()
+        incoming.submit()
+        incoming.append("payment_entries", {"payment_document": "Bank Transaction",
+                                            "payment_entry": outgoing.name, "allocated_amount": 0})
+        incoming.save()
+        self.commit()
+
+        status, reply = send("booked_transactions", {"company": company, "account": account.billcraft_id,
+                                                    "from": date, "through": date})
+        self.assertEqual(status, 200, reply)
+        self.assertCountEqual([row["id"] for row in reply["items"]], [outgoing.billcraft_id, incoming.billcraft_id])
+        for row in reply["items"]:
+            self.assertEqual(row["status"], "reversed")
+            self.assertIsNone(row["reverses"])
+            self.assertEqual(row["provenance"]["provider_status"], "reciprocal_bank_offset_direction_unknown")
+
+    def test_booked_payment_can_be_retracted_and_matched_again(self):
+        from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+        company = SETTINGS["company"]
+        _, sent = self.create()
+        admin.post(sent["id"])
+        invoice = self.doc(sent)
+        account = admin.create_bank_account(company, new("Current"))
+        payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
+        payment.reference_no = new("bank-ref")
+        payment.reference_date = "2026-12-10"
+        payment.insert().submit()
+        booking = admin.insert("Bank Transaction", bank_account=account.name, date="2026-12-11",
+                               withdrawal=120.10, currency="EUR", description="Bank\nraw")
+        booking.submit()
+        self.commit()
+
+        query = {"company": company, "account": account.billcraft_id, "from": "2026-12-11", "through": "2026-12-11"}
+        def read(name, **changes):
+            status, reply = send(name, {**query, **changes})
+            self.assertEqual(status, 200, reply)
+            return reply
+
+        status, found = send("search", {"company": company, "kind": "bank_account", "text": account.account_name})
+        self.assertEqual(status, 200, found)
+        self.assertEqual([row["id"] for row in found["items"]], [account.billcraft_id])
+        self.assertEqual(read("coverage")["state"], "unknown")
+        [booked] = read("booked_transactions")["items"]
+        self.assertEqual((booked["id"], booked["booking_date"]), (booking.billcraft_id, "2026-12-11"))
+        self.assertEqual(Decimal(booked["amount"]["amount"]), Decimal("-120.10"))
+        self.assertEqual(read("confirmed_allocations")["items"], [])
+        self.refused(403, send("booked_transactions", {**query, "company": SETTINGS["other_company"]}))
+        self.refused(403, send("confirmed_allocations", {**query, "account": new("invalid")}))
+
+        def match():
+            frappe.db.rollback()
+            current = frappe.get_doc("Bank Transaction", booking.name)
+            current.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name,
+                                               "allocated_amount": 0})
+            current.save()
+            self.commit()
+
+        match()
+        [linked] = read("confirmed_allocations")["items"]
+        self.assertEqual((linked["invoice"], linked["transaction"]), (sent["id"], booking.billcraft_id))
+        self.assertEqual(Decimal(linked["bank_amount"]["amount"]), Decimal("-120.10"))
+        self.assertEqual(Decimal(self.read(sent)["settlement"]["open"]["amount"]), 0)
+
+        frappe.db.rollback()
+        frappe.get_doc("Bank Transaction", booking.name).remove_payment_entries()
+        self.commit()
+        [removed] = read("confirmed_allocations")["items"]
+        self.assertEqual((removed["id"], removed["status"]), (linked["id"], "retracted"))
+        self.assertNotEqual(removed["revision"], linked["revision"])
+        match()
+        [again] = read("confirmed_allocations")["items"]
+        self.assertEqual((again["id"], again["status"]), (linked["id"], "confirmed"))
+        self.assertGreater(again["provenance"]["observed_at"], removed["provenance"]["observed_at"])
+
+        frappe.db.rollback()
+        frappe.get_doc("Payment Entry", payment.name).cancel()
+        self.commit()
+        [cancelled_payment] = read("confirmed_allocations")["items"]
+        self.assertEqual((cancelled_payment["id"], cancelled_payment["status"]), (linked["id"], "retracted"))
+
+        frappe.db.rollback()
+        frappe.get_doc("Bank Transaction", booking.name).cancel()
+        self.commit()
+        [cancelled_booking] = read("booked_transactions")["items"]
+        self.assertEqual((cancelled_booking["id"], cancelled_booking["status"]), (booking.billcraft_id, "retracted"))
+
+
+    def test_native_unreconciliation_retracts_bank_allocations(self):
+        setting = "unlink_payment_on_cancellation_of_invoice"
+        previous = frappe.db.get_single_value("Accounts Settings", setting)
+        frappe.db.set_single_value("Accounts Settings", setting, 1)
+        self.commit()
+        try:
+            for operation in ("unreconcile", "cancel_invoice"):
+                with self.subTest(operation=operation):
+                    _, sent = self.create()
+                    frappe.db.rollback()
+                    admin.post(sent["id"])
+                    account = admin.bank_payment(sent["id"], "2026-12-11")
+                    query = {"company": SETTINGS["company"], "account": account["account"],
+                             "from": "2026-12-11", "through": "2026-12-11"}
+                    status, reply = send("confirmed_allocations", query)
+                    self.assertEqual(status, 200, reply)
+                    [linked] = reply["items"]
+                    self.assertEqual(linked["status"], "confirmed")
+                    invoice = self.doc(sent)
+                    booking = frappe.get_doc("Bank Transaction", {"billcraft_id": account["booking"]})
+                    payment = booking.payment_entries[0].payment_entry
+                    if operation == "unreconcile":
+                        unreconcile = frappe.get_doc({
+                            "doctype": "Unreconcile Payment", "company": invoice.company,
+                            "voucher_type": "Payment Entry", "voucher_no": payment,
+                        })
+                        unreconcile.add_references()
+                        unreconcile.insert().submit()
+                    else:
+                        invoice.cancel()
+                    self.commit()
+                    status, reply = send("confirmed_allocations", query)
+                    self.assertEqual(status, 200, reply)
+                    [removed] = reply["items"]
+                    self.assertEqual((removed["id"], removed["status"]), (linked["id"], "retracted"))
+                    self.assertNotEqual(removed["revision"], linked["revision"])
+        finally:
+            frappe.db.rollback()
+            frappe.db.set_single_value("Accounts Settings", setting, previous)
+            self.commit()
 
     # Simultaneous requests
 

@@ -84,9 +84,34 @@ the address of the company's page, for example `1`.
   in Odoo.
 - **Archived records:** An archived vendor or analytic account counts as missing.
 
+## Bank evidence
+
+Upgrade the module before installing the matching Wasm adapter. The connector
+group can read bank evidence through the dedicated routes for journals visible
+to the service account in the selected company. The routes read the necessary
+accounting links internally. The service account needs no payment or posting
+role.
+
+Import or enter the bank's booking date on the statement line. The adapter uses
+the date of posted bank statement lines and leaves the separate value date
+empty. Odoo's statement balance checks do not prove continuous bank coverage,
+so coverage is unknown and can be confirmed in BillCraft.
+
+Allocations follow native partial reconciliations, either directly to a bill
+or through an explicitly linked payment and outstanding account. A payment with
+several bills requires a provable share for each one. The connector omits
+ambiguous shares. Posted invoices report the open amount and explicit vendor
+credits. Settlement is omitted if a write-off or discount cannot be attributed
+reliably to the bill.
+
+The connector uses Community's `account` models. The connector tests exercise
+native reconciliation through Odoo's accounting model methods. An interactive
+matching interface depends on the modules installed in the deployment. OCA is
+tracking the migration of its optional `account_reconcile_oca` interface to
+20.0. [OCA migration tracker](https://github.com/OCA/account-reconcile/issues/1052)
+
 ## Not supported
 
-- Bank statement lines, reconciliations and bank coverage. The adapter reports them as unsupported.
 - Credit notes and receipts. BillCraft neither creates nor finds them.
 - Invoice lines, products and split amounts.
 - A warning about another bill with the same reference. Odoo shows it on the bill, and BillCraft searches

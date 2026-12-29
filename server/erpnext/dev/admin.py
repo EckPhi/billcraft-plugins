@@ -20,6 +20,10 @@ PERMISSIONS = {
     "Cost Center": ["read"],
     "Account": ["select"],
     "Purchase Invoice": ["read", "write", "create"],
+    "Bank Account": ["read"],
+    "Bank Transaction": ["read"],
+    "Payment Entry": ["read"],
+    "Payment Ledger Entry": ["read"],
 }
 
 
@@ -142,6 +146,43 @@ def rename_vendor(id, label):
     frappe.db.commit()
 
 
+
+def create_bank_account(company, name, currency="EUR"):
+    parent = frappe.db.get_value("Account", {"company": company, "root_type": "Asset", "is_group": 1})
+    ledger = insert("Account", account_name=name, company=company, parent_account=parent,
+                    account_type="Bank", account_currency=currency).name
+    bank = "Example Test Bank"
+    if not frappe.db.exists("Bank", bank):
+        insert("Bank", bank_name=bank)
+    return insert("Bank Account", account_name=name, bank=bank, company=company,
+                  is_company_account=1, account=ledger)
+
+
+def bank_payment(id, date):
+    from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+    invoice = frappe.get_doc("Purchase Invoice", {"billcraft_id": id})
+    account = create_bank_account(invoice.company, f"BillCraft Test Bank {id[:12]}")
+    payment = get_payment_entry("Purchase Invoice", invoice.name, bank_account=account.account)
+    payment.reference_no = f"BillCraft {id}"
+    payment.reference_date = date
+    payment.insert().submit()
+    booking = insert("Bank Transaction", bank_account=account.name, date=date, currency=invoice.currency,
+                     withdrawal=invoice.outstanding_amount or payment.paid_amount, description="BillCraft test payment")
+    booking.submit()
+    booking.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name,
+                                       "allocated_amount": 0})
+    booking.save()
+    frappe.db.commit()
+    return {"account": account.billcraft_id, "booking": booking.billcraft_id}
+
+
+def bank_undo(id):
+    booking = frappe.get_doc("Bank Transaction", {"billcraft_id": id})
+    booking.remove_payment_entries()
+    frappe.db.commit()
+
+
 def connect():
     os.chdir("/home/frappe/frappe-bench/sites")
     frappe.init(SITE)
@@ -152,7 +193,7 @@ def connect():
 if __name__ == "__main__":
     connect()
     action, *values = sys.argv[1:]
-    actions = [seed, post, edit, cancel, delete, rename_vendor]
+    actions = [seed, post, edit, cancel, delete, rename_vendor, bank_payment, bank_undo]
     result = {function.__name__: function for function in actions}[action](*values)
     if result:
         # The last line, because ERPNext prints while it sets up.

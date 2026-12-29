@@ -51,6 +51,7 @@ path, base_url, admin, password, seed = sys.argv[1:]
 command = [sys.executable, admin, base_url, password]
 with open(path, "w") as file:
     json.dump({"base_url": base_url, **json.loads(seed), "invoice_post_command": [*command, "post"],
+               "bank_payment_command": [*command, "bank_payment"], "bank_undo_command": [*command, "bank_undo"],
                "invoice_edit_command": [*command, "edit"], "invoice_cancel_command": [*command, "cancel"],
                "invoice_delete_command": [*command, "delete"], "rename_vendor_command": [*command, "rename_vendor"]},
               file, indent=2)

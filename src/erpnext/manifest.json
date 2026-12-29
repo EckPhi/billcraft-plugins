@@ -1,10 +1,10 @@
 {
   "id": "erpnext",
   "name": "ERPNext",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Creates draft purchase invoices in ERPNext 15 and 16. Needs the BillCraft app on the ERPNext site.",
   "homepage": "https://github.com/EckPhi/billcraft-plugins/tree/main/server/erpnext",
-  "minBillCraftVersion": "2.10.0",
+  "minBillCraftVersion": "2.11.0",
   "kind": "financial-integration",
   "schemaVersion": 1,
   "contractVersion": 1,
@@ -19,6 +19,9 @@
     {"name": "read_invoice", "operation": "read_invoice", "method": "GET", "path": "/api/method/billcraft_connector.api.invoice", "queryFields": ["company", "id"]},
     {"name": "search_records", "operation": "search_records", "method": "GET", "path": "/api/method/billcraft_connector.api.search", "queryFields": ["company", "kind", "text", "cursor"]},
     {"name": "resolve_vendor", "operation": "resolve_vendor", "method": "POST", "path": "/api/method/billcraft_connector.api.records"},
-    {"name": "resolve_tags", "operation": "resolve_tags", "method": "POST", "path": "/api/method/billcraft_connector.api.records"}
+    {"name": "resolve_tags", "operation": "resolve_tags", "method": "POST", "path": "/api/method/billcraft_connector.api.records"},
+    {"name": "booked_transactions", "operation": "booked_transactions", "method": "GET", "path": "/api/method/billcraft_connector.api.booked_transactions", "queryFields": ["company", "account", "from", "through", "cursor"]},
+    {"name": "confirmed_allocations", "operation": "confirmed_allocations", "method": "GET", "path": "/api/method/billcraft_connector.api.confirmed_allocations", "queryFields": ["company", "account", "from", "through", "cursor"]},
+    {"name": "coverage", "operation": "coverage", "method": "GET", "path": "/api/method/billcraft_connector.api.coverage", "queryFields": ["company", "account", "from", "through"]}
   ]
 }

@@ -11,7 +11,7 @@ import erpnext
 import frappe
 from werkzeug.wrappers import Response
 
-from billcraft_connector import mapped_records, purchase_invoices
+from billcraft_connector import bank, mapped_records, purchase_invoices
 from billcraft_connector.errors import Refused
 
 LOG = "BillCraft Request"
@@ -212,3 +212,26 @@ def records():
     request = body()
     company = allowed_company(request.get("company"))
     return {"records": mapped_records.resolve(company, request.get("kind"), request.get("ids"))}
+
+
+def bank_window():
+    args = frappe.request.args
+    company = allowed_company(args.get("company"))
+    account = bank.account_for(company, args.get("account"))
+    return company, account, *bank.window(args)
+
+
+@endpoint("GET")
+def booked_transactions():
+    return bank.page(*bank_window(), frappe.request.args.get("cursor"), allocations=False)
+
+
+@endpoint("GET")
+def confirmed_allocations():
+    return bank.page(*bank_window(), frappe.request.args.get("cursor"), allocations=True)
+
+
+@endpoint("GET")
+def coverage():
+    bank_window()
+    return {"state": "unknown", "intervals": [], "source": None, "last_successful_at": None}
