@@ -159,7 +159,7 @@ class NativeTests(unittest.TestCase):
         self.assertCountEqual([row["id"] for row in items], ids)
         self.assertEqual([row["id"] for row in items if row["status"] == "retracted"], [cancelled.billcraft_id])
 
-    def test_bank_allocation_excludes_a_deduction(self):
+    def test_bank_allocation_only_has_the_cash_of_a_discounted_payment(self):
         from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
         _, sent = self.create(total=money("100.00"))
@@ -174,7 +174,9 @@ class NativeTests(unittest.TestCase):
         payment.append("deductions", {"account": expense, "amount": -10, "cost_center": invoice.items[0].cost_center})
         payment.insert().submit()
         self.assertEqual(payment.references[0].allocated_amount, 100)
-        self.assertEqual(self.bank_allocations(account, payment, "EUR", 90), [])
+        [allocation] = self.bank_allocations(account, payment, "EUR", 90)
+        for side in ("bank_amount", "invoice_amount"):
+            self.assertEqual(Decimal(allocation[side]["amount"]), -90)
 
     def test_bank_allocation_preserves_full_cross_currency_amounts(self):
         from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
@@ -420,8 +422,8 @@ class NativeTests(unittest.TestCase):
         admin.post(sent["id"])
         return self.doc(sent)
 
-    def pay(self, account, amount, shares, submit=True):
-        """A supplier payment with the given amount for each invoice."""
+    def pay(self, account, amount, shares, deductions=()):
+        """A supplier payment with the given amount for each invoice. A discount is a negative deduction."""
         first = shares[0][0]
         payment = frappe.get_doc({
             "doctype": "Payment Entry", "payment_type": "Pay", "company": first.company, "party_type": "Supplier",
@@ -431,8 +433,10 @@ class NativeTests(unittest.TestCase):
             "reference_no": new("bank-ref"), "reference_date": "2026-12-10",
             "references": [{"reference_doctype": INVOICE, "reference_name": invoice.name, "allocated_amount": share}
                            for invoice, share in shares],
-        }).insert()
-        return payment.submit() if submit else payment
+            "deductions": [{"account": frappe.db.get_value("Company", first.company, "default_expense_account"),
+                            "cost_center": first.items[0].cost_center, "amount": value} for value in deductions],
+        })
+        return payment.insert().submit()
 
     def book(self, account, date, amount, payment=None):
         """A bank transaction. ERPNext itself decides how much of it a linked payment uses."""
@@ -525,6 +529,39 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(self.settled(invoice), (0, 0))
         [booking] = self.bank("booked_transactions", account)
         self.assertEqual(Decimal(booking["amount"]["amount"]), -130)
+
+    def test_a_discounted_payment_counts_with_its_cash(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        self.book(account, "2026-07-30", -98, self.pay(account, 98, [(invoice, 100)], [-2]))
+        self.assertEqual(self.shares(account), [(invoice.billcraft_id, "2026-07-30", -98, -98)])
+
+    def test_each_booking_of_a_discounted_payment_counts_with_its_cash(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        payment = self.pay(account, 98, [(invoice, 100)], [-2])
+        self.book(account, "2026-07-30", -40, payment)
+        self.book(account, "2026-08-02", -58, payment)
+        id = invoice.billcraft_id
+        self.assertEqual(self.shares(account), [(id, "2026-07-30", -40, -40), (id, "2026-08-02", -58, -58)])
+
+    def test_a_fee_in_a_payment_is_not_assigned_to_the_invoice(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        payment = self.pay(account, 103, [(invoice, 100)], [3])
+        booking = self.book(account, "2026-12-11", -103, payment)
+        self.assertEqual(self.shares(account), [(invoice.billcraft_id, "2026-12-11", -100, -100)])
+        booking.reload()
+        booking.remove_payment_entries()
+        self.book(account, "2026-12-12", -40, payment)
+        self.assertEqual(self.shares(account), [])
+
+    def test_a_payment_with_a_fee_and_a_discount_has_no_known_share(self):
+        account, invoice = self.new_bank(), self.posted("100.00")
+        self.book(account, "2026-12-11", -98, self.pay(account, 98, [(invoice, 100)], [3, -5]))
+        self.assertEqual(self.shares(account), [])
+
+    def test_a_discount_for_several_invoices_is_not_split_by_a_guess(self):
+        account, first, second = self.new_bank(), self.posted("100.00"), self.posted("50.00")
+        self.book(account, "2026-12-11", -147, self.pay(account, 147, [(first, 100), (second, 50)], [-3]))
+        self.assertEqual(self.shares(account), [])
 
     def credit(self, invoice, amount, **values):
         from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note

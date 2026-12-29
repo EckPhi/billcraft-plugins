@@ -81,11 +81,16 @@ def payable(line):
     return line.account_id.account_type == "liability_payable"
 
 
+def offsetting(lines):
+    """Discounts and fees together. What each of them changes for a bill is not recorded."""
+    return any(line.balance < 0 for line in lines) and any(line.balance > 0 for line in lines)
+
+
 def payment_matches(statement, partial, outstanding):
     """The bill lines that this booking pays through a payment, with the bank and bill amount of each.
 
-    A booking of the whole payment covers every bill of it. A booking of a part has a certain share only
-    if the payment has one bill in the same currency and nothing else.
+    A booking of the whole payment covers every bill of it. A booking of a part, or a payment with a
+    discount, has a certain share only if the payment has one bill in the same currency and nothing else.
     """
     payment = outstanding.move_id.origin_payment_id
     if not payment or payment.company_id != statement.company_id or payment.move_id.state != "posted":
@@ -97,6 +102,8 @@ def payment_matches(statement, partial, outstanding):
     terms = payment.move_id.line_ids.filtered(payable)
     if len(terms) != 1 or terms.currency_id != bank_currency:
         return []
+    if offsetting(payment.move_id.line_ids - terms - outstanding):
+        return []
     result = []
     for applied, invoice_line in matches(terms):
         value = side_amount(applied, terms, bank_currency)
@@ -105,11 +112,12 @@ def payment_matches(statement, partial, outstanding):
             result.append((invoice_line, value, bill_amount))
     total = abs(_exact(outstanding.amount_currency, bank_currency))
     applied_total = sum(value for _, value, _ in result)
-    if paid == total:
+    if paid == total and applied_total <= total:
         # The payment can have more money than its bills use.
-        return result if applied_total <= paid else []
+        return result
     bills = terms.browse([line.id for line, _, _ in result]).move_id
-    if len(bills) != 1 or bills.currency_id != bank_currency or applied_total != total:
+    # A discount closes more of the bill than the bank paid.
+    if len(bills) != 1 or bills.currency_id != bank_currency or applied_total < total:
         return []
     return [(result[0][0], paid, paid)]
 
@@ -142,8 +150,13 @@ def allocation_facts(statement, *, user_env=None):
                 invoices[bill.id] = bill
                 totals[bill.id][0] += bank_amount * direction
                 totals[bill.id][1] += invoice_amount * direction
-    if sum(abs(bank_amount) for bank_amount, _ in totals.values()) > abs(_exact(statement.amount, currency)):
-        return {}
+    booked = _exact(statement.amount, currency)
+    if sum(abs(bank_amount) for bank_amount, _ in totals.values()) > abs(booked):
+        # With a discount in the booking, only a single bill has a certain share: all of the cash.
+        [bill, *others] = invoices.values()
+        if others or bill.currency_id != currency or offsetting(counterparts.filtered(lambda line: not payable(line))):
+            return {}
+        totals[bill.id] = [booked, booked]
     result = {}
     for invoice, (bank_amount, invoice_amount) in totals.items():
         id = f"{statement.id}-{invoice}"

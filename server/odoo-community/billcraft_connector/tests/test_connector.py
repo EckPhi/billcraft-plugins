@@ -418,6 +418,67 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.book(journal, "2026-12-11", -40, self.outstanding(payment))
         self.assertEqual(self.shares(journal), [])
 
+    def write_off_account(self):
+        return self.env["account.account"].create({
+            "name": "Discounts", "code": f"DIS{self.new('')[1:]}", "account_type": "income_other"})
+
+    def pay_with_difference(self, journal, bills, amount):
+        """A payment that closes the bills. Odoo books the difference on another account."""
+        return self.pay(journal, bills, amount=amount, group_payment=True, payment_difference_handling="reconcile",
+                        writeoff_account_id=self.write_off_account().id)
+
+    def test_a_discounted_payment_counts_with_its_cash(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        payment = self.pay_with_difference(journal, bill, 98)
+        self.assertEqual(bill.amount_residual, 0)
+        self.book(journal, "2026-07-30", -98, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-07-30", "-98.00", "-98.00")])
+
+    def test_each_booking_of_a_discounted_payment_counts_with_its_cash(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        payment = self.pay_with_difference(journal, bill, 98)
+        self.book(journal, "2026-07-30", -40, self.outstanding(payment))
+        self.book(journal, "2026-08-02", -58, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [
+            (bill.id, "2026-07-30", "-40.00", "-40.00"), (bill.id, "2026-08-02", "-58.00", "-58.00")])
+
+    def test_a_discount_for_several_bills_is_not_split_by_a_guess(self):
+        journal, first, second = self.bank_journal(), self.posted_bill("100.00"), self.posted_bill("50.00")
+        payment = self.pay_with_difference(journal, first | second, 147)
+        self.assertEqual((first.amount_residual, second.amount_residual), (0, 0))
+        self.book(journal, "2026-12-11", -147, self.outstanding(payment))
+        self.assertEqual(self.shares(journal), [])
+
+    def book_with_lines(self, journal, amount, bills, *others):
+        """A booking that closes the bills, with further amounts on another account."""
+        statement = self.book(journal, "2026-12-11", amount)
+        liquidity, suspense, _ = statement._seek_for_lines()
+        payable, account = self.payable(bills), self.write_off_account()
+        lines = [(line.account_id, -line.balance) for line in payable] + [(account, value) for value in others]
+        statement.move_id.with_context(skip_account_move_synchronization=True, skip_readonly_check=True,
+                                           force_delete=True).write({"line_ids": [
+            Command.delete(suspense.id), *(Command.create({
+                "name": "Match", "account_id": account.id, "partner_id": self.vendor.id, "balance": value,
+            }) for account, value in lines)]})
+        (payable | statement.line_ids.filtered(lambda line: line.account_id == payable.account_id)).reconcile()
+        self.assertEqual(set(bills.mapped("amount_residual")), {0})
+        return statement
+
+    def test_a_booking_with_a_discount_counts_with_its_cash(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        self.book_with_lines(journal, -98, bill, -2)
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-12-11", "-98.00", "-98.00")])
+
+    def test_a_booking_with_a_fee_and_a_discount_has_no_known_share(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        self.book_with_lines(journal, -98, bill, 3, -5)
+        self.assertEqual(self.shares(journal), [])
+
+    def test_a_booking_with_a_discount_for_several_bills_is_not_split_by_a_guess(self):
+        journal, first, second = self.bank_journal(), self.posted_bill("100.00"), self.posted_bill("50.00")
+        self.book_with_lines(journal, -147, first | second, -3)
+        self.assertEqual(self.shares(journal), [])
+
     def credit(self, bill, amount):
         note = self.env["account.move"].create({
             "move_type": "in_refund", "partner_id": bill.partner_id.id, "invoice_date": "2026-12-05",

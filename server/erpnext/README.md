@@ -121,6 +121,8 @@ reported separately, with its own date and amount.
 | One booking with several Payment Entries | Yes, by the same rules for each of them |
 | One booking with a Payment Entry for several invoices | Yes, if the booking covers the whole payment in the same currency |
 | Several bookings with a Payment Entry for several invoices | No, because ERPNext does not record which booking paid which invoice |
+| A Payment Entry with a discount, write-off or fee | Yes, for one invoice in the same currency, with the amount that the bank paid for it. Several bookings only count if no fee is included |
+| A Payment Entry with a deduction for several invoices, or with both a discount and a fee | No, because the share of each invoice is not recorded |
 | A booking with a Journal Entry, or directly with a Purchase Invoice | No |
 
 If a share is not reported, the payment status of the invoice stays unknown in
@@ -128,8 +130,7 @@ BillCraft. To correct this, undo the match, cancel the voucher, and create one
 Payment Entry for each booking.
 
 Unapplied cash is not
-assigned to an invoice, and vouchers with deductions are omitted when the cash
-contribution cannot be established. A linked, equal offset to an earlier bank
+assigned to an invoice. A linked, equal offset to an earlier bank
 transaction can carry the original booking ID. Reciprocal same-day full
 offsets report both bookings as reversed without asserting their order. Removals use the app's own retraction
 records and start being tracked after the migration.

@@ -108,6 +108,8 @@ reported separately, with its own date and amount.
 | A booking with a whole payment | Yes, for every bill of the payment |
 | Several bookings with a payment of one bill | Yes, if the payment and the bill have the same currency and the bill uses the whole payment |
 | Several bookings with a payment of several bills | No, because Odoo does not record which booking paid which bill |
+| A payment or booking with a discount or write-off | Yes, for one bill in the same currency, with the amount that the bank paid |
+| A discount for several bills, or a discount together with a fee | No, because the share of each bill is not recorded |
 | A booking with a journal entry, or a refund | Not as a payment of a bill |
 
 If a share is not reported, the payment status of the bill stays unknown in
@@ -119,8 +121,8 @@ Resetting a matched bill or payment to draft retracts its allocations. They
 return if it is posted again and Odoo has kept the match.
 
 Posted invoices report the open amount and explicit vendor
-credits. Settlement is omitted if a write-off or discount cannot be attributed
-reliably to the bill.
+credits. A discount or write-off is not reported as a credit. Settlement is
+omitted if a journal entry or an early payment discount reduces the bill.
 
 The connector uses Community's `account` models. The connector tests exercise
 native reconciliation through Odoo's accounting model methods. An interactive
