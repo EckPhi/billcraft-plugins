@@ -12,6 +12,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -130,7 +131,9 @@ class NativeTests(unittest.TestCase):
             booking.submit()
             return booking.billcraft_id
 
-        ids = [add(primary, date) for _ in range(51)]
+        ids = [add(primary, date) for _ in range(101)]
+        cancelled = frappe.get_doc("Bank Transaction", {"billcraft_id": sorted(ids)[49]})
+        cancelled.cancel()
         add(primary, "2026-12-10")
         add(secondary, date)
         self.commit()
@@ -140,10 +143,21 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(status, 200, first)
         self.assertEqual(len(first["items"]), 50)
         self.assertTrue(first["next_cursor"])
-        status, second = send("booked_transactions", {**query, "cursor": first["next_cursor"]})
-        self.assertEqual(status, 200, second)
-        self.assertIsNone(second["next_cursor"])
-        self.assertCountEqual([row["id"] for row in first["items"] + second["items"]], ids)
+        from datetime import date as calendar_date
+
+        from billcraft_connector import bank
+
+        day = calendar_date.fromisoformat(date)
+        with patch.object(bank, "booking_fact", wraps=bank.booking_fact) as expanded:
+            second = bank.page(company, primary.name, day, day, first["next_cursor"], allocations=False)
+            self.assertEqual(expanded.call_count, 50)
+            expanded.reset_mock()
+            third = bank.page(company, primary.name, day, day, second["next_cursor"], allocations=False)
+            self.assertEqual(expanded.call_count, 1)
+        self.assertIsNone(third["next_cursor"])
+        items = first["items"] + second["items"] + third["items"]
+        self.assertCountEqual([row["id"] for row in items], ids)
+        self.assertEqual([row["id"] for row in items if row["status"] == "retracted"], [cancelled.billcraft_id])
 
     def test_bank_allocation_excludes_a_deduction(self):
         from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry

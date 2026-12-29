@@ -9,6 +9,7 @@
   "account",
   "kind",
   "booking_date",
+  "booking_id",
   "payload"
  ],
  "fields": [
@@ -43,6 +44,13 @@
    "reqd": 1,
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "booking_id",
+   "fieldtype": "Data",
+   "label": "Booking ID",
+   "reqd": 1,
+   "read_only": 1
   },
   {
    "fieldname": "payload",

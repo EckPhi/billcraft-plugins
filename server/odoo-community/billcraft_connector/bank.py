@@ -172,43 +172,99 @@ def settlement(bill):
     return {"open": _money(bill.amount_residual, currency), "credited": _money(credited, currency)}
 
 
-def page(env, journal, start, end, cursor, *, allocations):
-    company = env.company.id
-    kind = "allocation" if allocations else "bank_transaction"
-    saved = env[RETRACTION].sudo().search([
-        ("company_id", "=", company), ("journal_number", "=", journal.id),
-        ("kind", "=", kind), ("booking_date", ">=", start), ("booking_date", "<=", end),
-    ])
+def read_position(cursor, start, end, allocations):
+    if not cursor:
+        return None
+    try:
+        day, booking, fact = cursor.split(",")
+        day, booking = date.fromisoformat(day), records.number(booking)
+        if not start <= day <= end or not booking:
+            raise ValueError
+        if fact:
+            parent, separator, invoice = fact.partition("-")
+            if not allocations or not separator or records.number(parent) != booking or not records.number(invoice):
+                raise ValueError
+    except ValueError:
+        raise BadRequest("The cursor is invalid.") from None
+    return day, booking, fact
+
+
+def saved_booking_keys(env, journal, kind, start, end, position):
+    params = [env.company.id, journal.id, kind, start, end]
+    after = ""
+    if position:
+        day, booking, fact = position
+        comparator = ">=" if fact else ">"
+        after = f"AND (booking_date, booking_number) {comparator} (%s, %s)"
+        params.extend([day, booking])
+    env.cr.execute(
+        f"""SELECT DISTINCT booking_date, booking_number FROM billcraft_bank_retraction
+            WHERE company_id = %s AND journal_number = %s AND kind = %s AND booking_date BETWEEN %s AND %s
+            {after} ORDER BY booking_date, booking_number LIMIT %s""",
+        [*params, PAGE_SIZE + 1],
+    )
+    return set(env.cr.fetchall())
+
+
+def live_bookings(env, journal, start, end, position):
+    domain = [
+        ("company_id", "=", env.company.id), ("journal_id", "=", journal.id), ("state", "=", "posted"),
+        ("date", ">=", start), ("date", "<=", end),
+    ]
+    if position:
+        day, booking, fact = position
+        domain.extend(["|", ("date", ">", day), "&", ("date", "=", day), ("id", ">=" if fact else ">", booking)])
+    return {(line.date, line.id): line
+            for line in env[STATEMENT].sudo().search(domain, order="date, id", limit=PAGE_SIZE + 1)}
+
+
+def saved_facts(env, journal, kind, day, booking, after, room):
+    domain = [
+        ("company_id", "=", env.company.id), ("journal_number", "=", journal.id), ("kind", "=", kind),
+        ("booking_date", "=", day), ("booking_number", "=", booking),
+    ]
+    if after:
+        domain.append(("evidence_id", ">", after))
+    rows = env[RETRACTION].sudo().search(domain, order="evidence_id", limit=room + 1)
     items = {}
-    for row in saved:
-        if allocations:
+    for row in rows:
+        if kind == "allocation":
             bill = env["account.move"].browse(records.number(row.payload["invoice"])).exists()
             if bill:
                 bill.check_access("read")
         items[row.evidence_id] = row.payload
-    lines = env[STATEMENT].sudo().search([
-        ("company_id", "=", company), ("journal_id", "=", journal.id), ("state", "=", "posted"),
-        ("date", ">=", start), ("date", "<=", end),
-    ])
-    for line in lines:
-        if allocations:
-            items.update(allocation_facts(line, user_env=env))
-        elif item := booking_fact(line):
-            items[item["id"]] = item
-    if cursor:
-        try:
-            day, id = cursor.split(",", 1)
-            date.fromisoformat(day)
-            ids = id.split("-")
-            if len(ids) != (2 if allocations else 1) or not all(records.number(part) for part in ids):
-                raise ValueError
-        except ValueError:
-            raise BadRequest("The cursor is invalid.") from None
-    selected = sorted((item["booking_date"], id) for id, item in items.items()
-                      if not cursor or f'{item["booking_date"]},{id}' > cursor)
-    page = selected[:PAGE_SIZE]
-    return {"items": [items[id] for _, id in page],
-            "next_cursor": ",".join(page[-1]) if len(selected) > PAGE_SIZE else None}
+    return items
+
+
+def page(env, journal, start, end, cursor, *, allocations):
+    position = read_position(cursor, start, end, allocations)
+    kind = "allocation" if allocations else "bank_transaction"
+    saved = saved_booking_keys(env, journal, kind, start, end, position)
+    live = live_bookings(env, journal, start, end, position)
+    keys = sorted(saved | live.keys())
+    result = []
+    next_cursor = None
+    for index, key in enumerate(keys[:PAGE_SIZE]):
+        day, id = key
+        after = position[2] if position and key == position[:2] else ""
+        room = PAGE_SIZE - len(result)
+        items = saved_facts(env, journal, kind, day, id, after, room) if key in saved else {}
+        if key in live:
+            line = live[key]
+            if allocations:
+                items.update(allocation_facts(line, user_env=env))
+            elif item := booking_fact(line):
+                items[item["id"]] = item
+        ids = sorted(fact for fact in items if fact > after)
+        result.extend(items[fact] for fact in ids[:room])
+        if len(ids) > room:
+            next_cursor = f"{day},{id},{ids[room - 1]}"
+            break
+        if len(result) == PAGE_SIZE or index + 1 == PAGE_SIZE:
+            if index + 1 < len(keys):
+                next_cursor = f"{day},{id},"
+            break
+    return {"items": result, "next_cursor": next_cursor}
 
 
 def affected_statements(move_lines):
@@ -245,11 +301,12 @@ def remember(env, company, journal, kind, fact):
             "provenance": {"provider_status": "odoo_removed", "observed_at": stamp}}
     env.cr.execute(
         """INSERT INTO billcraft_bank_retraction
-           (company_id, journal_number, kind, evidence_id, booking_date, payload,
+           (company_id, journal_number, kind, evidence_id, booking_date, booking_number, payload,
             create_uid, create_date, write_uid, write_date)
-           VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, now() AT TIME ZONE 'UTC', %s, now() AT TIME ZONE 'UTC')
+           VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, now() AT TIME ZONE 'UTC', %s, now() AT TIME ZONE 'UTC')
            ON CONFLICT (kind, evidence_id) DO UPDATE
-           SET booking_date = EXCLUDED.booking_date, payload = EXCLUDED.payload,
+           SET booking_date = EXCLUDED.booking_date, booking_number = EXCLUDED.booking_number, payload = EXCLUDED.payload,
                write_uid = EXCLUDED.write_uid, write_date = EXCLUDED.write_date""",
-        (company, journal, kind, fact["id"], fact["booking_date"], json.dumps(fact), env.uid, env.uid),
+        (company, journal, kind, fact["id"], fact["booking_date"], int(fact.get("transaction", fact["id"])),
+         json.dumps(fact), env.uid, env.uid),
     )

@@ -102,7 +102,11 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         Statement = self.env["account.bank.statement.line"]
         booked = Statement.create([{
             "date": "2026-12-11", "amount": -1, "journal_id": first.id, "payment_ref": f"Bank payment {i}",
-        } for i in range(51)])
+        } for i in range(101)])
+        deleted = booked.sorted("id")[49]
+        ids = booked.ids
+        deleted_id = deleted.id
+        deleted.unlink()
         Statement.create([
             {"date": "2026-12-10", "amount": -1, "journal_id": first.id, "payment_ref": "Outside period"},
             {"date": "2026-12-11", "amount": -1, "journal_id": second.id, "payment_ref": "Other journal"},
@@ -112,10 +116,21 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         first_page = self.call("GET", "booked_transactions", params=params)
         self.assertEqual(len(first_page["items"]), 50)
         self.assertTrue(first_page["next_cursor"])
-        second_page = self.call("GET", "booked_transactions", params={**params, "cursor": first_page["next_cursor"]})
-        self.assertIsNone(second_page["next_cursor"])
-        self.assertCountEqual([row["id"] for row in first_page["items"] + second_page["items"]],
-                              list(map(str, booked.ids)))
+        from datetime import date
+
+        from .. import bank
+
+        day = date.fromisoformat(params["from"])
+        with patch.object(bank, "booking_fact", wraps=bank.booking_fact) as expanded:
+            second = bank.page(self.env, first, day, day, first_page["next_cursor"], allocations=False)
+            self.assertEqual(expanded.call_count, 50)
+            expanded.reset_mock()
+            third = bank.page(self.env, first, day, day, second["next_cursor"], allocations=False)
+            self.assertEqual(expanded.call_count, 1)
+        self.assertIsNone(third["next_cursor"])
+        items = first_page["items"] + second["items"] + third["items"]
+        self.assertCountEqual([row["id"] for row in items], list(map(str, ids)))
+        self.assertEqual([row["id"] for row in items if row["status"] == "retracted"], [str(deleted_id)])
 
     def test_bank_statement_payment_can_be_retracted_and_matched_again(self):
         bill = self.create_bill()

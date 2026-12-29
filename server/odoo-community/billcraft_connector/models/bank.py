@@ -14,7 +14,9 @@ class BankRetraction(models.Model):
     kind = fields.Selection([("allocation", "Allocation"), ("bank_transaction", "Booking")], required=True)
     evidence_id = fields.Char(required=True)
     booking_date = fields.Date(required=True, index=True)
+    booking_number = fields.Integer(required=True)
     payload = fields.Json(required=True)
+    _booking_window = models.Index("(company_id, journal_number, kind, booking_date, booking_number)")
     _evidence_unique = models.Constraint("UNIQUE(kind, evidence_id)", "This bank fact is already recorded.")
 
 

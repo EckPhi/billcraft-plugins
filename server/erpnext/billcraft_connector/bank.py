@@ -54,12 +54,41 @@ def fact(id, booking, state, source, **fields):
     return {**value, "revision": purchase_invoices.digest(value), "provenance": provenance}
 
 
-def bookings_of(company, account, start, end):
-    return frappe.get_list(
-        BOOKING,
-        filters={"company": company, "bank_account": account, "date": ["between", [start, end]], "docstatus": 1},
-        pluck="name", limit_page_length=0,
+def live_booking_keys(company, account, start, end, position):
+    """Fetch bounded live keys through Frappe's permission-filtered list API."""
+    filters = [["company", "=", company], ["bank_account", "=", account], ["docstatus", "=", 1]]
+    rows = []
+
+    def read(extra):
+        rows.extend(frappe.get_list(
+            BOOKING, filters=[*filters, *extra], fields=["name", "date", "billcraft_id"],
+            order_by="date asc, billcraft_id asc", limit_page_length=PAGE_SIZE + 1 - len(rows),
+        ))
+
+    if position:
+        day, booking, fact = position
+        read([["date", "=", day], ["billcraft_id", ">=" if fact else ">", booking]])
+        if len(rows) <= PAGE_SIZE:
+            read([["date", ">", day], ["date", "<=", end]])
+    else:
+        read([["date", "between", [start, end]]])
+    return {(str(row.date), row.billcraft_id): row.name for row in rows}
+
+
+def saved_booking_keys(company, account, kind, start, end, position):
+    filters = ["company = %s", "account = %s", "kind = %s", "booking_date between %s and %s"]
+    values = [company, account, kind, start, end]
+    if position:
+        day, booking, fact = position
+        comparator = ">=" if fact else ">"
+        filters.append(f"(booking_date > %s or (booking_date = %s and booking_id {comparator} %s))")
+        values.extend([day, day, booking])
+    rows = frappe.db.sql(
+        f"""select distinct booking_date, booking_id from `tabBillCraft Bank Retraction`
+            where {' and '.join(filters)} order by booking_date, booking_id limit %s""",
+        [*values, PAGE_SIZE + 1],
     )
+    return {(str(day), booking) for day, booking in rows}
 
 
 def bank_id(doctype, name):
@@ -194,46 +223,71 @@ def allocation_facts(booking, *, check_access=False):
     return result
 
 
+def read_position(cursor, start, end, allocations):
+    if not cursor:
+        return None
+    try:
+        day, booking, fact = cursor.split(",")
+        if not start <= date.fromisoformat(day) <= end or booking != str(UUID(booking)):
+            raise ValueError
+        if fact and (not allocations or len(fact) != 64 or any(c not in "0123456789abcdef" for c in fact)):
+            raise ValueError
+    except ValueError:
+        raise Refused(400, "The cursor is invalid.") from None
+    return day, booking, fact
+
+
+def saved_facts(company, account, kind, day, booking, after, room):
+    items = {}
+    filters = {"company": company, "account": account, "kind": kind, "booking_date": day, "booking_id": booking}
+    if after:
+        filters["name"] = [">", f"{kind}-{after}"]
+    for payload in frappe.get_all(RETRACTION, filters=filters, order_by="name",
+                                  pluck="payload", limit_page_length=room + 1):
+        item = json.loads(payload)
+        if kind == "allocation":
+            invoice = frappe.db.get_value(INVOICE, {"billcraft_id": item["invoice"], "company": company})
+            if invoice:
+                frappe.get_doc(INVOICE, invoice).check_permission("read")
+        items[item["id"]] = item
+    return items
+
+
 def page(company, account, start, end, cursor, *, allocations):
     frappe.has_permission(BOOKING, "read", throw=True)
     if allocations:
         frappe.has_permission(PAYMENT, "read", throw=True)
         frappe.has_permission(INVOICE, "read", throw=True)
-    items = {}
+    position = read_position(cursor, start, end, allocations)
     kind = "allocation" if allocations else "bank_transaction"
     account_id = bank_id(ACCOUNT, account)
-    for saved in frappe.get_all(RETRACTION, filters={
-        "company": company, "account": account_id, "kind": kind, "booking_date": ["between", [start, end]],
-    }, pluck="payload", limit_page_length=0):
-        item = json.loads(saved)
-        if allocations:
-            invoice = frappe.db.get_value(INVOICE, {"billcraft_id": item["invoice"], "company": company})
-            if invoice:
-                frappe.get_doc(INVOICE, invoice).check_permission("read")
-        items[item["id"]] = item
-    for name in bookings_of(company, account, start, end):
-        booking = frappe.get_doc(BOOKING, name)
-        booking.check_permission("read")
-        if allocations:
-            items.update(allocation_facts(booking, check_access=True))
-        elif item := booking_fact(booking):
-            items[item["id"]] = item
-    if cursor:
-        try:
-            day, id = cursor.split(",", 1)
-            date.fromisoformat(day)
+    live = live_booking_keys(company, account, start, end, position)
+    saved = saved_booking_keys(company, account_id, kind, start, end, position)
+    keys = sorted(live.keys() | saved)
+    result = []
+    next_cursor = None
+    for index, key in enumerate(keys[:PAGE_SIZE]):
+        day, id = key
+        after = position[2] if position and key == position[:2] else ""
+        room = PAGE_SIZE - len(result)
+        items = saved_facts(company, account_id, kind, day, id, after, room) if key in saved else {}
+        if key in live:
+            booking = frappe.get_doc(BOOKING, live[key])
+            booking.check_permission("read")
             if allocations:
-                if len(id) != 64 or any(character not in "0123456789abcdef" for character in id):
-                    raise ValueError
-            else:
-                UUID(id)
-        except ValueError:
-            raise Refused(400, "The cursor is invalid.") from None
-    selected = sorted((item["booking_date"], id) for id, item in items.items()
-                      if not cursor or f'{item["booking_date"]},{id}' > cursor)
-    page = selected[:PAGE_SIZE]
-    return {"items": [items[id] for _, id in page],
-            "next_cursor": ",".join(page[-1]) if len(selected) > PAGE_SIZE else None}
+                items.update(allocation_facts(booking, check_access=True))
+            elif item := booking_fact(booking):
+                items[item["id"]] = item
+        ids = sorted(fact for fact in items if fact > after)
+        result.extend(items[fact] for fact in ids[:room])
+        if len(ids) > room:
+            next_cursor = f"{day},{id},{ids[room - 1]}"
+            break
+        if len(result) == PAGE_SIZE or index + 1 == PAGE_SIZE:
+            if index + 1 < len(keys):
+                next_cursor = f"{day},{id},"
+            break
+    return {"items": result, "next_cursor": next_cursor}
 
 
 def remember_removed(booking, before, after, kind):
@@ -246,12 +300,12 @@ def remember_removed(booking, before, after, kind):
         name = f"{kind}-{id}"
         frappe.db.sql(
             """insert into `tabBillCraft Bank Retraction`
-               (name, company, account, kind, booking_date, payload, creation, modified, owner, modified_by)
-               values (%s, %s, %s, %s, %s, %s, now(), now(), %s, %s)
+               (name, company, account, kind, booking_date, booking_id, payload, creation, modified, owner, modified_by)
+               values (%s, %s, %s, %s, %s, %s, %s, now(), now(), %s, %s)
                on duplicate key update
-                   booking_date = values(booking_date), payload = values(payload),
+                   booking_date = values(booking_date), booking_id = values(booking_id), payload = values(payload),
                    modified = values(modified), modified_by = values(modified_by)""",
-            (name, booking.company, account, kind, item["booking_date"], json.dumps(item),
+            (name, booking.company, account, kind, item["booking_date"], item.get("transaction", id), json.dumps(item),
              frappe.session.user, frappe.session.user),
         )
 

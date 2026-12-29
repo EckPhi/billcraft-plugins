@@ -121,7 +121,8 @@ Bank-capable connector releases grant three dedicated GET endpoints. All take
 `company`, `account`, `from`, and `through`. The two record endpoints also
 take an optional opaque `cursor`. Dates are ISO calendar dates and the window is
 inclusive. An account ID comes from `search` with `kind=bank_account`. Validate
-company and account access for each call.
+company and account access for each call. Continue while `next_cursor` is set, even
+if a batch contains no matching allocations.
 
 - `booked_transactions` returns `{items, next_cursor}`. A row has `id`,
   `revision`, `booking_date`, exact signed `amount`, `status`, and

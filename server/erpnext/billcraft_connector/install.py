@@ -43,3 +43,13 @@ def prepare():
     for doctype in IDENTIFIED:
         # One statement also handles large tables, and leaves `modified` alone.
         frappe.db.sql(f"update `tab{doctype}` set billcraft_id = uuid() where ifnull(billcraft_id, '') = ''")
+
+    frappe.db.sql(
+        """update `tabBillCraft Bank Retraction`
+           set booking_id = json_unquote(coalesce(json_extract(payload, '$.transaction'), json_extract(payload, '$.id')))
+           where ifnull(booking_id, '') = ''"""
+    )
+    frappe.db.add_index("BillCraft Bank Retraction", ["company", "account", "kind", "booking_date", "booking_id"],
+                        "billcraft_retraction_window")
+    frappe.db.add_index("Bank Transaction", ["company", "bank_account", "docstatus", "date", "billcraft_id"],
+                        "billcraft_booking_window")
