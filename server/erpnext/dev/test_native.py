@@ -145,6 +145,59 @@ class NativeTests(unittest.TestCase):
         self.assertIsNone(second["next_cursor"])
         self.assertCountEqual([row["id"] for row in first["items"] + second["items"]], ids)
 
+    def test_bank_allocation_excludes_a_deduction(self):
+        from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+        _, sent = self.create(total=money("100.00"))
+        admin.post(sent["id"])
+        invoice = self.doc(sent)
+        account = admin.create_bank_account(invoice.company, new("Deduction Bank"))
+        payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
+        payment.reference_no = new("bank-ref")
+        payment.reference_date = "2026-12-11"
+        payment.paid_amount = payment.received_amount = 90
+        expense = frappe.db.get_value("Company", invoice.company, "default_expense_account")
+        payment.append("deductions", {"account": expense, "amount": 10, "cost_center": invoice.items[0].cost_center})
+        payment.insert().submit()
+        self.assertEqual(payment.references[0].allocated_amount, 100)
+        self.assertEqual(self.bank_allocations(account, payment, "EUR", 90), [])
+
+    def test_bank_allocation_preserves_full_cross_currency_amounts(self):
+        from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+        _, sent = self.create(total=money("100.00"))
+        admin.post(sent["id"])
+        invoice = self.doc(sent)
+        account = admin.create_bank_account(invoice.company, new("USD Bank"), currency="USD")
+        admin.insert("Currency Exchange", date="2026-01-01", from_currency="USD", to_currency="EUR",
+                     exchange_rate=0.8, for_buying=1)
+        payment = get_payment_entry(INVOICE, invoice.name, bank_account=account.account)
+        payment.reference_no = new("bank-ref")
+        payment.reference_date = "2026-12-11"
+        payment.paid_amount, payment.received_amount = 125, 100
+        payment.source_exchange_rate, payment.target_exchange_rate = 0.8, 1
+        payment.insert().submit()
+        [allocation] = self.bank_allocations(account, payment, "USD", 125)
+        self.assertEqual(allocation["invoice"], sent["id"])
+        self.assertEqual(allocation["bank_amount"]["currency"], "USD")
+        self.assertEqual(Decimal(allocation["bank_amount"]["amount"]), Decimal("-125"))
+        self.assertEqual(allocation["invoice_amount"]["currency"], "EUR")
+        self.assertEqual(Decimal(allocation["invoice_amount"]["amount"]), Decimal("-100"))
+
+    def bank_allocations(self, account, payment, currency, withdrawal):
+        date = "2026-12-11"
+        booking = admin.insert("Bank Transaction", bank_account=account.name, date=date,
+                               currency=currency, withdrawal=withdrawal)
+        booking.submit()
+        booking.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name,
+                                           "allocated_amount": 0})
+        booking.save()
+        self.commit()
+        status, reply = send("confirmed_allocations", {"company": payment.company, "account": account.billcraft_id,
+                                                      "from": date, "through": date})
+        self.assertEqual(status, 200, reply)
+        return reply["items"]
+
     def test_booked_payment_can_be_retracted_and_matched_again(self):
         from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 

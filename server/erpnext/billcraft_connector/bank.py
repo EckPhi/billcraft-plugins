@@ -113,6 +113,10 @@ def payment_pairs(booking, link, payment, signed_bank_amount):
     receiving = payment.payment_type == "Receive" and payment.paid_to == bank_ledger and signed_bank_amount > 0
     if not (paying or receiving):
         return []
+    bank_currency = payment.paid_from_account_currency if paying else payment.paid_to_account_currency
+    if bank_currency != booking.currency or any(amount(row.amount) for row in payment.deductions):
+        # A deduction can change the invoice amount independently of what the bank transferred.
+        return []
     total = amount(payment.paid_amount if paying else payment.received_amount)
     allocated = amount(link.allocated_amount)
     if not 0 < allocated <= total:

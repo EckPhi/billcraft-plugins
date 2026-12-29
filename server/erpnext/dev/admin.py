@@ -147,10 +147,10 @@ def rename_vendor(id, label):
 
 
 
-def create_bank_account(company, name):
+def create_bank_account(company, name, currency="EUR"):
     parent = frappe.db.get_value("Account", {"company": company, "root_type": "Asset", "is_group": 1})
     ledger = insert("Account", account_name=name, company=company, parent_account=parent,
-                    account_type="Bank", account_currency="EUR").name
+                    account_type="Bank", account_currency=currency).name
     bank = "Example Test Bank"
     if not frappe.db.exists("Bank", bank):
         insert("Bank", bank_name=bank)
