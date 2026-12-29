@@ -139,9 +139,25 @@ def booking_fact(booking):
     )
 
 
-def has_cash_deductions(rows, cross_currency):
+def cash_deductions(rows, cross_currency):
     """Exchange differences reconcile company-currency values without changing the cash amounts."""
-    return any(amount(row.amount) and not (cross_currency and row.is_exchange_gain_loss) for row in rows)
+    amounts = [amount(row.amount) for row in rows if not (cross_currency and row.is_exchange_gain_loss)]
+    return [value for value in amounts if value]
+
+
+def cash_pair(references, deductions, allocated, total, unallocated, currency):
+    """What the bank paid for the only invoice of a payment with a discount, write-off or fee."""
+    if len({row.reference_name for row in references}) != 1 or min(deductions) < 0 < max(deductions):
+        return []
+    # A discount settles more than the bank paid, and a fee less.
+    referenced = sum(amount(row.allocated_amount) for row in references)
+    if unallocated and referenced + unallocated > total:
+        # The unallocated amount could have used some of the cash or the discount.
+        return []
+    cash = min(total, referenced)
+    if allocated != total and cash != total:
+        return []
+    return [(references[0], min(allocated, cash), min(allocated, cash), currency)]
 
 
 def payment_pairs(booking, link, payment, signed_bank_amount):
@@ -155,8 +171,7 @@ def payment_pairs(booking, link, payment, signed_bank_amount):
         return []
     bank_currency = payment.paid_from_account_currency if paying else payment.paid_to_account_currency
     party_currency = payment.paid_to_account_currency if paying else payment.paid_from_account_currency
-    if bank_currency != booking.currency or has_cash_deductions(payment.deductions, bank_currency != party_currency):
-        # A deduction can change the invoice amount independently of what the bank transferred.
+    if bank_currency != booking.currency:
         return []
     total = amount(payment.paid_amount if paying else payment.received_amount)
     allocated = amount(link.allocated_amount)
@@ -166,6 +181,10 @@ def payment_pairs(booking, link, payment, signed_bank_amount):
     if not references or any(row.reference_doctype != INVOICE or amount(row.allocated_amount) <= 0
                              for row in references):
         return []
+    if deductions := cash_deductions(payment.deductions, bank_currency != party_currency):
+        if bank_currency != party_currency:
+            return []
+        return cash_pair(references, deductions, allocated, total, amount(payment.unallocated_amount), party_currency)
     party_amount = amount(payment.received_amount if paying else payment.paid_amount)
     referenced = sum(amount(row.allocated_amount) for row in references)
     if referenced != party_amount:
@@ -392,7 +411,7 @@ def settlement(invoice):
                     PAYMENT, {"name": row.voucher_no, "company": invoice.company},
                     ["paid_from_account_currency", "paid_to_account_currency"],
                 )
-                if not currencies or has_cash_deductions(deductions, currencies[0] != currencies[1]):
+                if not currencies or cash_deductions(deductions, currencies[0] != currencies[1]):
                     return None
             continue
         if (row.voucher_type == "Journal Entry" and row.account_currency == invoice.currency
