@@ -96,6 +96,9 @@ jobs:
         env:
           PACKAGES: ${{ runner.temp }}/billcraft-wasm-catalog/plugins-v2
         run: python3 scripts/test-financial-adapters.py billcraft "$PACKAGES"
+      - name: Upload invoices like the ERP modules
+        if: matrix.billcraft.minimum == ''
+        run: python3 scripts/test-erp-upload.py billcraft/target/release/billcraft
       - uses: actions/upload-artifact@v7
         if: matrix.billcraft.minimum == ''
         with:

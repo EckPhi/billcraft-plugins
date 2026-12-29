@@ -33,7 +33,13 @@ doc_events["Unreconcile Payment"] = {
     "on_submit": "billcraft_connector.bank.after_payment_change",
 }
 doc_events["Purchase Invoice"] = {
+    "before_insert": "billcraft_connector.routing.before_insert",
     "before_validate": "billcraft_connector.mapped_records.keep_id",
+    "validate": "billcraft_connector.routing.validate",
     "before_cancel": "billcraft_connector.bank.before_invoice_cancel",
     "on_cancel": "billcraft_connector.bank.after_payment_change",
 }
+doc_events["Email Account"] = {"validate": "billcraft_connector.routing.check_email_account"}
+
+doctype_js = {"Purchase Invoice": "public/js/purchase_invoice.js"}
+doctype_list_js = {"Purchase Invoice": "public/js/purchase_invoice_list.js"}

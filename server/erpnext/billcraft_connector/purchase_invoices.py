@@ -15,6 +15,7 @@ from frappe.utils.pdf import pdf_contains_js
 
 from billcraft_connector.errors import Refused
 from billcraft_connector.mapped_records import containing, name_of, record_id, supplier_of, url
+from billcraft_connector.routing import FROM_BILLCRAFT
 
 INVOICE = "Purchase Invoice"
 STATES = ("draft", "posted", "cancelled")
@@ -39,6 +40,7 @@ def save_draft(company, draft):
         if frappe.db.get_all(INVOICE, {"company": company, "billcraft_document": document}, limit=1):
             raise Refused(409, "The company already has an invoice for this document.")
         invoice = frappe.new_doc(INVOICE, company=company, billcraft_document=document)
+        invoice.flags.billcraft = FROM_BILLCRAFT
         current = None
     else:
         expected = mapping(draft, "expected")
@@ -360,6 +362,11 @@ def attach(company, document, id, file_name, content):
         if attachment["sha256"] == sha256:
             return attachment
     check_pdf(content)
+    return {"id": store_file(INVOICE, invoice.name, file_name, content).name, "sha256": sha256}
+
+
+def store_file(doctype, name, file_name, content, ignore_permissions=False):
+    """Attach a PDF as a private file that replaces no other."""
     # Frappe checks whether a name is free before it replaces characters, and without a lock.
     # So use a name that is unique and has nothing to replace. File systems limit it in bytes.
     stem = re.sub(r"[^\w .()-]", "_", re.sub(r"\.pdf$", "", file_name, flags=re.IGNORECASE))
@@ -368,16 +375,16 @@ def attach(company, document, id, file_name, content):
         {
             "doctype": "File",
             "file_name": f"{stem}-{uuid.uuid4().hex[:16]}.pdf",
-            "attached_to_doctype": INVOICE,
-            "attached_to_name": invoice.name,
+            "attached_to_doctype": doctype,
+            "attached_to_name": name,
             "is_private": 1,
             "content": content,
         }
-    ).insert()
+    ).insert(ignore_permissions=ignore_permissions)
     # Frappe uses the file of an earlier upload with the same MD5.
-    if stored_digest(file) != sha256:
+    if stored_digest(file) != hashlib.sha256(content).hexdigest():
         raise OSError("The stored file differs from the upload.")
-    return {"id": file.name, "sha256": sha256}
+    return file
 
 
 def stored_digest(file):

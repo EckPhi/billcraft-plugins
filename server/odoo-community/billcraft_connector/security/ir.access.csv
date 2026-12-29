@@ -11,3 +11,8 @@ connector_fiscal_position,BillCraft Connector: read account.fiscal.position,acco
 connector_analytic_account,BillCraft Connector: read account.analytic.account,account.analytic.account,group_connector,r,
 connector_analytic_plan,BillCraft Connector: read account.analytic.plan,account.analytic.plan,group_connector,r,
 connector_partial_reconcile,BillCraft Connector: read account.partial.reconcile,account.partial.reconcile,group_connector,r,
+routing_admin,BillCraft routing: administrators,billcraft.routing,base.group_system,crud,
+upload_invoicing,BillCraft uploads: invoicing reads,billcraft.upload,account.group_account_invoice,r,
+upload_readonly,BillCraft uploads: accountants read,billcraft.upload,account.group_account_readonly,r,
+upload_admin,BillCraft uploads: administrators read and delete,billcraft.upload,base.group_system,rd,
+upload_company_rule,BillCraft uploads: company,billcraft.upload,,crud,"[('company_id', 'in', company_ids)]"

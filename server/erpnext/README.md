@@ -1,7 +1,8 @@
 # BillCraft Connector for ERPNext
 
 A Frappe app that lets [BillCraft](https://github.com/EckPhi/billcraft) create draft Purchase Invoices
-in ERPNext. The [`erpnext`](../../src/erpnext) plugin calls it through the
+in ERPNext. It can also [send all supplier invoices through BillCraft](#route-supplier-invoices-through-billcraft).
+The [`erpnext`](../../src/erpnext) plugin calls it through the
 [ERP server protocol](../../docs/erp-server-protocol.md). It never submits an invoice, registers a
 payment or creates a bank account.
 
@@ -139,6 +140,64 @@ Posted invoice settlement comes from the outstanding amount and explicit
 vendor credits in the payment ledger. When a voucher or deduction cannot be
 classified, settlement is omitted.
 
+## Route supplier invoices through BillCraft
+
+An invoice that is only entered in ERPNext never appears in BillCraft, so it is missing from its review, tags
+and exports. This optional setting prevents that. It applies to one company and is off by default.
+
+1. In BillCraft, open **Settings → Server → Automation credentials**. Create a credential for the
+   organization of this company with only the scope `upload`.
+2. In ERPNext, open **BillCraft Routing** as a System Manager and add the company, BillCraft's address and the
+   credential. The address must use HTTPS. HTTP only works for a server on the same computer.
+3. Save, select **Check Connection**, and then turn the setting on.
+
+The ERPNext server must be able to reach BillCraft, so this does not work with BillCraft's desktop app.
+To replace a credential, enter the new one and revoke the old one in BillCraft. BillCraft's portable backups
+contain no credentials, so a restored server needs a new one.
+
+### Uploads
+
+ERPNext has no action that turns a PDF into an invoice. The app adds **Upload to BillCraft** to the list of
+purchase invoices. It needs the right to create purchase invoices of the company. Files that somebody attaches
+to an existing invoice are not sent.
+
+- Only PDFs up to 20 MiB are accepted, one or more at a time. ERPNext also refuses PDFs that contain scripts
+  or that it cannot read. Upload these in BillCraft. The site and the web server must allow 20 MiB.
+- The file goes to BillCraft's inbox, without an automatic export and without an invoice in ERPNext. The draft
+  appears after the review, if BillCraft sends invoices to ERPNext.
+- **BillCraft Upload** lists every file with its result: accepted, already in BillCraft, or failed with the
+  reason. ERPNext keeps the file, and **Try Again** sends a failed one again. This never creates a second
+  invoice in BillCraft, because it recognises the same PDF.
+- BillCraft also counts ignored and deleted invoices as **already in BillCraft**. Look there if you cannot
+  find the invoice.
+
+### New purchase invoices
+
+ERPNext refuses new purchase invoices of the company, with a link to BillCraft. Existing invoices do not change.
+
+| Way | With the setting on |
+| --- | --- |
+| Manual entry, duplicate, data import, API | Refused |
+| From a purchase order, purchase receipt or supplier quotation, also in the supplier portal | Refused. Open the draft from BillCraft, and use **Get Items From** there |
+| Opening Invoice Creation Tool, Import Supplier Invoice | Refused |
+| Changing a return to an invoice, or moving an invoice to this company | Refused |
+| Drafts from BillCraft | Allowed |
+| Returns and debit notes, amendments of cancelled invoices, changes to existing invoices | Allowed |
+| Auto Repeat and Subscription | Allowed, but BillCraft does not see these invoices |
+| Invoice for a sales invoice of another company in ERPNext | Allowed, because there is no supplier's PDF |
+| Email Account that creates purchase invoices | Cannot be combined with the setting, because ERPNext would lose the emails. Suppliers can write to the inbox that BillCraft collects from |
+
+If someone adds lines from an order to a draft, BillCraft treats the draft as edited and no longer updates it by
+itself.
+
+Users with the role **BillCraft Direct Bills** can still create any invoice. Give it only to people who need
+exceptions, for example for opening invoices. The user **Administrator** always has every role.
+
+### Invoices that ERPNext already has
+
+To connect one, upload its PDF to BillCraft and accept it there. Then select **Link to** next to the invoice in
+BillCraft's ERP preview. This changes nothing in ERPNext.
+
 ## Not supported
 
 - Several cost centers on one invoice, and other accounting dimensions
@@ -153,7 +212,7 @@ reply. BillCraft does not send such requests.
 To upgrade, replace `apps/billcraft_connector`, run `bench --site <site> migrate` and restart the bench.
 
 `bench --site <site> uninstall-app billcraft_connector` removes the fields from the forms and deletes the
-request log. Invoices and files stay. The database columns also stay, so records have the same IDs if
+request log, the routing settings and the list of uploads. Send failed uploads before. Invoices and files stay. The database columns also stay, so records have the same IDs if
 you install the app again. Disable the connection in BillCraft first, and finish all transfers.
 
 ## Tests
@@ -168,7 +227,7 @@ python3 server/erpnext/dev/stop.py
 ```
 
 The first script checks the protocol with every ERP. The second one checks what only ERPNext can show, such
-as simultaneous edits, user permissions and rounding. Set `ERPNEXT_VERSION=v16.64.1` and
+as simultaneous edits, user permissions, rounding and the routing of invoices. Set `ERPNEXT_VERSION=v16.64.1` and
 `MARIADB_VERSION=11.8.10` for ERPNext 16.
 
 `scripts/test-erp-transfer.py` sends invoices from BillCraft itself through the adapter to this ERP. It checks

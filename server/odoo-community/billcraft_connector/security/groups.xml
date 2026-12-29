@@ -6,4 +6,9 @@
         <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
         <field name="comment">For the service account that BillCraft signs in with.</field>
     </record>
+    <!-- Not implied by any other group, because it is meant as an exception. -->
+    <record id="group_direct_bills" model="res.groups">
+        <field name="name">BillCraft Direct Bills</field>
+        <field name="comment">Can create vendor bills in Odoo although the company routes them through BillCraft.</field>
+    </record>
 </odoo>

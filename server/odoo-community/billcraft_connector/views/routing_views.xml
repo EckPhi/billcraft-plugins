@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_routing_form" model="ir.ui.view">
+        <field name="name">billcraft.routing.form</field>
+        <field name="model">billcraft.routing</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_check" type="object" string="Check Connection"/>
+                </header>
+                <sheet>
+                    <group>
+                        <field name="company_id" readonly="id"/>
+                        <field name="enabled"/>
+                        <field name="address" placeholder="https://billcraft.example.com" required="enabled"/>
+                        <field name="credential" password="True" required="enabled"/>
+                    </group>
+                    <p class="text-muted">
+                        Uploaded vendor bills go to the BillCraft inbox. New vendor bills can then only come from
+                        BillCraft, except for users in the group BillCraft Direct Bills. Use an automation credential
+                        that belongs to this company's organization in BillCraft and has only the scope upload.
+                    </p>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_routing_list" model="ir.ui.view">
+        <field name="name">billcraft.routing.list</field>
+        <field name="model">billcraft.routing</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="company_id"/>
+                <field name="enabled"/>
+                <field name="address"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_routing" model="ir.actions.act_window">
+        <field name="name">BillCraft Routing</field>
+        <field name="res_model">billcraft.routing</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="view_upload_form" model="ir.ui.view">
+        <field name="name">billcraft.upload.form</field>
+        <field name="model">billcraft.upload</field>
+        <field name="arch" type="xml">
+            <form create="false" edit="false">
+                <header>
+                    <button name="action_retry" type="object" string="Try Again" class="btn-primary"
+                            invisible="state not in ('waiting', 'failed') or not attachment_id"/>
+                    <button name="action_open_billcraft" type="object" string="Open BillCraft"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <group>
+                        <field name="name"/>
+                        <field name="result"/>
+                        <field name="attachment_id" invisible="not attachment_id"/>
+                        <field name="company_id" groups="base.group_multi_company"/>
+                        <field name="source_email" invisible="not source_email"/>
+                        <field name="sent_at"/>
+                        <field name="document" invisible="not document"/>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+    <record id="view_upload_list" model="ir.ui.view">
+        <field name="name">billcraft.upload.list</field>
+        <field name="model">billcraft.upload</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false">
+                <header>
+                    <button name="action_retry" type="object" string="Try Again"/>
+                </header>
+                <field name="create_date"/>
+                <field name="name"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="source_email" optional="show"/>
+                <field name="state" widget="badge" decoration-success="state == 'accepted'"
+                       decoration-info="state == 'duplicate'" decoration-danger="state == 'failed'"/>
+                <field name="result"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_upload_search" model="ir.ui.view">
+        <field name="name">billcraft.upload.search</field>
+        <field name="model">billcraft.upload</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="source_email"/>
+                <filter name="attention" string="Needs Attention" domain="[('state', 'in', ('waiting', 'failed'))]"/>
+            </search>
+        </field>
+    </record>
+    <record id="action_upload" model="ir.actions.act_window">
+        <field name="name">BillCraft Uploads</field>
+        <field name="res_model">billcraft.upload</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="menu_upload" action="action_upload" parent="account.menu_finance_payables" sequence="90"/>
+    <menuitem id="menu_routing" action="action_routing" parent="account.menu_finance_configuration" sequence="90"
+              groups="base.group_system"/>
+</odoo>

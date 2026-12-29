@@ -1,0 +1,26 @@
+{
+ "actions": [],
+ "autoname": "field:company",
+ "creation": "2026-12-29 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["company", "enabled", "address", "credential"],
+ "fields": [
+  {"fieldname": "company", "fieldtype": "Link", "in_list_view": 1, "label": "Company", "options": "Company", "reqd": 1, "set_only_once": 1, "unique": 1},
+  {"default": "0", "description": "Uploaded supplier invoices go to the BillCraft inbox. New purchase invoices can then only come from BillCraft, except for users with the role BillCraft Direct Bills.", "fieldname": "enabled", "fieldtype": "Check", "in_list_view": 1, "label": "Route Supplier Invoices Through BillCraft"},
+  {"description": "For example https://billcraft.example.com", "fieldname": "address", "fieldtype": "Data", "in_list_view": 1, "label": "BillCraft Address", "mandatory_depends_on": "enabled"},
+  {"description": "An automation credential from BillCraft that belongs to this company's organization and has only the scope upload.", "fieldname": "credential", "fieldtype": "Password", "label": "Credential", "length": 4096, "mandatory_depends_on": "enabled"}
+ ],
+ "links": [],
+ "modified": "2026-12-29 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "BillCraft Connector",
+ "name": "BillCraft Routing",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [{"create": 1, "delete": 1, "read": 1, "role": "System Manager", "write": 1}],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

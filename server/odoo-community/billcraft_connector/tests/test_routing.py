@@ -1,0 +1,384 @@
+"""Routing vendor bills through BillCraft, against a server that behaves like BillCraft's upload endpoint."""
+import json
+import threading
+from email.message import EmailMessage
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+
+from odoo import Command
+from odoo.exceptions import AccessError, RedirectWarning, UserError, ValidationError
+from odoo.tests import Form, HttpCase, new_test_user, tagged
+
+from odoo.addons.account.tests.common import AccountTestInvoicingCommon
+
+# Not the class itself, because Odoo would run its tests again.
+from . import test_connector
+
+PDF = b"%PDF-1.7 "
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.server.requests.append(self.path)
+        status, reply = self.answer(body)
+        content = json.dumps(reply).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def answer(self, body):
+        if self.headers["Authorization"].removeprefix("Bearer ") not in self.server.credentials:
+            return 401, {}
+        if self.server.status:
+            return self.server.status, {}
+        if b"%PDF-" not in body:
+            return 400, {}
+        file = body[body.index(b"%PDF-"):body.rindex(b"\r\n--")]
+        duplicate = file in self.server.files
+        if not duplicate:
+            self.server.files.append(file)
+        return 200, {"id": f"doc-{self.server.files.index(file)}", "duplicate": duplicate, "status": "pending"}
+
+    def log_message(self, *args):
+        pass
+
+
+@tagged("post_install", "-at_install")
+class TestRouting(AccountTestInvoicingCommon, HttpCase):
+    _user = test_connector.TestConnector.__dict__["_user"]
+    _key = test_connector.TestConnector.__dict__["_key"]
+    new = test_connector.TestConnector.__dict__["new"]
+    call, money = test_connector.TestConnector.call, test_connector.TestConnector.money
+    draft, send = test_connector.TestConnector.draft, test_connector.TestConnector.send
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.count = 0
+        cls.company = cls.env.company
+        cls.other_company = cls.setup_other_company()["company"]
+        cls.key = cls._key(cls._user("billcraft", "billcraft_connector.group_connector"))
+        cls.vendor = cls.env["res.partner"].create({"name": "Vendor", "is_company": True, "email": "vendor@example.com"})
+        cls.person = new_test_user(
+            cls.env, "person", "base.group_user,account.group_account_invoice", company_id=cls.company.id,
+            company_ids=[Command.set((cls.company | cls.other_company).ids)])
+        cls.journal = cls.company_data["default_journal_purchase"]
+
+    def setUp(self):
+        super().setUp()
+        self.billcraft = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.billcraft.credentials, self.billcraft.files = {"bc_test"}, []
+        self.billcraft.requests, self.billcraft.status = [], None
+        threading.Thread(target=self.billcraft.serve_forever, daemon=True).start()
+        self.addCleanup(self.billcraft.server_close)
+        self.addCleanup(self.billcraft.shutdown)
+        self.address = f"http://127.0.0.1:{self.billcraft.server_port}"
+        # Odoo's tests share one transaction.
+        self.startPatcher(patch.object(self.env.cr, "commit", self.env.cr.flush))
+
+    def route(self, company=None, **values):
+        return self.env["billcraft.routing"].create({
+            "company_id": (company or self.company).id, "enabled": True, "address": self.address,
+            "credential": "bc_test", **values})
+
+    def moves(self, **context):
+        return self.env["account.move"].with_user(self.person).with_context(**context)
+
+    def values(self, **values):
+        return {"move_type": "in_invoice", "partner_id": self.vendor.id, "invoice_date": "2026-12-01",
+                "invoice_line_ids": [Command.create({"name": "Test", "price_unit": 10, "tax_ids": []})], **values}
+
+    def assert_refused(self, action):
+        count = self.env["account.move"].search_count([])
+        with self.assertRaises(RedirectWarning) as caught, self.env.cr.savepoint():
+            action()
+        message, link, _button, _context = caught.exception.args
+        self.assertIn("go through BillCraft", message)
+        self.assertEqual(link["url"], self.address + "/#/inbox")
+        self.env.invalidate_all()
+        self.assertEqual(self.env["account.move"].search_count([]), count)
+
+    def upload(self, *contents, user=None, journal=None, **context):
+        user = user or self.person
+        files = self.env["ir.attachment"].with_user(user).create([
+            {"name": f"bill-{number}.pdf", "raw": content} for number, content in enumerate(contents)])
+        journals = self.env["account.journal"].with_user(user).with_context(
+            **(context or {"default_move_type": "in_invoice"}))
+        return journals.browse(journal and journal.id).create_document_from_attachment(files.ids)
+
+    def uploads(self):
+        return self.env["billcraft.upload"].search([], order="id")
+
+    def run_cron(self):
+        self.env["billcraft.upload"]._cron_send()
+
+    # New bills
+
+    def test_nothing_changes_while_the_setting_is_off(self):
+        self.route(enabled=False)
+        bill = self.moves().create(self.values())
+        bill.copy()
+        action = self.upload(PDF)
+        self.assertEqual(action["res_model"], "account.move")
+        self.assertTrue(self.send(self.draft()))
+        self.assertFalse(self.uploads())
+        self.assertEqual(self.billcraft.requests, [])
+
+    def test_manual_bills_and_copies_are_refused(self):
+        existing = self.moves().create(self.values())
+        self.route()
+        self.assert_refused(lambda: self.moves().create(self.values()))
+        self.assert_refused(lambda: self.moves(default_move_type="in_invoice").create({}))
+        self.assert_refused(existing.copy)
+        # A request can send any field and context.
+        self.assert_refused(lambda: self.moves(billcraft_allowed=True).create(self.values()))
+        existing.ref = "Changed"
+        existing.action_post()
+        self.assertEqual(existing.state, "posted")
+
+    def test_the_form_says_it_before_somebody_fills_it_in(self):
+        self.assertFalse(Form(self.moves(default_move_type="in_invoice")).billcraft_routed)
+        self.route()
+        self.assertTrue(Form(self.moves(default_move_type="in_invoice")).billcraft_routed)
+        self.assertFalse(Form(self.moves(default_move_type="in_refund")).billcraft_routed)
+
+    def test_imports_are_refused_with_the_address(self):
+        self.route()
+        result = self.moves(import_file=True).load(
+            ["move_type", "partner_id/.id", "invoice_date"], [["in_invoice", str(self.vendor.id), "2026-12-01"]])
+        self.assertFalse(result["ids"])
+        self.assertIn(self.address + "/#/inbox", str(result["messages"]))
+
+    def test_drafts_from_billcraft_are_allowed(self):
+        self.route()
+        draft = self.draft()
+        bill = self.send(draft)
+        sent = self.call("GET", "invoice", params={"company": draft["company"], "id": str(bill.id)})["invoice"]
+        expected = {"id": sent["id"], "revision": sent["revision"]}
+        self.assertEqual(self.send({**draft, "expected": expected, "total": self.money("99.00")}), bill)
+        self.assertEqual(bill.amount_total, 99)
+
+    def test_other_documents_are_allowed(self):
+        self.route()
+        for move_type in ("in_refund", "in_receipt", "out_invoice"):
+            self.moves().create(self.values(move_type=move_type))
+
+    def test_credit_notes_cannot_become_bills(self):
+        self.route()
+        credit = self.moves().create(self.values(move_type="in_refund"))
+        self.assert_refused(credit.action_switch_move_type)
+
+    def test_a_posted_bill_can_be_replaced_and_credited(self):
+        bills = self.moves().create([self.values(), self.values()])
+        bills.action_post()
+        self.route()
+        for bill, method, types in zip(
+            bills, ("refund_moves", "modify_moves"), (["in_refund"], ["in_refund", "in_invoice"]), strict=True,
+        ):
+            known = self.env["account.move"].search([])
+            wizard = self.env["account.move.reversal"].with_user(self.person).with_context(
+                active_model="account.move", active_ids=bill.ids).create({"journal_id": bill.journal_id.id})
+            getattr(wizard, method)()
+            self.assertCountEqual((self.env["account.move"].search([]) - known).mapped("move_type"), types)
+
+    def test_recurring_bills_continue(self):
+        bill = self.moves().create(self.values(auto_post="monthly"))
+        self.route()
+        bill.action_post()
+        following = self.env["account.move"].search([("auto_post_origin_id", "=", bill.id), ("id", "!=", bill.id)])
+        self.assertEqual((len(following), following.move_type), (1, "in_invoice"))
+
+    def test_the_group_permits_direct_bills(self):
+        self.route()
+        self.person.group_ids += self.env.ref("billcraft_connector.group_direct_bills")
+        self.assertTrue(self.moves().create(self.values()))
+        self.assertFalse(Form(self.moves(default_move_type="in_invoice")).billcraft_routed)
+
+    def test_companies_have_their_own_setting(self):
+        self.route()
+        both = {"allowed_company_ids": (self.company | self.other_company).ids}
+        other_journal = self.env["account.journal"].search([
+            ("company_id", "=", self.other_company.id), ("type", "=", "purchase")], limit=1)
+        bill = self.moves(**both).create({
+            "move_type": "in_invoice", "journal_id": other_journal.id, "company_id": self.other_company.id})
+        self.assertEqual(bill.company_id, self.other_company)
+        self.assert_refused(lambda: bill.write({"company_id": self.company.id, "journal_id": self.journal.id}))
+        action = self.upload(PDF, journal=other_journal, default_move_type="in_invoice", **both)
+        self.assertEqual(action["res_model"], "account.move")
+        self.assertEqual(self.upload(PDF, journal=self.journal, **both)["res_model"], "billcraft.upload")
+
+    # These modules are not installed in the tests of the connector itself.
+
+    def test_bills_from_purchase_orders_are_refused(self):
+        if "purchase.order" not in self.env:
+            self.skipTest("Needs the module purchase")
+        order = self.env["purchase.order"].create({"partner_id": self.vendor.id, "order_line": [
+            Command.create({"product_id": self.product_a.id, "product_qty": 1, "price_unit": 10})]})
+        order.button_confirm()
+        order.order_line.qty_received = 1
+        self.person.group_ids += self.env.ref("purchase.group_purchase_user")
+        self.route()
+        self.assert_refused(order.with_user(self.person).action_create_invoice)
+        self.env["billcraft.routing"].search([]).enabled = False
+        order.with_user(self.person).action_create_invoice()
+        self.assertTrue(order.invoice_ids)
+
+    def test_peppol_bills_are_allowed(self):
+        if "peppol_message_uuid" not in self.env["account.move"]._fields:
+            self.skipTest("Needs the module account_peppol")
+        self.route()
+        bill = self.moves().create(self.values(peppol_message_uuid="uuid"))
+        self.assert_refused(bill.copy)
+
+    # Uploads
+
+    def test_uploads_reach_the_inbox_and_create_no_bill(self):
+        self.route()
+        count = self.env["account.move"].search_count([])
+        action = self.upload(PDF + b"one", PDF + b"two")
+        self.assertEqual(action["res_model"], "billcraft.upload")
+        uploads = self.uploads()
+        self.assertEqual(uploads.mapped("state"), ["accepted"] * 2)
+        self.assertEqual(uploads.mapped("document"), ["doc-0", "doc-1"])
+        self.assertEqual(self.billcraft.files, [PDF + b"one", PDF + b"two"])
+        self.assertEqual(set(self.billcraft.requests), {"/api/documents/upload?mode=scan"})
+        # Without a type, the journal decides, as in Odoo.
+        action = self.upload(PDF + b"one", default_journal_id=self.journal.id)
+        again = self.env["billcraft.upload"].browse(action["res_id"])
+        self.assertEqual((again.state, again.document), ("duplicate", "doc-0"))
+        self.assertEqual(self.env["account.move"].search_count([]), count)
+        # A finished upload is not sent again.
+        again.with_user(self.person).action_retry()
+        self.assertEqual(len(self.billcraft.requests), 3)
+        self.assertEqual(bytes(again.with_user(self.person).attachment_id.raw), PDF + b"one")
+
+    def test_a_failed_upload_keeps_the_file_for_another_attempt(self):
+        routing = self.route(address="http://127.0.0.1:1")
+        self.upload(PDF)
+        upload = self.uploads()
+        self.assertEqual((upload.state, upload.reason), ("failed", "unreachable"))
+        routing.address = self.address
+        self.billcraft.credentials.clear()
+        upload.with_user(self.person).action_retry()
+        self.assertEqual((upload.state, upload.reason), ("failed", "credential"))
+        self.assertIn("rejected the credential", upload.result)
+        # The scheduled action only repeats what can pass by itself.
+        self.billcraft.credentials.add("bc_test")
+        self.run_cron()
+        self.assertEqual(upload.state, "failed")
+        self.billcraft.status = 503
+        upload.with_user(self.person).action_retry()
+        self.billcraft.status = None
+        self.run_cron()
+        self.assertEqual((upload.state, upload.reason), ("accepted", False))
+        self.assertEqual(self.billcraft.files, [PDF])
+
+    def test_the_scheduled_action_continues_after_the_time_of_a_request(self):
+        self.route()
+        with patch("odoo.addons.billcraft_connector.models.billcraft_upload.REQUEST_TIME", -1):
+            self.upload(PDF)
+        self.assertEqual(self.uploads().state, "waiting")
+        self.run_cron()
+        self.assertEqual(self.uploads().state, "accepted")
+
+    def test_unsuitable_files_are_refused_before_anything_is_sent(self):
+        self.route()
+        for content in (b"<Invoice/>", PDF + bytes(20 * 1024 * 1024)):
+            with self.assertRaises(UserError):
+                self.upload(PDF, content)
+        self.assertFalse(self.uploads())
+        self.assertEqual(self.billcraft.requests, [])
+
+    def test_uploads_need_the_right_to_create_bills(self):
+        self.route()
+        reader = self._user("reader", "base.group_user", "account.group_account_readonly")
+        with self.assertRaises(AccessError):
+            self.upload(PDF, user=reader)
+        self.upload(PDF)
+        with self.assertRaises(AccessError):
+            self.uploads().with_user(reader).action_retry()
+        foreign = self._user("foreign", "base.group_user", "account.group_account_invoice")
+        foreign.write({"company_ids": [Command.set(self.other_company.ids)], "company_id": self.other_company.id})
+        self.assertFalse(self.env["billcraft.upload"].with_user(foreign).search([]))
+        with self.assertRaises(AccessError):
+            self.uploads().with_user(foreign).action_retry()
+
+    # Emails
+
+    def email(self, *files, **headers):
+        message = EmailMessage()
+        self.count_mail = getattr(self, "count_mail", 0) + 1
+        for name, value in {"From": "vendor@example.com", "To": self.journal.alias_id.alias_full_name, "Subject": "Bill",
+                            "Message-Id": f"<{self.count_mail}@example.com>", **headers}.items():
+            message[name.replace("_", "-")] = value
+        message.set_content("Please find the bill attached.")
+        for name, content, kind in files:
+            message.add_attachment(content, maintype="application", subtype=kind, filename=name)
+        return self.env["mail.thread"].message_process("account.move", message.as_bytes())
+
+    def prepare_alias(self):
+        domain = self.env["mail.alias.domain"].search([], limit=1) or self.env["mail.alias.domain"].create(
+            {"name": "erp.example.com"})
+        self.journal.company_id.alias_domain_id = domain
+        self.journal.alias_id.write({"alias_name": "vendor-bills", "alias_domain_id": domain.id,
+                                     "alias_contact": "everyone"})
+
+    def test_emailed_pdfs_are_forwarded(self):
+        self.prepare_alias()
+        self.route()
+        count = self.env["account.move"].search_count([])
+        self.email(("one.pdf", PDF + b"one", "pdf"), ("two.pdf", PDF + b"two", "octet-stream"), ("a.xml", b"<a/>", "xml"))
+        uploads = self.uploads()
+        self.assertEqual(uploads.mapped("name"), ["one.pdf", "two.pdf"])
+        self.assertEqual(uploads.mapped("state"), ["waiting"] * 2)
+        self.assertIn("vendor@example.com", uploads[0].source_email)
+        self.assertIn("Please find", str(uploads[0].message_ids.mapped("body")))
+        self.run_cron()
+        self.assertEqual(self.billcraft.files, [PDF + b"one", PDF + b"two"])
+        self.assertEqual(uploads.mapped("state"), ["accepted"] * 2)
+        # An answer in the same conversation.
+        self.email(("three.pdf", PDF + b"three", "pdf"), In_Reply_To="<1@example.com>")
+        self.run_cron()
+        self.assertEqual(self.billcraft.files[-1], PDF + b"three")
+        self.assertEqual(self.env["account.move"].search_count([]), count)
+
+    def test_emails_without_a_pdf_are_kept_for_a_person(self):
+        self.prepare_alias()
+        self.route()
+        self.email(("bill.xml", b"<Invoice/>", "xml"))
+        upload = self.uploads()
+        self.assertEqual((upload.name, upload.state, upload.reason), ("Bill", "failed", "no_pdf"))
+        self.assertIn("bill.xml", upload.message_ids.attachment_ids.mapped("name"))
+        self.run_cron()
+        self.assertEqual(self.billcraft.requests, [])
+
+    def test_emails_create_bills_while_the_setting_is_off(self):
+        self.prepare_alias()
+        count = self.env["account.move"].search_count([])
+        self.email(("one.pdf", PDF, "pdf"))
+        self.assertEqual(self.env["account.move"].search_count([]), count + 1)
+        self.assertFalse(self.uploads())
+
+    # Settings
+
+    def test_only_administrators_can_read_the_settings(self):
+        routing = self.route()
+        for operation in ("read", "write"):
+            with self.assertRaises(AccessError):
+                routing.with_user(self.person).check_access(operation)
+        self.assertNotIn("bc_test", str(self.uploads().fields_get()))
+
+    def test_the_settings_are_checked(self):
+        for values in ({"address": "http://billcraft.example.com"}, {"address": False}, {"credential": False},
+                       {"credential": "a\r\nb"}):
+            with self.subTest(values=values), self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.route(**values)
+        routing = self.route(address=self.address + "/")
+        self.assertEqual(routing.address, self.address)
+        self.assertEqual(routing.action_check()["params"]["type"], "success")
+        self.billcraft.credentials.clear()
+        with self.assertRaises(UserError):
+            routing.action_check()
+        self.assertEqual(self.billcraft.files, [])
