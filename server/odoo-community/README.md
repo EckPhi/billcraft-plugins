@@ -2,7 +2,8 @@
 
 This Odoo module serves the [ERP server protocol](../../docs/erp-server-protocol.md) that BillCraft's
 **Odoo Community** adapter uses. BillCraft can create and update draft vendor bills, attach the original
-PDF, and read bills, vendors and analytic accounts. The module cannot post a bill, register a payment or
+PDF, and read bills, vendors and analytic accounts. It can also
+[send all vendor bills through BillCraft](#route-vendor-bills-through-billcraft). The module cannot post a bill, register a payment or
 create a bank account.
 
 Tested with Odoo Community `20.0-20261215`, PostgreSQL 16.16 and the modules that `account` installs. Other
@@ -144,6 +145,77 @@ and was not yet released for 20.0 in December 2026. See the
 [OCA migration tracker](https://github.com/OCA/account-reconcile/issues/1052).
 The connector was not tested with it.
 
+## Route vendor bills through BillCraft
+
+A bill that is only entered in Odoo never appears in BillCraft, so it is missing from its review, tags and
+exports. This optional setting prevents that. It applies to one company and is off by default. Branches have
+their own setting.
+
+1. In BillCraft, open **Settings → Server → Automation credentials**. Create a credential for the
+   organization of this company with only the scope `upload`.
+2. In Odoo, open **Accounting → Configuration → BillCraft Routing** (**Invoicing** in some installations). You
+   need the rights for the settings and for accounting. Add the company, BillCraft's address and the
+   credential. The address must use HTTPS. HTTP only works for a server on the same computer.
+3. Save, select **Check Connection**, and then turn the setting on.
+
+The Odoo server must be able to reach BillCraft, so this does not work with BillCraft's desktop app. To
+replace a credential, enter the new one and revoke the old one in BillCraft. BillCraft's portable backups contain
+no credentials, so a restored server needs a new one.
+
+### Uploads
+
+These actions send the files to BillCraft's inbox instead of creating bills: **Upload** and dropping files in
+the list of vendor bills and on a purchase journal in the dashboard, and sharing a file with the Odoo app on a
+phone. Files that somebody attaches to an existing bill are not sent, nor are uploads for credit notes.
+
+- Only PDFs up to 20 MiB are accepted. If one file does not fit, nothing is sent. This also applies to electronic
+  invoices without a PDF, such as XRechnung. A PDF with embedded data (ZUGFeRD, Factur-X) is sent as a PDF.
+- There is no automatic export and no bill in Odoo. The draft appears after the review, if BillCraft sends
+  invoices to Odoo.
+- **Vendors → BillCraft Uploads** lists every file with its result: accepted, already in BillCraft, or failed
+  with the reason. Odoo keeps the file, and **Try Again** sends a failed one again. If BillCraft could not be
+  reached, Odoo also repeats this every hour, up to 10 attempts. This never creates a second invoice in
+  BillCraft, because it recognises the same PDF.
+- BillCraft also counts ignored and deleted invoices as **already in BillCraft**. The result says whether the
+  invoice waits in the inbox, was accepted or was ignored. BillCraft does not report that it was deleted, so also
+  look in **Recently Deleted** if you cannot find it.
+
+### Email address for vendor bills
+
+Suppliers can keep using the address of the purchase journal. Each PDF of an email becomes an upload, and the
+email stays with the first one. You can also give suppliers an address that BillCraft collects from.
+
+- An email with attachments but without a PDF creates no bill. It appears as failed in the list of uploads, so check
+  **Needs Attention** there regularly.
+- Odoo itself returns an email without any attachment to the sender, with a note that the invoice is missing. It does
+  not appear in the list.
+- PDFs in answers about older bills are also sent, if the answer goes to the journal's address in To or Cc. If it goes
+  to several journals, Odoo only looks at one of them, and so does the module. The files also stay on the old bill.
+
+### New vendor bills
+
+Odoo refuses new vendor bills of the company, with a link to BillCraft. Existing bills do not change.
+
+| Way | With the setting on |
+| --- | --- |
+| Manual entry, duplicate, import, API | Refused |
+| From purchase orders and receipts, also with an uploaded file | Refused. Open the draft from BillCraft, and choose the order under **Auto-Complete** or match it there |
+| Debit notes (`account_debit_note`) and services of vehicles (`account_fleet`) | Refused |
+| Changing a credit note to a bill, or moving a bill to this company | Refused |
+| Drafts from BillCraft | Allowed |
+| Credit notes, **Reverse and Create Invoice**, changes to existing bills | Allowed |
+| Recurring bills | Allowed, but BillCraft does not see these bills |
+| Purchase receipts, expenses | Allowed, because they are not vendor bills |
+| Electronic invoices that Odoo fetches, by a scheduled action or the button on the journal | Allowed, because they are data that BillCraft cannot read. Only Peppol was tested |
+
+Members of the group **BillCraft Direct Bills** can still create any vendor bill. Add only people who need
+exceptions. Code of other modules that runs with all rights is not restricted either.
+
+### Bills that Odoo already has
+
+To connect one, upload its PDF to BillCraft and accept it there. Then select **Link to** next to the bill in
+BillCraft's ERP preview. This changes nothing in Odoo.
+
 ## Not supported
 
 - Credit notes and receipts. BillCraft neither creates nor finds them.
@@ -166,7 +238,8 @@ person could have entered it. Remove it in Odoo if it is wrong. Once an update h
 removals work as described above.
 
 Uninstalling keeps the bills and attached files, but deletes the values in the **BillCraft** tab, including the
-document IDs, and the replies saved for each key. After a new installation, BillCraft finds the old bills only
+document IDs, the replies saved for each key, the routing settings and the list of uploads.
+Send failed uploads before. After a new installation, BillCraft finds the old bills only
 by their number. Finish or cancel all pending transfers first.
 
 ## Failures

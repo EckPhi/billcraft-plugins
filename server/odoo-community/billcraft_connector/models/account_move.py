@@ -7,7 +7,7 @@ from werkzeug.exceptions import BadRequest, Conflict
 from odoo import Command, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
-from .. import records
+from .. import records, routing
 
 
 def _money(value, currency):
@@ -76,12 +76,72 @@ class AccountMove(models.Model):
         # Checked afterwards, because the values can also come from the context.
         if _is_restricted(self.env) and any(move.state != "draft" or move.auto_post != "no" for move in moves):
             raise AccessError(self.env._("The BillCraft service account can only write draft bills."))
+        moves._billcraft_check_direct()
         return moves
 
     def write(self, vals):
         if _is_restricted(self.env) and {"state", "auto_post", "auto_post_until", "auto_post_origin_id"} & vals.keys():
             raise AccessError(self.env._("The BillCraft service account can only write draft bills."))
-        return super().write(vals)
+        if not {"move_type", "journal_id", "company_id"} & vals.keys():
+            return super().write(vals)
+        # A change must not turn another record into a bill that could not be created.
+        before = {move: (move.move_type, move.company_id) for move in self}
+        result = super().write(vals)
+        self.filtered(lambda move: before[move] != (move.move_type, move.company_id))._billcraft_check_direct()
+        return result
+
+    # Routing vendor bills through BillCraft
+
+    billcraft_routed = fields.Boolean(compute="_compute_billcraft_routed")
+
+    @api.depends("move_type", "company_id")
+    @api.depends_context("uid")
+    def _compute_billcraft_routed(self):
+        """Whether Odoo would refuse this new bill. Shown before somebody fills it in."""
+        for move in self:
+            move.billcraft_routed = (
+                not move._origin and move.move_type == "in_invoice" and not move._billcraft_exempt()
+                and bool(self.env["billcraft.routing"]._billcraft_for(move.company_id)))
+
+    def _billcraft_exempt(self):
+        # Scheduled actions run as the superuser, for example to fetch electronic invoices.
+        return (self.env.su or routing.is_allowed(self.env)
+                or self.env.user.has_group("billcraft_connector.group_direct_bills"))
+
+    def _billcraft_check_direct(self):
+        """Refuses new vendor bills that a person creates without BillCraft."""
+        if self._billcraft_exempt():
+            return
+        for move in self:
+            if move.move_type != "in_invoice":
+                continue
+            if found := self.env["billcraft.routing"]._billcraft_for(move.company_id):
+                found._billcraft_refuse()
+
+    def _copy_recurring_entries(self):
+        return super(AccountMove, routing.allow(self))._copy_recurring_entries()
+
+    @api.model
+    def message_new(self, msg_dict, custom_values=None):
+        """An email to the address of a purchase journal goes to BillCraft instead of becoming a bill."""
+        values = custom_values or {}
+        if values.get("move_type") == "in_invoice":
+            company = (self.env["account.journal"].browse(values.get("journal_id")).company_id
+                       or self.env["res.company"].browse(values.get("company_id")) or self.env.company)
+            if self.env["billcraft.routing"]._billcraft_for(company):
+                return self.env["billcraft.upload"].sudo()._billcraft_receive_email(company, msg_dict)[0]
+        return super().message_new(msg_dict, custom_values=custom_values)
+
+    def message_update(self, msg_dict, update_vals=None):
+        """An answer about an older bill can bring another invoice to the address of a purchase journal."""
+        uploads = self.env["billcraft.upload"].sudo()
+        alias = self.env.context.get("billcraft_alias")
+        if alias and uploads._billcraft_pdfs(msg_dict):
+            journal = self.env["account.journal"].sudo().search(
+                [("type", "=", "purchase"), ("alias_id", "=", alias)], limit=1)
+            if self.env["billcraft.routing"]._billcraft_for(journal.company_id):
+                uploads._billcraft_receive_email(journal.company_id, msg_dict)
+        return super().message_update(msg_dict, update_vals)
 
     # Reading
 
@@ -210,12 +270,12 @@ class AccountMove(models.Model):
             # The unique constraint also refuses a bill that this account or transaction cannot see.
             if self.search_count([*self._billcraft_domain(), ("billcraft_document", "=", draft["document"])]):
                 raise Conflict("The company already has a bill for this document.")
-            bill = self.create({
+            bill = routing.allow(self).create({
                 "move_type": "in_invoice",
                 "company_id": self.env.company.id,
                 "billcraft_document": draft["document"],
                 **self._billcraft_values(draft),
-            })
+            }).with_env(self.env)
         # Check what the database holds, not what was assigned.
         self.env.flush_all()
         self.env.invalidate_all()

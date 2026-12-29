@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="cron_send" model="ir.cron">
+        <field name="name">BillCraft: send vendor bills</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+        <field name="model_id" ref="model_billcraft_upload"/>
+        <field name="code">model._cron_send()</field>
+        <field name="state">code</field>
+    </record>
+</odoo>

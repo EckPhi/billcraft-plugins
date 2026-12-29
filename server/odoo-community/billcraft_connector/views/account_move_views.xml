@@ -5,6 +5,13 @@
         <field name="model">account.move</field>
         <field name="inherit_id" ref="account.view_move_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <div class="alert alert-warning mb-0" role="alert" invisible="not billcraft_routed">
+                    <field name="billcraft_routed" invisible="1"/>
+                    Vendor bills of this company go through BillCraft, so you cannot save a new one here. Upload the
+                    PDF instead, or add it in BillCraft.
+                </div>
+            </xpath>
             <xpath expr="//sheet/notebook" position="inside">
                 <page string="BillCraft" name="billcraft" invisible="not billcraft_document">
                     <group>
