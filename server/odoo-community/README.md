@@ -118,17 +118,31 @@ booking directly with its bills. You can also register one payment for each
 booking. Money that no bill uses is not assigned to a bill.
 
 Resetting a matched bill or payment to draft retracts its allocations. They
-return if it is posted again and Odoo has kept the match.
+return if it is posted again and Odoo has kept the match. Reversing the journal
+entry of a booking also retracts them, but the booking itself stays confirmed,
+because Odoo's reversal is not a bank transaction. A returned payment needs its
+own bank statement line.
 
 Posted invoices report the open amount and explicit vendor
 credits. A discount or write-off is not reported as a credit. Settlement is
 omitted if a journal entry or an early payment discount reduces the bill.
 
-The connector uses Community's `account` models. The connector tests exercise
-native reconciliation through Odoo's accounting model methods. An interactive
-matching interface depends on the modules installed in the deployment. OCA is
-tracking the migration of its optional `account_reconcile_oca` interface to
-20.0. [OCA migration tracker](https://github.com/OCA/account-reconcile/issues/1052)
+### Matching in Odoo Community
+
+Odoo Community 20.0 has no screen for matching bank statement lines, but an
+accountant can match a booking with a bill without another module:
+
+1. Open the journal entry of the booking and reset it to draft.
+2. On the line with the suspense account, choose the payable account of the
+   bill. The vendor must be set.
+3. Post the entry, open the bill, and add the booking under **Outstanding debits**.
+
+Do not register a payment for the same bill as well.
+
+The OCA module `account_reconcile_oca` adds a matching screen. It is optional
+and was not yet released for 20.0 in December 2026. See the
+[OCA migration tracker](https://github.com/OCA/account-reconcile/issues/1052).
+The connector was not tested with it.
 
 ## Not supported
 

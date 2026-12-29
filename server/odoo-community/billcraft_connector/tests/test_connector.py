@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from odoo import Command, fields
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import HttpCase, tagged
+from odoo.tests import Form, HttpCase, tagged
 from odoo.tests.test_cursor import TestCursor
 from odoo.tools import config, mute_logger
 
@@ -543,6 +543,48 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual([(row["id"], row["status"]) for row in self.bank("booked_transactions", journal)],
                          [(str(outgoing.id), "confirmed"), (str(incoming.id), "confirmed")])
         self.assertEqual(self.settled(bill), ("100.00", "0.00"))
+
+    def test_a_booking_can_be_matched_with_the_forms_of_community(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        booking = self.book(journal, "2026-12-11", -100)
+        _, suspense, _ = booking._seek_for_lines()
+        booking.move_id.button_draft()
+        with Form(booking.move_id, view="account.view_move_form") as form:
+            for index in range(len(booking.move_id.line_ids)):
+                with form.line_ids.edit(index) as line:
+                    if line.account_id == suspense.account_id:
+                        line.account_id = self.payable(bill).account_id
+        booking.move_id.action_post()
+        [offered] = bill.invoice_outstanding_credits_debits_widget["content"]
+        bill.js_assign_outstanding_line(offered["id"])
+        self.assertEqual(self.shares(journal), [(bill.id, "2026-12-11", "-100.00", "-100.00")])
+        self.assertEqual(self.settled(bill), ("0.00", "0.00"))
+
+    def test_reversing_the_entry_of_a_booking_retracts_only_its_allocation(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        booking = self.book(journal, "2026-12-11", -100, self.payable(bill))
+        [before] = self.bank("booked_transactions", journal)
+        reversal = self.env["account.move.reversal"].with_context(
+            active_model="account.move", active_ids=booking.move_id.ids,
+        ).create({"journal_id": journal.id, "date": "2026-12-14"})
+        reversal.reverse_moves()
+        self.assertEqual(reversal.new_move_ids.state, "posted")
+        self.assertEqual(self.shares(journal), [])
+        self.assertEqual(self.shares(journal, "retracted"), [(bill.id, "2026-12-11", "-100.00", "-100.00")])
+        self.assertEqual(self.settled(bill), ("100.00", "0.00"))
+        # Odoo's reversal is only a journal entry. The bank has still booked the payment.
+        [after] = self.bank("booked_transactions", journal)
+        self.assertEqual((after["id"], after["status"], after["revision"]),
+                         (str(booking.id), "confirmed", before["revision"]))
+
+    def test_a_booking_that_reverses_another_names_it(self):
+        journal = self.bank_journal()
+        outgoing = self.book(journal, "2026-12-11", -100)
+        incoming = self.env["account.bank.statement.line"].create({
+            "date": "2026-12-14", "journal_id": journal.id, "amount": 100, "payment_ref": self.new("Return"),
+            "reversed_entry_id": outgoing.move_id.id})
+        self.assertEqual({row["id"]: (row["status"], row["reverses"]) for row in self.bank("booked_transactions", journal)},
+                         {str(outgoing.id): ("confirmed", None), str(incoming.id): ("reversed", str(outgoing.id))})
 
     def test_a_payment_without_a_booking_is_not_confirmed(self):
         journal, bill = self.bank_journal(), self.posted_bill("100.00")
