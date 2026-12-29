@@ -110,13 +110,41 @@ class ChangeTests(unittest.TestCase):
         self.notify()
         self.book(self.new_bank(), BOOKED, -10)
 
-        def notify(*args):
-            self.notify(credential="bc_new")
-            return "credential"
+        self.billcraft.credentials = {"bc_new"}
+        original, used = changes.client.notify, []
+
+        def notify(address, credential, *args):
+            result = original(address, credential, *args)
+            if not used:
+                self.notify(credential="bc_new")
+            used.append((credential, result))
+            return result
 
         with patch.object(changes.client, "notify", notify):
             self.deliver()
+        # The change is not lost with the old credential.
+        self.assertEqual(used, [("bc_test", "credential"), ("bc_new", None)])
+        self.assertEqual((len(self.billcraft.changes), self.rows()), (1, []))
         self.assertFalse(frappe.db.get_value(ROUTING, SETTINGS["company"], "notify_result"))
+
+    def test_a_moved_booking_is_reported_for_both_dates(self):
+        self.notify()
+        account = self.new_bank()
+        booking = self.book(account, BOOKED, -10)
+        field = {"doctype": "Bank Transaction", "fieldname": "date", "property": "allow_on_submit",
+                 "property_type": "Check"}  # fmt: skip
+        setter = frappe.make_property_setter({**field, "value": 1})
+        self.commit()
+        try:
+            booking = frappe.get_doc("Bank Transaction", booking.name)
+            booking.date = "2026-11-30"
+            self.assertEqual(self.changed(booking.save), (
+                {(account.billcraft_id, BOOKED), (account.billcraft_id, "2026-11-30")}, set()))
+        finally:
+            frappe.db.rollback()
+            frappe.delete_doc("Property Setter", setter.name if setter else {
+                "doc_type": "Bank Transaction", "field_name": "date", "property": "allow_on_submit"}, force=True)
+            self.commit()
 
     def test_a_payment_that_is_assigned_later_is_reported(self):
         """The Payment Reconciliation tool assigns a booked advance to an invoice."""
@@ -242,7 +270,12 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(len(self.billcraft.requests), requests)
         self.failed()
         self.billcraft.status = None
-        changes.deliver_waiting()
+        with patch.object(frappe, "enqueue") as enqueue:
+            changes.deliver_waiting()
+        # The scheduler starts the same job as a change, so two never send at the same time.
+        enqueue.assert_called_once()
+        self.assertEqual(enqueue.call_args.kwargs["job_id"], f"billcraft-changes-{SETTINGS['company']}")
+        self.deliver()
         self.assertEqual((len(self.billcraft.changes), self.rows()), (1, []))
         self.book(self.new_bank(), BOOKED, -10)
         self.billcraft.status = 503

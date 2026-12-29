@@ -108,6 +108,9 @@ class BillcraftChange(models.Model):
         # A new transaction again, because an administrator can have changed the settings meanwhile.
         self.env.cr.commit()
         self.env.invalidate_all()
+        if (routing.exists().address, routing.exists().credential) != (address, credential):
+            # This result says nothing about the new settings.
+            return True
         rows = self.browse(covered).exists()
         if reason in client.TEMPORARY:
             for attempts, failed in rows.grouped("attempts").items():
@@ -119,7 +122,6 @@ class BillcraftChange(models.Model):
             rows.unlink()
         if reason:
             _logger.info("BillCraft notification for company %s failed: %s", company, reason)
-        if (routing.exists().address, routing.exists().credential) == (address, credential):
-            routing.write({"notify_result": reason, "notified_at": now})
+        routing.write({"notify_result": reason, "notified_at": now})
         self.env.cr.commit()
         return not reason

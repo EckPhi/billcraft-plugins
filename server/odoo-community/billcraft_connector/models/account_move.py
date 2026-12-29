@@ -274,7 +274,7 @@ class AccountMove(models.Model):
             # The unique constraint also refuses a bill that this account or transaction cannot see.
             if self.search_count([*self._billcraft_domain(), ("billcraft_document", "=", draft["document"])]):
                 raise Conflict("The company already has a bill for this document.")
-            bill = routing.allow(self).create({
+            bill = routing.allow(self).with_context(billcraft_own_write=True).create({
                 "move_type": "in_invoice",
                 "company_id": self.env.company.id,
                 "billcraft_document": draft["document"],
@@ -453,16 +453,29 @@ class AccountMove(models.Model):
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        lines = super().create(vals_list)
+        lines._billcraft_note_bills()
+        return lines
+
+    def unlink(self):
+        self._billcraft_note_bills()
+        return super().unlink()
+
+    def _billcraft_note_bills(self):
+        """A person or an import can change lines without the bill, for example in the list of journal items."""
+        changes = self.env["billcraft.change"]
+        if changes._billcraft_companies():
+            changes._billcraft_note(bills=self.sudo().move_id)
+
     def write(self, vals):
         # The access rules only check the bill that the line belongs to before.
         # Odoo itself writes the same bill again.
         if "move_id" in vals and self.move_id.ids != [vals["move_id"]] and _is_restricted(self.env):
             raise AccessError(self.env._("The BillCraft service account cannot move lines to another bill."))
-        changes = self.env["billcraft.change"]
-        noted = CONTENT & vals.keys() and changes._billcraft_companies()
-        before = self.sudo().move_id if noted else None
+        noted = self if CONTENT & vals.keys() else self.browse()
+        noted._billcraft_note_bills()
         result = super().write(vals)
-        if noted:
-            # A person can edit lines without the form of the bill, for example in the list of journal items.
-            changes._billcraft_note(bills=before | self.sudo().move_id)
+        noted._billcraft_note_bills()
         return result

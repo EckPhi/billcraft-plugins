@@ -127,7 +127,7 @@ class TestChanges(AccountTestInvoicingCommon, HttpCase):
         self.notify()
         draft = self.draft()
         bill = self.send(draft)
-        self.rows().unlink()
+        self.assertFalse(self.rows())
         sent = self.call("GET", "invoice", params={"company": draft["company"], "id": str(bill.id)})["invoice"]
         expected = {"id": sent["id"], "revision": sent["revision"]}
         self.send({**draft, "expected": expected, "total": self.money("99.00")})
@@ -140,6 +140,10 @@ class TestChanges(AccountTestInvoicingCommon, HttpCase):
         for action in (
             lambda: bill.write({"ref": "Changed"}),
             lambda: bill.invoice_line_ids.write({"analytic_distribution": {str(account.id): 100}}),
+            lambda: self.env["account.move.line"].create({
+                "move_id": bill.id, "name": "Added", "price_unit": 0, "tax_ids": [], "account_id":
+                bill.invoice_line_ids.account_id.id}),
+            lambda: bill.invoice_line_ids[-1].unlink(),
             bill.action_post, bill.button_draft, bill.button_cancel, bill.unlink,
         ):
             number = bill.id
@@ -223,6 +227,26 @@ class TestChanges(AccountTestInvoicingCommon, HttpCase):
         with patch.object(client, "notify", notify):
             self.run_cron()
         self.assertEqual([change["bank_periods"][0]["from"] for change in self.billcraft.changes], [BOOKED, "2026-11-11"])
+
+    def test_settings_changed_during_a_request_do_not_lose_the_change(self):
+        routing = self.notify()
+        self.book(self.bank_journal(), BOOKED, -10)
+        self.env.cr.flush()
+        self.billcraft.credentials = {"bc_new"}
+        client = self.env.registry["billcraft.change"]._cron_notify.__globals__["client"]
+        original, used = client.notify, []
+
+        def notify(address, credential, *args):
+            result = original(address, credential, *args)
+            routing.credential = "bc_new"
+            used.append((credential, result))
+            return result
+
+        with patch.object(client, "notify", notify):
+            self.run_cron()
+        self.assertEqual(used, [("bc_test", "credential"), ("bc_new", None)])
+        self.assertEqual(len(self.billcraft.changes), 1)
+        self.assertFalse(self.rows() or routing.notify_problem)
 
     def test_nothing_is_sent_after_the_setting_is_turned_off(self):
         routing = self.notify()

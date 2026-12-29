@@ -53,16 +53,21 @@ def start():
     forget()
     for company in companies:
         try:
-            frappe.enqueue(deliver, queue="short", job_id=f"billcraft-changes-{company}", deduplicate=True, company=company)
+            wake(company)
         except Exception:
             # The change in ERPNext is already saved. The scheduler sends the notification later.
             frappe.logger("billcraft").warning("Could not start the notification of BillCraft", exc_info=True)
 
 
+def wake(company):
+    """Start the job of the company, unless it already waits or runs. Two at once would send the same changes."""
+    frappe.enqueue(deliver, queue="short", job_id=f"billcraft-changes-{company}", deduplicate=True, company=company)
+
+
 def deliver_waiting():
-    """Send what is left, for example after a failure."""
+    """The scheduler sends what is left, for example after a failure."""
     for company in set(frappe.get_all(CHANGE, pluck="company")):
-        deliver(company)
+        wake(company)
 
 
 def deliver(company):
@@ -94,6 +99,9 @@ def deliver(company):
             reason = client.notify(settings.address, credential, company, periods, invoices)
         except ValueError:
             reason = client.CREDENTIAL
+        if frappe.db.get_value(ROUTING, settings.name, "modified") != settings.modified:
+            # An administrator has changed the settings meanwhile. This result says nothing about the new ones.
+            continue
         change = frappe.qb.DocType(CHANGE)
         if reason in client.TEMPORARY:
             frappe.qb.update(change).set(change.attempts, change.attempts + 1).where(change.name.isin(covered)).run()
@@ -101,11 +109,8 @@ def deliver(company):
         else:
             # Another attempt cannot help until an administrator changes the settings.
             remove({"name": ["in", covered]})
-        # An administrator can have changed the settings meanwhile. Then the result says nothing about them.
         frappe.db.set_value(
-            ROUTING, {"name": settings.name, "modified": settings.modified},
-            {"notify_result": reason or "", "notified_at": now()}, update_modified=False,
-        )  # fmt: skip
+            ROUTING, settings.name, {"notify_result": reason or "", "notified_at": now()}, update_modified=False)
         frappe.db.commit()
         if reason:
             return
@@ -132,6 +137,10 @@ def invoice_changed(invoice, method=None):
 
 def booking_changed(booking, method=None):
     record(booking.company, booking=booking)
+    before = booking.get_doc_before_save()
+    if before and before.docstatus == 1 and (before.bank_account, before.date) != (booking.bank_account, booking.date):
+        # A customized site can allow another date for a submitted booking.
+        record(before.company, booking=before)
 
 
 def ledger_changed(entry, method=None):
