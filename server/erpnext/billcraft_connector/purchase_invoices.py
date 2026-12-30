@@ -98,7 +98,7 @@ def fill(invoice, current, company, draft):
     effective_date = posting_date or getdate(nowdate())
     currency = text(mapping(draft, "total"), "currency")
     credited = None
-    if invoice.is_return:
+    if invoice.is_return and not unlinked(invoice, supplier, credited_number(draft)):
         credited = credited_invoice(invoice, supplier, currency, credited_number(draft), effective_date)
         # ERPNext also compares the times. Without a reviewed date, the time is always the current one.
         same_day = credited and getdate(credited.posting_date) == effective_date
@@ -178,6 +178,17 @@ def credited_invoice(invoice, supplier, currency, number, posting_date):
     [found] = chosen
     # ERPNext refuses a reference to an invoice in another currency, or to a later one.
     return found if found.currency == currency and getdate(found.posting_date) <= posting_date else None
+
+
+def unlinked(invoice, supplier, number):
+    """Whether a person has removed the reference that BillCraft had set for this number."""
+    before = kept(invoice)
+    return bool(
+        before.get("return_against")
+        and not invoice.return_against
+        and before["vendor"] == record_id("Supplier", supplier)
+        and before.get("credited_invoice") == number
+    )
 
 
 def credited_by(invoice, reviewed):
@@ -331,7 +342,10 @@ def keep_reviewed(invoice, draft):
     }
     if invoice.is_return:
         # ERPNext itself can only refer to an invoice that it has.
-        values["credited_invoice"] = credited_number(draft)
+        number = credited_number(draft)
+        removed = unlinked(invoice, invoice.supplier, number)
+        values["credited_invoice"] = number
+        values["return_against"] = kept(invoice)["return_against"] if removed else invoice.return_against or None
     invoice.db_set("billcraft_reviewed", json.dumps(values, indent=1), update_modified=False)
 
 
@@ -411,17 +425,20 @@ def readable(name):
     return snapshot(invoice)
 
 
-def find(company, document, number, vendor):
-    """Invoices with this document ID, and then those with this number, newest first."""
+def find(company, document, number, vendor, kinds):
+    """Invoices with this document ID, and then those with this number, newest first.
+
+    `kinds` has the accepted values of `is_return`. Older adapters would take a credit note for an invoice.
+    """
     frappe.has_permission(INVOICE, "read", throw=True)
     supplier = supplier_of(company, vendor) if vendor else None
     number = number.strip().lower()
     # This also finds invoices that the account may not read, because they must not look like none.
     rows = frappe.db.sql(
         f"""select name, supplier, billcraft_document, bill_no from `tab{INVOICE}`
-        where company = %(company)s and (billcraft_document = %(document)s or bill_no like %(number)s)
+        where company = %(company)s and is_return in %(kinds)s and (billcraft_document = %(document)s or bill_no like %(number)s)
         order by creation desc, name desc""",
-        {"company": company, "document": document, "number": containing(number) if number else ""},
+        {"company": company, "document": document, "number": containing(number) if number else "", "kinds": kinds},
         as_dict=True,
     )
     # MariaDB ignores other differences than the protocol, so compare exactly here.

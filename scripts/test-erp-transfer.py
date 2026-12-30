@@ -154,7 +154,8 @@ class Transfer:
     def in_erp(self, document, number):
         """What the ERP itself has for the document."""
         status, reply = erp_server.send("find_invoices", {
-            "company": self.settings["company"], "document": document, "invoice_number": number})
+            "company": self.settings["company"], "document": document, "invoice_number": number,
+            "credit_notes": "1"})
         check("search in the ERP: status", status, 200)
         [match] = reply["matches"]
         return match["invoice"]

@@ -101,7 +101,8 @@ positive one.
   submitted invoice of the supplier has this number, in the same currency and with no later posting date. If both have the
   same date, the credit note is not posted earlier in the day than the invoice. ERPNext then
   requires the exchange rate and the payable account of that invoice. Otherwise only **Values Reviewed in BillCraft**
-  has the number.
+  has the number. If someone clears the reference in the draft, updates from BillCraft leave it empty until another
+  number is reviewed.
 - **Update Outstanding for Self** is enabled together with the reference. Without it, submitting the
   credit note would reduce the open amount of the invoice at once. An accountant assigns it with
   **Payment Reconciliation**, or disables the option before submitting. BillCraft then shows the credited

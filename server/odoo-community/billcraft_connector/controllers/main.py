@@ -166,9 +166,11 @@ class BillcraftController(http.Controller):
         env = env_for(query("company"))
         document, invoice_number = query("document"), query("invoice_number").strip()
         Move = env["account.move"]
-        same_document = Move._billcraft_find([("billcraft_document", "=", document)])
+        # Older adapters would take a credit note for a bill.
+        kinds = [] if request.httprequest.args.get("credit_notes") == "1" else [("move_type", "=", "in_invoice")]
+        same_document = Move._billcraft_find([("billcraft_document", "=", document), *kinds])
         # The database finds a few too many. BillCraft ignores case and surrounding spaces in the same way.
-        domain = [("id", "not in", same_document.ids), ("ref", "ilike", escape_psql(invoice_number))]
+        domain = [("id", "not in", same_document.ids), ("ref", "ilike", escape_psql(invoice_number)), *kinds]
         if "vendor" in request.httprequest.args:
             domain.append(("commercial_partner_id", "=", records.number(query("vendor"))))
         same_number = Move._billcraft_find(

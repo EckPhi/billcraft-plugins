@@ -39,7 +39,7 @@ The manifests assign a path to each operation.
 | `lookup_invoice_write` | GET | `Idempotency-Key` header, query `company`, `document` | `{"invoice": {"id", "revision"}}` or `{"invoice": null}` |
 | `attach_original` | POST | `Idempotency-Key` and `Content-Digest` headers, query `company`, `document`, `invoice`, `file_name`, and the PDF as the body | `{"attachment": {"id", "sha256"}}` |
 | `read_invoice` | GET | query `company`, `id` | `{"invoice": <snapshot>}` or `{"invoice": null}` |
-| `find_invoices` | GET | query `company`, `document`, `invoice_number`, optional `vendor` | `{"matches": [{"basis", "invoice": <snapshot>}]}` |
+| `find_invoices` | GET | query `company`, `document`, `invoice_number`, optional `vendor`, `credit_notes` | `{"matches": [{"basis", "invoice": <snapshot>}]}` |
 | `search_records` | GET | query `company`, `kind` (`vendor`, `tag_target`), `text`, optional `cursor` | `{"items": [<record>], "next_cursor"}` |
 | `resolve_vendor`, `resolve_tags` | POST | `{"company", "kind", "ids"}` | `{"records": [<record>]}`, without IDs that do not exist |
 
@@ -126,10 +126,11 @@ for anything else, such as a comment or an upload. A digest of the values meets 
 
 ### Finding and searching
 
-- `find_invoices` returns invoices and credit notes of every state whose stored document ID is `document`, with the basis `document`, and those
-  with the same number, with the basis `invoice_number`. Ignore case and surrounding spaces in the
+- `find_invoices` returns invoices of every state whose stored document ID is `document`, with the basis
+  `document`, and those with the same number, with the basis `invoice_number`. Ignore case and surrounding spaces in the
   number. With `vendor`, the second kind must be from that vendor. List each invoice once, `document` matches first,
-  and at most 50.
+  and at most 50. Include credit notes only if `credit_notes` is `1`. Adapters from before credit notes do not send
+  it, and would take them for invoices.
 - `search_records` returns up to 25 records whose label or tax number contains `text`.
   Return the best matches first: equal values, then those that start with the text. BillCraft reads only
   four pages, so this order must hold across the first 100 records. A rename between two pages must not

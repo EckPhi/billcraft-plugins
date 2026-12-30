@@ -684,6 +684,16 @@ class NativeTests(unittest.TestCase):
         tool.reconcile()
         self.assertEqual(self.settled(invoice), (Decimal("90.10"), 30))
 
+        # A reversal takes the credit back.
+        from erpnext.accounts.doctype.journal_entry.journal_entry import make_reverse_journal_entry
+
+        [entry] = frappe.get_all(
+            "Journal Entry Account", {"reference_name": note.name, "docstatus": 1}, pluck="parent", distinct=True)
+        reversal = make_reverse_journal_entry(entry)
+        reversal.posting_date = frappe.utils.nowdate()
+        reversal.insert().submit()
+        self.assertEqual(self.settled(invoice), (Decimal("120.10"), 0))
+
     def test_another_journal_entry_is_no_credit_note(self):
         invoice = self.posted("100.00")
         expense = frappe.db.get_value("Company", invoice.company, "default_expense_account")
@@ -742,6 +752,22 @@ class NativeTests(unittest.TestCase):
         _, sent = self.create_credit(credited_invoice=invoice.bill_no, posting_date=None)
         self.assertFalse(self.doc(sent).return_against)
         self.assertEqual(self.read(sent)["credited_invoice"], invoice.bill_no)
+
+    def test_a_reference_that_a_person_has_removed_stays_away(self):
+        first, second = (self.posted("10.00", "2026-12-02") for _ in range(2))
+        draft, sent = self.create_credit(credited_invoice=first.bill_no, posting_date="2026-12-10")
+        note = self.doc(sent)
+        self.assertEqual(note.return_against, first.name)
+        note.return_against = None
+        note.save()
+        frappe.db.commit()
+        for total in ("8.00", "9.00"):
+            sent = self.update_credit(draft, sent, total=money(total))
+            self.assertFalse(self.doc(sent).return_against)
+            self.assertEqual(self.read(sent)["credited_invoice"], first.bill_no)
+        # Another reviewed number is a new decision.
+        sent = self.update_credit(draft, sent, credited_invoice=second.bill_no)
+        self.assertEqual(self.doc(sent).return_against, second.name)
 
     def test_a_reference_that_a_person_has_chosen_stays(self):
         first, second = (self.posted("10.00", "2026-12-02") for _ in range(2))

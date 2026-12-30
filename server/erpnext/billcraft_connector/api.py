@@ -208,7 +208,8 @@ def invoices():
     query = frappe.request.args
     company = allowed_company(query.get("company"))
     number = query.get("invoice_number", "")
-    return {"matches": purchase_invoices.find(company, query.get("document"), number, query.get("vendor"))}
+    kinds = (0, 1) if query.get("credit_notes") == "1" else (0,)
+    return {"matches": purchase_invoices.find(company, query.get("document"), number, query.get("vendor"), kinds)}
 
 
 @endpoint("GET")

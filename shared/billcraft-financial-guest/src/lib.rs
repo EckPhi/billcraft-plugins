@@ -141,9 +141,10 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
             records.attachment(&found["attachment"])
         }
         "find_invoices" => {
+            // Older adapters take every match for an invoice, so credit notes have to be asked for.
             let mut fields = json!({
                 "company": company, "document": input["document"],
-                "invoice_number": input["invoice_number"]});
+                "invoice_number": input["invoice_number"], "credit_notes": "1"});
             if !input["vendor"].is_null() {
                 fields["vendor"] = input["vendor"]["id"].clone();
             }
@@ -646,7 +647,7 @@ mod tests {
         assert_eq!(reply, data("find_invoices", found));
         assert_eq!(
             sent[0]["query"],
-            json!({"company": "ACME", "document": "d1", "invoice_number": "R-1"})
+            json!({"company": "ACME", "document": "d1", "invoice_number": "R-1", "credit_notes": "1"})
         );
     }
 

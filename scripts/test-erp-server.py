@@ -117,7 +117,7 @@ class ServerTests(unittest.TestCase):
     def find(self, draft):
         return self.ok("find_invoices", {
             "company": SETTINGS["company"], "document": draft["document"],
-            "invoice_number": draft["invoice_number"]})["matches"]
+            "invoice_number": draft["invoice_number"], "credit_notes": "1"})["matches"]
 
     def test_health(self):
         found = self.ok("health", {"company": SETTINGS["company"]})
@@ -383,10 +383,17 @@ class ServerTests(unittest.TestCase):
     def test_both_kinds_are_found_by_number(self):
         number = new("R")
         _, invoice = self.create(invoice_number=number)
-        _, credit = self.credit(invoice_number=number)
-        query = {"company": SETTINGS["company"], "document": new("doc"), "invoice_number": number}
-        found = [(match["invoice"]["id"], match["invoice"]["kind"]) for match in self.ok("find_invoices", query)["matches"]]
-        self.assertCountEqual(found, [(invoice["id"], "invoice"), (credit["id"], "credit_note")])
+        note, credit = self.credit(invoice_number=number)
+
+        def find(document, **options):
+            query = {"company": SETTINGS["company"], "document": document, "invoice_number": number, **options}
+            return [(match["invoice"]["id"], match["invoice"]["kind"]) for match in self.ok("find_invoices", query)["matches"]]
+
+        both = [(invoice["id"], "invoice"), (credit["id"], "credit_note")]
+        self.assertCountEqual(find(new("doc"), credit_notes="1"), both)
+        # An adapter that does not ask for credit notes would take them for invoices.
+        self.assertEqual(find(new("doc")), both[:1])
+        self.assertEqual(find(note["document"]), both[:1])
 
     def test_records_are_searched_in_pages(self):
         for kind, expected in [("vendor", SETTINGS["vendor"]), ("tag_target", SETTINGS["tag"])]:

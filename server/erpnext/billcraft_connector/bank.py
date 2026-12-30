@@ -414,6 +414,7 @@ def settlement(invoice):
         "against_voucher_no": invoice.name, "delinked": 0,
     }, fields=["voucher_type", "voucher_no", "account_currency", "amount_in_account_currency"],
         limit_page_length=0)
+    # A credit reduces what is owed. A reversal of its assignment has the opposite sign.
     credited = Decimal(0)
     for row in rows:
         if row.voucher_type == INVOICE and row.voucher_no == invoice.name:
@@ -439,12 +440,14 @@ def settlement(invoice):
             continue
         if (row.voucher_type == "Journal Entry" and row.account_currency == invoice.currency
                 and assigns_credit_note(row.voucher_no, invoice)):
-            credited += abs(amount(row.amount_in_account_currency))
+            credited -= amount(row.amount_in_account_currency)
             continue
         if row.voucher_type != INVOICE or row.account_currency != invoice.currency:
             return None
         if not frappe.db.get_value(INVOICE, {"name": row.voucher_no, "company": invoice.company}, "is_return"):
             return None
-        credited += abs(amount(row.amount_in_account_currency))
+        credited -= amount(row.amount_in_account_currency)
+    if credited < 0:
+        return None
     return {"open": purchase_invoices.money(invoice, invoice.outstanding_amount),
             "credited": purchase_invoices.money(invoice, credited)}
