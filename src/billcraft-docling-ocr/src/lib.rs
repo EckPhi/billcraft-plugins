@@ -98,11 +98,16 @@ impl<'a> Document<'a> {
         if let (Some(cells), [source]) = (item["data"]["table_cells"].as_array(), sources) {
             return self.add_table(cells, source);
         }
+        self.leave_out();
+        Ok(())
+    }
+
+    /// Nothing around content that is left out may be combined.
+    fn leave_out(&mut self) {
         self.uncertain = true;
         for page in self.pages.values_mut() {
             page.blocks.push(Block::BREAK);
         }
-        Ok(())
     }
 
     /// The page, and its size for the positions on it.
@@ -120,33 +125,17 @@ impl<'a> Document<'a> {
             .map(|(index, _)| index)
             .chain([text.len()])
             .collect();
-        let blank = |from: usize, to: usize| text[offsets[from]..offsets[to]].trim().is_empty();
-        let last = offsets.len() - 1;
-        let mut done = 0;
-        for source in sources {
-            let part = source["charspan"].as_array().and_then(|part| {
-                let [start, end] = part.as_slice() else {
-                    return None;
-                };
-                let start = usize::try_from(start.as_u64()?).ok()?;
-                Some((start, usize::try_from(end.as_u64()?).ok()?))
-            });
-            let (start, end) = part.ok_or("Some text has no position")?;
-            if start < done || start > end || end > last {
-                return Err("The position of some text is outside of it");
-            }
-            if !blank(done, start) {
-                return Err("Some text has no position");
-            }
-            done = end;
+        // Docling can give wrong positions, for example for hyphenated words.
+        let Some(parts) = parts(text, &offsets, sources) else {
+            self.leave_out();
+            return Ok(());
+        };
+        for ((start, end), source) in parts.into_iter().zip(sources) {
             let (page, size) = self.page(source)?;
             let region = region(&source["bbox"], size);
             let lines = text[offsets[start]..offsets[end]].lines();
             page.blocks
                 .extend(lines.map(|line| Block::line(line, region)));
-        }
-        if !blank(done, last) {
-            return Err("Some text has no position");
         }
         Ok(())
     }
@@ -178,6 +167,27 @@ impl<'a> Document<'a> {
         page.blocks.push(Block::Table { table });
         Ok(())
     }
+}
+
+/// The start and end of each part, if the parts follow each other and contain the whole text.
+fn parts(text: &str, offsets: &[usize], sources: &[Value]) -> Option<Vec<(usize, usize)>> {
+    let blank = |from: usize, to: usize| text[offsets[from]..offsets[to]].trim().is_empty();
+    let last = offsets.len() - 1;
+    let mut done = 0;
+    let mut parts = Vec::new();
+    for source in sources {
+        let [start, end] = source["charspan"].as_array()?.as_slice() else {
+            return None;
+        };
+        let start = usize::try_from(start.as_u64()?).ok()?;
+        let end = usize::try_from(end.as_u64()?).ok()?;
+        if start < done || start > end || end > last || !blank(done, start) {
+            return None;
+        }
+        done = end;
+        parts.push((start, end));
+    }
+    blank(done, last).then_some(parts)
 }
 
 /// Collects the items with content in reading order.
@@ -327,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn contradicting_positions_and_references_are_rejected() {
+    fn contradicting_positions_are_left_out_and_references_rejected() {
         let spans = |spans: Value| {
             let mut item = text_item("Total");
             let source = item["prov"][0].clone();
@@ -337,17 +347,30 @@ mod tests {
                 source
             });
             item["prov"] = sources.collect();
-            read(answer(&["#/texts/0"], json!({"texts": [item]})))
+            let texts = json!({"texts": [text_item("Before"), item, text_item("After")]});
+            let reading = read(answer(&["#/texts/0", "#/texts/1", "#/texts/2"], texts)).unwrap();
+            let blocks = reading["pages"][0]["blocks"].as_array().unwrap().clone();
+            let texts = blocks
+                .iter()
+                .map(|block| block["text"].as_str().map(str::to_owned));
+            (reading["uncertain"].clone(), texts.collect::<Vec<_>>())
         };
-        assert!(spans(json!([[0, 5]])).is_ok());
-        assert!(spans(json!([[0, 2], [2, 5]])).is_ok());
+        let expected = |uncertain: bool, between: &[Option<&str>]| {
+            let texts = [&[Some("Before")], between, &[Some("After")]].concat();
+            let texts = texts.into_iter().map(|text| text.map(str::to_owned));
+            (json!(uncertain), texts.collect::<Vec<_>>())
+        };
+        assert_eq!(spans(json!([[0, 5]])), expected(false, &[Some("Total")]));
+        let two = expected(false, &[Some("To"), Some("tal")]);
+        assert_eq!(spans(json!([[0, 2], [2, 5]])), two);
         for bad in [
             json!([[0, 999]]),
             json!([[0, 2]]),
             json!([[1, 5]]),
             json!([[0, 5], [0, 5]]),
+            json!([null]),
         ] {
-            assert!(spans(bad.clone()).is_err(), "{bad}");
+            assert_eq!(spans(bad.clone()), expected(true, &[None]), "{bad}");
         }
         for reference in ["#/body", "#/texts/9", "#/pages/1", "#/texts/0/text"] {
             let texts = json!({"texts": [text_item("Total")]});

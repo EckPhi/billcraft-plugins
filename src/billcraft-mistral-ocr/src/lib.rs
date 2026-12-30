@@ -1,5 +1,5 @@
 //! Mistral OCR reads the pages and fills in a JSON schema in one request.
-use billcraft_ocr_guest::{ocr, parse, text, Answer, Block, Page, Reading, PDF_DATA_URL};
+use billcraft_ocr_guest::{area, ocr, parse, text, Answer, Block, Page, Reading, PDF_DATA_URL};
 use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -271,16 +271,8 @@ fn page(page: ReadPage) -> Result<Page, &'static str> {
 
 /// The position as shares of the page width and height: left, top, right, bottom.
 fn region(corners: Option<[f64; 4]>, size: (Option<f64>, Option<f64>)) -> Option<[f64; 4]> {
-    let (width, height) = (size.0?, size.1?);
-    if width <= 0. || height <= 0. {
-        return None;
-    }
     let [left, top, right, bottom] = corners?;
-    let region = [left / width, top / height, right / width, bottom / height];
-    region
-        .iter()
-        .all(|share| share.is_finite())
-        .then_some(region)
+    area(&[(left, top), (right, bottom)], size.0?, size.1?)
 }
 
 #[cfg(test)]

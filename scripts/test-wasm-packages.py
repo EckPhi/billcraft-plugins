@@ -620,31 +620,33 @@ def test_erp(session):
     check("transfer: result", (view["phase"], view["error"], view["record"], view["attachment"]), ("complete", None, "42", "7"))
 
 
-def one_page_pdf():
+def blank_pdf(pages):
     """OCR needs a PDF whose pages BillCraft can count."""
-    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 200]>>"]
+    kids = b" ".join(b"%d 0 R" % number for number in range(3, 3 + pages))
+    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[%s]/Count %d>>" % (kids, pages),
+               *[b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 200]>>"] * pages]
     data, offsets = b"%PDF-1.7\n", []
     for number, content in enumerate(objects, 1):
         offsets.append(len(data))
         data += b"%d 0 obj%sendobj\n" % (number, content)
+    size = len(objects) + 1
     entries = b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
-    return (data + b"xref\n0 4\n0000000000 65535 f \n" + entries
-            + b"trailer<</Size 4/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % len(data))
+    return (data + b"xref\n0 %d\n0000000000 65535 f \n" % size + entries
+            + b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (size, len(data)))
 
 
-OCR_PDF = one_page_pdf()
+OCR_PDF = blank_pdf(1)
 # What the services read on the page: the label, the value and what BillCraft makes of it.
 SLIP = {"payee": ("Empfänger: ", "Example GmbH", "Example GmbH"), "iban": ("IBAN: ", "AT61 1904 3002 3457 3201", "AT611904300234573201"),
         "amount": ("Betrag: EUR ", "119,50", "119.50"), "reference": ("Zahlungsreferenz: ", "001234", "001234")}
 SLIP_LINES = ["Zahlungsanweisung", *(label + value for label, value, _ in SLIP.values())]
 
 
-def recognize(session, what, address, values, replies, requests, model=None, error=None):
+def recognize(session, what, address, values, replies, requests, model=None, error=None, pdf=OCR_PDF):
     """Analyze a PDF in a new organization. It ends with the values on the slip, or with `error`."""
     organization = session.call("POST", "/api/orgs", {"name": what})["id"]
     client = session.client.for_organization(organization)
-    document = add_document(client, OCR_PDF)
+    document = add_document(client, pdf)
     settings = {"enabled": True, "plugin": session.plugin, "values": values, "address": address,
                 "key_env": OCR_KEYS[session.plugin][0]}
     saved = call(client, "PUT", "/api/payment-ocr", settings)
@@ -665,6 +667,8 @@ def recognize(session, what, address, values, replies, requests, model=None, err
         shown = " ".join([result["error"] or "", *result["analysis"]["warnings"]])
         if error not in shown or "unexpected" in shown:
             raise CheckFailed(f"{what}: expected an error with {error!r}, but got {shown!r}")
+        if not requests:
+            check(f"{what}: counted pages", call(client, "GET", "/api/payment-ocr")["pages_used"], 0)
         return
     check(f"{what}: error", result["error"], None)
     analysis = result["analysis"]
@@ -720,6 +724,8 @@ def test_azure(session):
               model="azure:prebuilt-layout:2024-11-30")
     recognize(session, "failed analysis", origin, values, [accepted, (200, {"status": "failed", "error": "unexpected"})],
               [submit, result], error="The analysis failed")
+    # F0 would silently read only the first two pages.
+    recognize(session, "too many pages", origin, values, [], [], error="up to 2 pages", pdf=blank_pdf(3))
 
 
 def test_google(session):

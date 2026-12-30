@@ -169,10 +169,9 @@ pub fn area(points: &[(f64, f64)], width: f64, height: f64) -> Option<Region> {
         edge(|point| point.0, width, f64::max, f64::NEG_INFINITY),
         edge(|point| point.1, height, f64::max, f64::NEG_INFINITY),
     ];
-    region
-        .iter()
-        .all(|share| share.is_finite())
-        .then_some(region)
+    let [left, top, right, bottom] = region;
+    let inside = region.iter().all(|share| (0. ..=1.).contains(share));
+    (inside && left < right && top < bottom).then_some(region)
 }
 
 #[cfg(test)]
@@ -228,5 +227,8 @@ mod tests {
         );
         assert_eq!(area(&[(1., 2.)], 10., 20.), None);
         assert_eq!(area(&[(1., 2.), (9., 3.)], 0., 20.), None);
+        for unusable in [(1., 9.), (9., 2.), (-1., 3.), (11., 3.), (f64::NAN, 3.)] {
+            assert_eq!(area(&[(1., 2.), unusable], 10., 20.), None);
+        }
     }
 }
