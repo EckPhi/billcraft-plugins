@@ -567,7 +567,7 @@ def test_erp(session):
     session.call("PUT", "/api/erp-mappings", {"revision": revision(), "subject": "vendor", "id": vendor, "target": "17"})
     session.service.take("vendor mapping", resolve)
 
-    search = request("find_invoices", f"?company=Company+1&document={session.document}&invoice_number=INV%2F1&vendor=17&credit_notes=1")
+    search = request("find_invoices", f"?company=Company+1&credit_notes=1&document={session.document}&invoice_number=INV%2F1&vendor=17")
     session.service.prepare((200, {"records": [record]}), (200, {"matches": []}))
     [invoice] = session.call("POST", "/api/erp-preview", {"revision": revision(), "ids": [session.document]})["invoices"]
     session.service.take("preview", resolve, search)
