@@ -714,6 +714,35 @@ class NativeTests(unittest.TestCase):
                 self.assertFalse(self.doc(sent).return_against)
                 self.assertEqual(self.read(sent)["credited_invoice"], number)
 
+    def test_a_credit_note_of_the_same_day_is_not_earlier_than_its_invoice(self):
+        invoice = self.posted("120.10", "2026-12-10")
+
+        def posted_at(time, date="2026-12-10"):
+            frappe.db.set_value(INVOICE, invoice.name, {"posting_date": date, "posting_time": time})
+            self.commit()
+
+        def refers(sent, time):
+            note = self.doc(sent)
+            self.assertEqual((note.return_against, str(note.posting_time)), (invoice.name, time))
+
+        # ERPNext also compares the times.
+        posted_at("23:59:58")
+        draft, sent = self.create_credit(credited_invoice=invoice.bill_no, posting_date="2026-12-10")
+        refers(sent, "23:59:58")
+        posted_at("23:59:59")
+        sent = self.update_credit(draft, sent, total=money("9.00"))
+        refers(sent, "23:59:59")
+        # A time that is late enough stays.
+        posted_at("0:00:01")
+        self.update_credit(draft, sent, total=money("8.00"))
+        refers(sent, "23:59:59")
+
+        # Without a reviewed date, ERPNext uses the current time.
+        posted_at("23:59:59", frappe.utils.nowdate())
+        _, sent = self.create_credit(credited_invoice=invoice.bill_no, posting_date=None)
+        self.assertFalse(self.doc(sent).return_against)
+        self.assertEqual(self.read(sent)["credited_invoice"], invoice.bill_no)
+
     def test_a_reference_that_a_person_has_chosen_stays(self):
         first, second = (self.posted("10.00", "2026-12-02") for _ in range(2))
         frappe.db.set_value(INVOICE, second.name, "bill_no", first.bill_no)

@@ -98,7 +98,8 @@ but ERPNext stores the quantity, taxes and total as negative numbers. BillCraft 
 positive one.
 
 - **Return Against** is set if the document names the credited invoice and ERPNext accepts the reference: exactly one
-  submitted invoice of the supplier has this number, in the same currency and with no later posting date. ERPNext then
+  submitted invoice of the supplier has this number, in the same currency and with no later posting date. If both have the
+  same date, the credit note is not posted earlier in the day than the invoice. ERPNext then
   requires the exchange rate and the payable account of that invoice. Otherwise only **Values Reviewed in BillCraft**
   has the number.
 - **Update Outstanding for Self** is enabled together with the reference. Without it, submitting the

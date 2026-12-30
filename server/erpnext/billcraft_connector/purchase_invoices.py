@@ -10,7 +10,7 @@ from decimal import Decimal
 import erpnext
 import frappe
 from erpnext.setup.utils import get_exchange_rate
-from frappe.utils import cstr, flt, getdate, nowdate
+from frappe.utils import cstr, flt, getdate, nowdate, nowtime, to_timedelta
 from frappe.utils.pdf import pdf_contains_js
 
 from billcraft_connector.errors import Refused
@@ -100,6 +100,10 @@ def fill(invoice, current, company, draft):
     credited = None
     if invoice.is_return:
         credited = credited_invoice(invoice, supplier, currency, credited_number(draft), effective_date)
+        # ERPNext also compares the times. Without a reviewed date, the time is always the current one.
+        same_day = credited and getdate(credited.posting_date) == effective_date
+        if same_day and not posting_date and clock(credited) > to_timedelta(nowtime()):
+            credited = None
     # While the date is open, a rate that a person has entered stays, as in ERPNext.
     old_date = getdate(invoice.posting_date) if invoice.set_posting_time else None
     changed_rate = currency != invoice.currency or posting_date != old_date or not invoice.conversion_rate
@@ -164,7 +168,7 @@ def credited_invoice(invoice, supplier, currency, number, posting_date):
         INVOICE,
         {"company": invoice.company, "supplier": supplier, "docstatus": 1, "is_return": 0,
          "bill_no": ["like", containing(number)]},
-        ["name", "bill_no", "currency", "posting_date", "conversion_rate", "credit_to"],
+        ["name", "bill_no", "currency", "posting_date", "posting_time", "conversion_rate", "credit_to"],
     )  # fmt: skip
     rows = [row for row in rows if (row.bill_no or "").strip().lower() == number]
     # A person can have chosen one of several.
@@ -184,6 +188,11 @@ def credited_by(invoice, reviewed):
     return number
 
 
+def clock(invoice):
+    """The time of day at which an invoice is posted."""
+    return to_timedelta(invoice.posting_time or "00:00:00")
+
+
 def refer_to(invoice, credited, currency, posting_date):
     """Set or remove the reference to the credited invoice."""
     if not credited:
@@ -195,6 +204,9 @@ def refer_to(invoice, credited, currency, posting_date):
         invoice.return_against = credited.name
         # Otherwise posting the credit note would also assign it to the invoice. That stays with the accountant.
         invoice.update_outstanding_for_self = 1
+    if getdate(credited.posting_date) == posting_date and clock(invoice) < clock(credited):
+        # ERPNext refuses a credit note that is earlier than its invoice, even on the same day.
+        invoice.posting_time = credited.posting_time
     # ERPNext requires the rate and the account of the credited invoice.
     invoice.conversion_rate, invoice.credit_to = credited.conversion_rate, credited.credit_to
 
