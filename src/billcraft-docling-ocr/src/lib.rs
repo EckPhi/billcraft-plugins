@@ -95,7 +95,10 @@ impl<'a> Document<'a> {
             return self.add_text(text, sources);
         }
         // The cells of a table on several pages do not say on which page they are.
-        if let (Some(cells), [source]) = (item["data"]["table_cells"].as_array(), sources) {
+        let known = self.pages_of(sources).is_some();
+        if let (Some(cells), [source], true) =
+            (item["data"]["table_cells"].as_array(), sources, known)
+        {
             return self.add_table(cells, source);
         }
         self.leave_out(sources);
@@ -106,17 +109,20 @@ impl<'a> Document<'a> {
     /// applies to all pages.
     fn leave_out(&mut self, sources: &[Value]) {
         self.uncertain = true;
-        let on: Option<BTreeSet<u64>> = sources
-            .iter()
-            .map(|source| source["page_no"].as_u64())
-            .map(|number| number.filter(|number| self.pages.contains_key(number)))
-            .collect();
-        let on = on.filter(|on| !on.is_empty());
+        let on = self.pages_of(sources).filter(|on| !on.is_empty());
         for (number, page) in &mut self.pages {
             if on.as_ref().is_none_or(|on| on.contains(number)) {
                 page.blocks.push(Block::BREAK);
             }
         }
+    }
+
+    /// The pages of the content, if the answer contains all of them.
+    fn pages_of(&self, sources: &[Value]) -> Option<BTreeSet<u64>> {
+        let numbers = sources.iter().map(|source| source["page_no"].as_u64());
+        numbers
+            .map(|number| number.filter(|number| self.pages.contains_key(number)))
+            .collect()
     }
 
     /// The page, and its size for the positions on it.
@@ -135,7 +141,8 @@ impl<'a> Document<'a> {
             .chain([text.len()])
             .collect();
         // Docling can give wrong positions, for example for hyphenated words.
-        let Some(parts) = parts(text, &offsets, sources) else {
+        let known = self.pages_of(sources).is_some();
+        let Some(parts) = parts(text, &offsets, sources).filter(|_| known) else {
             self.leave_out(sources);
             return Ok(());
         };
@@ -152,6 +159,13 @@ impl<'a> Document<'a> {
     fn add_table(&mut self, cells: &[Value], source: &Value) -> Result<(), &'static str> {
         if cells.len() > MAX_ITEMS {
             return Err("A table has too many cells");
+        }
+        if cells
+            .iter()
+            .any(|cell| cell["start_row_offset_idx"].as_u64().is_none())
+        {
+            self.leave_out(std::slice::from_ref(source));
+            return Ok(());
         }
         let (page, size) = self.page(source)?;
         let mut rows: BTreeMap<u64, Vec<Cell>> = BTreeMap::new();
@@ -352,7 +366,22 @@ mod tests {
         let mut unknown = wrong.clone();
         wrong["prov"][0]["page_no"] = json!(2);
         unknown["prov"][0]["page_no"] = json!(3);
-        for (item, breaks) in [(wrong, [0, 1]), (unknown, [1, 1])] {
+        let mut text_elsewhere = text_item("Total");
+        text_elsewhere["prov"][0]["page_no"] = json!(3);
+        let mut text_nowhere = text_item("Total");
+        text_nowhere["prov"][0]["page_no"] = Value::Null;
+        let table_without_rows = json!({"prov": [{"page_no": 2}], "data": {"table_cells": [
+            {"text": "2", "start_col_offset_idx": 0}]}});
+        let table_elsewhere = json!({"prov": [{"page_no": 3}], "data": {"table_cells": [
+            {"text": "2", "start_row_offset_idx": 0, "start_col_offset_idx": 0}]}});
+        for (item, breaks) in [
+            (wrong, [0, 1]),
+            (unknown, [1, 1]),
+            (text_elsewhere, [1, 1]),
+            (text_nowhere, [1, 1]),
+            (table_elsewhere, [1, 1]),
+            (table_without_rows, [0, 1]),
+        ] {
             let texts = json!({"texts": [text_item("Before"), item, text_item("After")]});
             let mut answer = answer(&["#/texts/0", "#/texts/1", "#/texts/2"], texts);
             answer["document"]["json_content"]["pages"]["2"] =
