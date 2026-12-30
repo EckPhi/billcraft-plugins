@@ -85,6 +85,8 @@ jobs:
           # BillCraft takes its version from this variable, or from Cargo.toml if it is empty.
           BILLCRAFT_RELEASE_TAG: ${{ matrix.billcraft.release_tag }}
         run: cargo build --locked --release --no-default-features --features package-test
+      - name: Install Poppler, with which BillCraft reads the PDFs for text recognition
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Test the packages that will be published
         env:
           MINIMUM: ${{ matrix.billcraft.minimum }}

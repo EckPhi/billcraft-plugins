@@ -1,0 +1,22 @@
+{
+  "id": "billcraft-azure-ocr",
+  "name": "Azure Document Intelligence",
+  "version": "1.0.0",
+  "description": "Reads payment slips with the prebuilt-layout model.",
+  "homepage": "https://azure.microsoft.com",
+  "minBillCraftVersion": "2.12.0",
+  "kind": "ocr-provider",
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "wasmAbiVersion": 1,
+  "about": "The request contains the PDF. F0 lists 500 free pages per month and limits each request to 2 pages and 4 MB. BillCraft rejects larger PDFs before the upload. S0 has standard charges. Set quotas in Azure, because BillCraft cannot guarantee free usage.",
+  "limits": [
+    {"when": {"tier": "f0"}, "pages": 2, "bytes": 4000000, "message": "Azure F0 supports up to 2 pages and 4 MB. Choose S0 or split the PDF"}
+  ],
+  "settings": [
+    {"id": "endpoint", "label": "Azure resource endpoint", "type": "origin", "hosts": ["*.cognitiveservices.azure.com"], "hint": "The HTTPS address that ends with .cognitiveservices.azure.com."},
+    {"id": "tier", "label": "Azure pricing tier", "type": "choice", "options": [["f0", "F0 (free)"], ["s0", "S0 (standard)"]]}
+  ],
+  "address": {"setting": "endpoint"},
+  "key": {"type": "header", "name": "Ocp-Apim-Subscription-Key"}
+}

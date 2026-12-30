@@ -11,7 +11,7 @@ carries the existing directory layout for clients that predate the signed index.
 | `schemaVersion` | Index structure version, currently `1`. |
 | `generation` | Positive integer that increases with every change to the index. |
 | `plugins` | Array of entries with a unique, stable manifest `id`, a display `name`, a `kind`, and `releases`. |
-| `kind` | Currently `invoice-collector`, `supplier-data-provider`, `exporter`, or `financial-integration`. Later kinds can be added, see [Index compatibility](#index-compatibility). |
+| `kind` | Currently `invoice-collector`, `supplier-data-provider`, `exporter`, `financial-integration`, or `ocr-provider`. Later kinds can be added, see [Index compatibility](#index-compatibility). |
 | `releases[].version` | Stable SemVer, unique within a plugin. |
 | `releases[].minBillCraftVersion` | Minimum compatible BillCraft version, from the required field of the same name in the plugin's manifest. |
 | `releases[].packageSchemaVersion` | Plugin manifest schema version. Legacy collectors default to `1`. |

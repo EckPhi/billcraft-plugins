@@ -114,6 +114,14 @@ Install Paperless-ngx, sevdesk, and Lexware Office individually from **Settings 
 destinations for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office
 destinations keep their saved settings while waiting for the matching exporter to be installed.
 
+## Text recognition
+
+Mistral OCR, Azure Document Intelligence, Google Document AI and Docling read payment slips and invoices
+for BillCraft's payment review. They need BillCraft 2.12.0 or later. Earlier
+versions contained these providers themselves. Install the one that you use from **Settings → Plugins**. BillCraft adds the PDF and the key to the requests, so the plugins see neither.
+See BillCraft's [setup guide](https://github.com/EckPhi/billcraft/blob/main/docs/setup.md#payment-slip-recognition-providers)
+for the accounts, costs and limits.
+
 ## ERP adapters
 
 The ERPNext and Odoo Community adapters create draft supplier invoices from BillCraft and attach the
@@ -137,7 +145,7 @@ python3 scripts/test-financial-adapters.py /path/to/billcraft dist/plugins-v2
 
 ## Wasm plugins
 
-Every exporter, supplier provider and ERP adapter has its own folder in `src/`, named after its plugin ID. The
+Every exporter, supplier provider, OCR provider and ERP adapter has its own folder in `src/`, named after its plugin ID. The
 `kind` in the manifest distinguishes them. The JSON collectors stay in `plugins/`.
 
 ```text
@@ -148,10 +156,12 @@ src/<plugin-id>/
   src/lib.rs
 shared/billcraft-guest/
 shared/billcraft-financial-guest/
+shared/billcraft-ocr-guest/
 ```
 
 `shared/billcraft-guest` contains the host calls and memory handling for exporters and supplier
-providers, and `shared/billcraft-financial-guest` those for ERP adapters. They are compiled into the
+providers, `shared/billcraft-financial-guest` those for ERP adapters, and `shared/billcraft-ocr-guest`
+the contract for OCR providers. They are compiled into the
 plugins and are not published themselves.
 
 Pull request CI runs the collector, Python, and Rust tests, builds the Wasm packages and the
@@ -165,8 +175,9 @@ The build finds plugins by their folders. Only the package tests need a new scen
 
 1. Create `src/<plugin-id>/manifest.json`. Its `id` must match the folder name. Set `version`,
    `minBillCraftVersion`, `kind`, and the other fields described in BillCraft's
-   [exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages)
-   or [supplier contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#supplier-lookup-packages).
+   [exporter contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#exporter-packages),
+   [supplier contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#supplier-lookup-packages)
+   or [OCR contract](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#ocr-providers).
    Leave out the `wasm` object, which the build adds.
 2. Add a `Cargo.toml` with one `cdylib` target. The build sets the release profile.
 
@@ -197,6 +208,10 @@ The build finds plugins by their folders. Only the package tests need a new scen
    // ERP adapter: the endpoints are in the manifest, and the ERP follows docs/erp-server-protocol.md.
    // It depends on `billcraft-financial-guest` instead of `billcraft-guest`.
    billcraft_financial_guest::financial!();
+
+   // OCR provider: functions that prepare the request and read the answer.
+   // It depends on `billcraft-ocr-guest` instead of `billcraft-guest`.
+   billcraft_ocr_guest::ocr!(prepare, read);
    ```
 
 4. Run `cargo generate-lockfile` in the folder and commit `Cargo.lock`.

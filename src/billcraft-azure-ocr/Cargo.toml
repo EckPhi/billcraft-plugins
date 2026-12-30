@@ -1,0 +1,12 @@
+[package]
+name = "billcraft-azure-ocr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+billcraft-ocr-guest = { path = "../../shared/billcraft-ocr-guest" }
+serde_json = "1"
