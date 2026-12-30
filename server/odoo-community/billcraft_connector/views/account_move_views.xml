@@ -16,6 +16,8 @@
                 <page string="BillCraft" name="billcraft" invisible="not billcraft_document">
                     <group>
                         <field name="billcraft_document"/>
+                        <field name="billcraft_credited_invoice" readonly="state != 'draft'"
+                               invisible="move_type != 'in_refund'"/>
                         <field name="billcraft_service_from" readonly="state != 'draft'"/>
                         <field name="billcraft_service_through" readonly="state != 'draft'"/>
                         <field name="billcraft_reviewed"/>

@@ -10,7 +10,7 @@ from decimal import Decimal
 import erpnext
 import frappe
 from erpnext.setup.utils import get_exchange_rate
-from frappe.utils import cstr, flt, getdate, nowdate
+from frappe.utils import cstr, flt, getdate, nowdate, nowtime, to_timedelta
 from frappe.utils.pdf import pdf_contains_js
 
 from billcraft_connector.errors import Refused
@@ -19,6 +19,7 @@ from billcraft_connector.routing import FROM_BILLCRAFT
 
 INVOICE = "Purchase Invoice"
 STATES = ("draft", "posted", "cancelled")
+INVOICE_KIND, CREDIT_NOTE = "invoice", "credit_note"
 PAYMENT = ("payee", "iban", "bic", "reference", "remittance")
 # ERPNext takes these from the supplier, but only while they are empty.
 FROM_SUPPLIER = (
@@ -32,19 +33,23 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def save_draft(company, draft):
-    """Create or update the invoice of a draft request. Returns its ID and revision."""
+def save_draft(company, draft, kind=INVOICE_KIND):
+    """Create or update the invoice or credit note of a draft request. Returns its ID and revision."""
     document = text(draft, "document")
     if draft["expected"] is None:
         # Not limited to the invoices that the account may see.
         if frappe.db.get_all(INVOICE, {"company": company, "billcraft_document": document}, limit=1):
             raise Refused(409, "The company already has an invoice for this document.")
-        invoice = frappe.new_doc(INVOICE, company=company, billcraft_document=document)
+        invoice = frappe.new_doc(
+            INVOICE, company=company, billcraft_document=document, is_return=int(kind == CREDIT_NOTE)
+        )
         current = None
     else:
         expected = mapping(draft, "expected")
         invoice = own_draft(company, text(expected, "id"), document)
         current = snapshot(invoice)
+        if current["kind"] != kind:
+            raise Refused(409, "The draft is of the other kind.")
         if current["revision"] != expected.get("revision"):
             raise Refused(409, "The invoice has changed.")
     invoice.flags.billcraft = FROM_BILLCRAFT
@@ -92,15 +97,25 @@ def fill(invoice, current, company, draft):
     # Without a reviewed posting date, ERPNext uses the day on which someone submits the invoice.
     effective_date = posting_date or getdate(nowdate())
     currency = text(mapping(draft, "total"), "currency")
+    credited = None
+    if invoice.is_return and not unlinked(invoice, supplier, credited_number(draft)):
+        credited = credited_invoice(invoice, supplier, currency, credited_number(draft), effective_date)
+        # ERPNext also compares the times. Without a reviewed date, the time is always the current one.
+        same_day = credited and getdate(credited.posting_date) == effective_date
+        if same_day and not posting_date and clock(credited) > to_timedelta(nowtime()):
+            credited = None
     # While the date is open, a rate that a person has entered stays, as in ERPNext.
     old_date = getdate(invoice.posting_date) if invoice.set_posting_time else None
-    if currency != invoice.currency or posting_date != old_date or not invoice.conversion_rate:
+    changed_rate = currency != invoice.currency or posting_date != old_date or not invoice.conversion_rate
+    if changed_rate and not credited:
         invoice.conversion_rate = conversion_rate(company, currency, effective_date)
     if current and currency != invoice.currency:
         # Frappe remembers the digits of the old currency, and reads those of the lines from the database.
         frappe.db.set_value(INVOICE, invoice.name, "currency", currency, update_modified=False)
         frappe.local.field_currency = None
         invoice._precision = frappe._dict()
+    if invoice.is_return:
+        refer_to(invoice, credited, currency, effective_date)
     if due_date:
         same_due_date = due_date == getdate(invoice.due_date)
     else:
@@ -139,10 +154,80 @@ def fill(invoice, current, company, draft):
     set_lines(invoice, reviewed, cost_center)
 
 
+def credited_number(draft):
+    """The number of the credited invoice, if the document names one."""
+    return text(draft, "credited_invoice") if draft["credited_invoice"] is not None else None
+
+
+def credited_invoice(invoice, supplier, currency, number, posting_date):
+    """The one posted invoice with this number that ERPNext accepts for the credit note, or None."""
+    if not number:
+        return None
+    number = number.strip().lower()
+    rows = frappe.db.get_all(
+        INVOICE,
+        {"company": invoice.company, "supplier": supplier, "docstatus": 1, "is_return": 0,
+         "bill_no": ["like", containing(number)]},
+        ["name", "bill_no", "currency", "posting_date", "posting_time", "conversion_rate", "credit_to"],
+    )  # fmt: skip
+    rows = [row for row in rows if (row.bill_no or "").strip().lower() == number]
+    # A person can have chosen one of several.
+    chosen = [row for row in rows if row.name == invoice.return_against] or rows
+    if len(chosen) != 1:
+        return None
+    [found] = chosen
+    # ERPNext refuses a reference to an invoice in another currency, or to a later one.
+    return found if found.currency == currency and getdate(found.posting_date) <= posting_date else None
+
+
+def unlinked(invoice, supplier, number):
+    """Whether a person has removed the reference that BillCraft had set for this number."""
+    before = kept(invoice)
+    return bool(
+        before.get("return_against")
+        and not invoice.return_against
+        and before["vendor"] == record_id("Supplier", supplier)
+        and before.get("credited_invoice") == number
+    )
+
+
+def credited_by(invoice, reviewed):
+    """The number of the credited invoice: the one that ERPNext refers to, or else the reviewed one."""
+    number = invoice.return_against and frappe.db.get_value(INVOICE, invoice.return_against, "bill_no")
+    if not number or (reviewed and number.strip().lower() == reviewed.strip().lower()):
+        return reviewed
+    return number
+
+
+def clock(invoice):
+    """The time of day at which an invoice is posted."""
+    return to_timedelta(invoice.posting_time or "00:00:00")
+
+
+def refer_to(invoice, credited, currency, posting_date):
+    """Set or remove the reference to the credited invoice."""
+    if not credited:
+        if invoice.return_against:
+            invoice.update({"return_against": None, "credit_to": None})
+            invoice.conversion_rate = conversion_rate(invoice.company, currency, posting_date)
+        return
+    if invoice.return_against != credited.name:
+        invoice.return_against = credited.name
+        # Otherwise posting the credit note would also assign it to the invoice. That stays with the accountant.
+        invoice.update_outstanding_for_self = 1
+    if getdate(credited.posting_date) == posting_date and clock(invoice) < clock(credited):
+        # ERPNext refuses a credit note that is earlier than its invoice, even on the same day.
+        invoice.posting_time = credited.posting_time
+    # ERPNext requires the rate and the account of the credited invoice.
+    invoice.conversion_rate, invoice.credit_to = credited.conversion_rate, credited.credit_to
+
+
 def set_lines(invoice, reviewed, cost_center):
     """Write the amounts to one line, with separate taxes if their accounts are certain."""
     rows = tax_rows(invoice, reviewed)
     net = Decimal(reviewed["total"]["amount"]) - sum(amount for _, amount, _ in rows)
+    # ERPNext has credit notes with a negative quantity, and so with negative amounts.
+    sign = -1 if invoice.is_return else 1
     if not invoice.items:
         account = frappe.get_cached_value("Company", invoice.company, "default_expense_account")
         if not account:
@@ -158,7 +243,7 @@ def set_lines(invoice, reviewed, cost_center):
         )
     invoice.items[0].update(
         {
-            "qty": 1,
+            "qty": sign,
             "rate": float(net),
             "price_list_rate": 0,
             "discount_percentage": 0,
@@ -177,7 +262,7 @@ def set_lines(invoice, reviewed, cost_center):
                 "charge_type": "Actual",
                 "account_head": account,
                 "description": f"Tax {rate}%" if rate else "Tax",
-                "tax_amount": float(amount),
+                "tax_amount": float(sign * amount),
                 "cost_center": cost_center,
             },
         )
@@ -233,7 +318,7 @@ def conversion_rate(company, currency, posting_date):
 def keep_reviewed(invoice, draft):
     """Check the stored total, and keep the reviewed values that ERPNext has no field for."""
     reviewed = amounts(invoice, draft)
-    if money(invoice, invoice.grand_total) != reviewed["total"] or flt(invoice.rounded_total):
+    if billed(invoice, invoice.grand_total) != reviewed["total"] or flt(invoice.rounded_total):
         raise Refused(400, "ERPNext would store another total.")
     period = draft["service_period"]
     if period is not None:
@@ -255,6 +340,12 @@ def keep_reviewed(invoice, draft):
         # The reviewed subtotal and taxes hold for a draft with this vendor and these amounts.
         "applies_to": erp_amounts(invoice),
     }
+    if invoice.is_return:
+        # ERPNext itself can only refer to an invoice that it has.
+        number = credited_number(draft)
+        removed = unlinked(invoice, invoice.supplier, number)
+        values["credited_invoice"] = number
+        values["return_against"] = kept(invoice)["return_against"] if removed else invoice.return_against or None
     invoice.db_set("billcraft_reviewed", json.dumps(values, indent=1), update_modified=False)
 
 
@@ -263,23 +354,23 @@ def kept(invoice):
 
 
 def erp_amounts(invoice):
-    """The total, subtotal and taxes that ERPNext holds."""
+    """The total, subtotal and taxes that ERPNext holds. Those of a credit note are positive."""
     taxes = []
     for row in invoice.taxes:
         if row.category == "Valuation":
             continue
         # `tax_amount` can leave out a discount.
-        amount = money(invoice, row.tax_amount_after_discount_amount)
+        amount = billed(invoice, row.tax_amount_after_discount_amount)
         if row.add_deduct_tax == "Deduct" and Decimal(amount["amount"]):
             amount["amount"] = str(-Decimal(amount["amount"]))
         rate = f"{Decimal(str(row.rate)).normalize():f}" if flt(row.rate) > 0 else None
         # Only a tax that ERPNext calculates from a rate has a basis.
         calculated = row.charge_type in ("On Net Total", "On Previous Row Amount", "On Previous Row Total")
-        taxable = money(invoice, row.net_amount) if calculated and row.get("net_amount") else None
+        taxable = billed(invoice, row.net_amount) if calculated and row.get("net_amount") else None
         taxes.append({"rate": rate, "taxable": taxable, "amount": amount})
     # An accountant can enable rounding. ERPNext then expects payment of the rounded total.
     total = invoice.rounded_total or invoice.grand_total
-    return {"total": money(invoice, total), "subtotal": money(invoice, invoice.net_total), "taxes": taxes}
+    return {"total": billed(invoice, total), "subtotal": billed(invoice, invoice.net_total), "taxes": taxes}
 
 
 def snapshot(invoice):
@@ -307,9 +398,14 @@ def snapshot(invoice):
         "payment": reviewed.get("payment"),
         **current,
     }
+    kind = {"kind": INVOICE_KIND, "credited_invoice": None}
+    if invoice.is_return:
+        kind = {"kind": CREDIT_NOTE, "credited_invoice": credited_by(invoice, reviewed.get("credited_invoice"))}
     return {
         **values,
-        "revision": digest(values),
+        **kind,
+        # Invoices keep the revision that they had before the connector supported credit notes.
+        "revision": digest({**values, **kind} if invoice.is_return else values),
         **(dict(settlement=settlement) if (settlement := bank.settlement(invoice)) is not None else {}),
         "url": url(INVOICE, invoice.name),
         "attachments": attachments(invoice),
@@ -329,17 +425,20 @@ def readable(name):
     return snapshot(invoice)
 
 
-def find(company, document, number, vendor):
-    """Invoices with this document ID, and then those with this number, newest first."""
+def find(company, document, number, vendor, kinds):
+    """Invoices with this document ID, and then those with this number, newest first.
+
+    `kinds` has the accepted values of `is_return`. Older adapters would take a credit note for an invoice.
+    """
     frappe.has_permission(INVOICE, "read", throw=True)
     supplier = supplier_of(company, vendor) if vendor else None
     number = number.strip().lower()
     # This also finds invoices that the account may not read, because they must not look like none.
     rows = frappe.db.sql(
         f"""select name, supplier, billcraft_document, bill_no from `tab{INVOICE}`
-        where company = %(company)s and (billcraft_document = %(document)s or bill_no like %(number)s)
+        where company = %(company)s and is_return in %(kinds)s and (billcraft_document = %(document)s or bill_no like %(number)s)
         order by creation desc, name desc""",
-        {"company": company, "document": document, "number": containing(number) if number else ""},
+        {"company": company, "document": document, "number": containing(number) if number else "", "kinds": kinds},
         as_dict=True,
     )
     # MariaDB ignores other differences than the protocol, so compare exactly here.
@@ -445,7 +544,10 @@ def amounts(invoice, draft):
         if rate is not None and not (isinstance(rate, str) and re.fullmatch(r"\d{1,3}(\.\d+)?", rate, re.ASCII)):
             raise Refused(400, "A tax rate is not a decimal number.")
         taxes.append({"rate": rate, "taxable": exact(tax, "taxable"), "amount": exact(tax, "amount")})
-    return {"total": exact(draft, "total"), "subtotal": exact(draft, "subtotal"), "taxes": taxes}
+    total = exact(draft, "total")
+    if invoice.is_return and Decimal(total["amount"]) < 0:
+        raise Refused(400, "The total of a credit note must not be negative.")
+    return {"total": total, "subtotal": exact(draft, "subtotal"), "taxes": taxes}
 
 
 def money(invoice, value):
@@ -453,6 +555,11 @@ def money(invoice, value):
     digits = invoice.precision("grand_total")
     amount = round(Decimal(str(value or 0)), digits)
     return {"amount": f"{amount:.{digits}f}", "currency": invoice.currency, "scale": digits}
+
+
+def billed(invoice, value):
+    """A stored amount of the invoice, or the credited amount, which ERPNext has as a negative one."""
+    return money(invoice, -value if invoice.is_return and value else value)
 
 
 def iso(value):

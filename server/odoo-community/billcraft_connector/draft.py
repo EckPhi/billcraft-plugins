@@ -19,7 +19,7 @@ def text(value, name, limit=MAX_ID):
     return value
 
 
-def parse(data):
+def parse(data, kind="invoice"):
     currency = text(data["total"]["currency"], "currency", 3)
 
     def amount(value):
@@ -54,6 +54,8 @@ def parse(data):
         "taxes": [{"rate": optional(_rate, tax["rate"]), "taxable": optional(amount, tax["taxable"]),
                    "amount": optional(amount, tax["amount"])} for tax in data["taxes"]],
         "payment": optional(_payment, data["payment"]),
+        "credited_invoice": None if kind == "invoice" else optional(
+            lambda number: text(number, "credited_invoice"), data["credited_invoice"]),
     }
 
 

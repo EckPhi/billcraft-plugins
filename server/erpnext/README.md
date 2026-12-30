@@ -1,7 +1,7 @@
 # BillCraft Connector for ERPNext
 
 A Frappe app that lets [BillCraft](https://github.com/EckPhi/billcraft) create draft Purchase Invoices
-in ERPNext. It can also [send all supplier invoices through BillCraft](#route-supplier-invoices-through-billcraft)
+and credit notes in ERPNext. It can also [send all supplier invoices through BillCraft](#route-supplier-invoices-through-billcraft)
 and [tell BillCraft what changed](#notify-billcraft-about-changes).
 The [`erpnext`](../../src/erpnext) plugin calls it through the
 [ERP server protocol](../../docs/erp-server-protocol.md). It never submits an invoice, registers a
@@ -90,6 +90,25 @@ BillCraft is the exact company name in ERPNext.
   supplier's payment terms.
 - **Cancelled invoices** still count as the invoice of their document. Amend them in ERPNext, or delete them
   before sending the document again.
+
+### Credit notes
+
+A supplier credit note becomes a draft Purchase Invoice with **Is Return (Debit Note)**. The mapping above applies,
+but ERPNext stores the quantity, taxes and total as negative numbers. BillCraft always gets the credited amount as a
+positive one.
+
+- **Return Against** is set if the document names the credited invoice and ERPNext accepts the reference: exactly one
+  submitted invoice of the supplier has this number, in the same currency and with no later posting date. If both have the
+  same date, the credit note is not posted earlier in the day than the invoice. ERPNext then
+  requires the exchange rate and the payable account of that invoice. Otherwise only **Values Reviewed in BillCraft**
+  has the number. If someone clears the reference in the draft, updates from BillCraft leave it empty until another
+  number is reviewed.
+- **Update Outstanding for Self** is enabled together with the reference. Without it, submitting the
+  credit note would reduce the open amount of the invoice at once. An accountant assigns it with
+  **Payment Reconciliation**, or disables the option before submitting. BillCraft then shows the credited
+  amount on the invoice. An update from BillCraft keeps a disabled option.
+- A draft never changes between invoice and credit note. If the type was corrected in BillCraft, delete the draft in
+  ERPNext before you send the document again.
 
 ERPNext's own rules also apply, for example for due dates, closed periods and duplicate supplier invoice
 numbers. If one of them refuses a request, BillCraft gets a 400 without details. The reason is in
@@ -235,7 +254,8 @@ routing above.
 ## Not supported
 
 - Several cost centers on one invoice, and other accounting dimensions
-- Credit notes and negative totals
+- Invoices with a negative total. A document that credits an amount must be a credit note in BillCraft
+- Assigning a credit note to an invoice
 - Attachments that another app keeps outside the site's own file storage
 
 Requests that Frappe rejects before it calls the app, such as invalid JSON, get Frappe's own error

@@ -51,7 +51,7 @@ class BillcraftChange(models.Model):
                 found.add((line.company_id.id, line.journal_id.id, line.date, 0))
         # BillCraft's own changes are no news.
         for bill in bills if not is_billcraft(self.env) else ():
-            if bill.move_type == "in_invoice" and bill.company_id.id in companies:
+            if bill.move_type in ("in_invoice", "in_refund") and bill.company_id.id in companies:
                 found.add((bill.company_id.id, 0, None, bill.id))
         if not found:
             return

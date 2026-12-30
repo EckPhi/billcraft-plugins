@@ -138,14 +138,25 @@ def health():
 
 @endpoint("POST")
 def draft():
+    return save(purchase_invoices.INVOICE_KIND, DRAFT)
+
+
+@endpoint("POST")
+def credit_note():
+    return save(purchase_invoices.CREDIT_NOTE, (*DRAFT, "credited_invoice"))
+
+
+def save(kind, fields):
     request = body()
     company = allowed_company(request.get("company"))
     frappe.has_permission(purchase_invoices.INVOICE, "create", throw=True)
-    if missing := [name for name in DRAFT if name not in request]:
+    if missing := [name for name in fields if name not in request]:
         raise Refused(400, f"{missing[0]} is missing.")
     document = purchase_invoices.text(request, "document")
+    # The key belongs to the kind too. Requests for invoices keep the digest that older versions have stored.
+    keyed = request if kind == purchase_invoices.INVOICE_KIND else [kind, request]
     return once(
-        company, "draft", document, request, lambda: {"invoice": purchase_invoices.save_draft(company, request)}
+        company, "draft", document, keyed, lambda: {"invoice": purchase_invoices.save_draft(company, request, kind)}
     )
 
 
@@ -197,7 +208,8 @@ def invoices():
     query = frappe.request.args
     company = allowed_company(query.get("company"))
     number = query.get("invoice_number", "")
-    return {"matches": purchase_invoices.find(company, query.get("document"), number, query.get("vendor"))}
+    kinds = (0, 1) if query.get("credit_notes") == "1" else (0,)
+    return {"matches": purchase_invoices.find(company, query.get("document"), number, query.get("vendor"), kinds)}
 
 
 @endpoint("GET")

@@ -1,8 +1,8 @@
 {
   "id": "erpnext",
   "name": "ERPNext",
-  "version": "0.2.0",
-  "description": "Creates draft purchase invoices in ERPNext 15 and 16. Needs the BillCraft app on the ERPNext site.",
+  "version": "0.3.0",
+  "description": "Creates draft purchase invoices and credit notes in ERPNext 15 and 16. Needs the BillCraft app on the ERPNext site.",
   "homepage": "https://github.com/EckPhi/billcraft-plugins/tree/main/server/erpnext",
   "minBillCraftVersion": "2.11.0",
   "kind": "financial-integration",
@@ -13,9 +13,10 @@
   "endpoints": [
     {"name": "health", "operation": "health", "method": "GET", "path": "/api/method/billcraft_connector.api.health", "queryFields": ["company"]},
     {"name": "upsert_invoice", "operation": "upsert_invoice", "method": "POST", "path": "/api/method/billcraft_connector.api.draft"},
+    {"name": "upsert_credit_note", "operation": "upsert_credit_note", "method": "POST", "path": "/api/method/billcraft_connector.api.credit_note"},
     {"name": "lookup_invoice_write", "operation": "lookup_invoice_write", "method": "GET", "path": "/api/method/billcraft_connector.api.draft_result", "queryFields": ["company", "document"]},
     {"name": "attach_original", "operation": "attach_original", "method": "POST", "path": "/api/method/billcraft_connector.api.original", "queryFields": ["company", "document", "invoice", "file_name"]},
-    {"name": "find_invoices", "operation": "find_invoices", "method": "GET", "path": "/api/method/billcraft_connector.api.invoices", "queryFields": ["company", "document", "invoice_number", "vendor"]},
+    {"name": "find_invoices", "operation": "find_invoices", "method": "GET", "path": "/api/method/billcraft_connector.api.invoices", "queryFields": ["company", "document", "invoice_number", "vendor", "credit_notes"]},
     {"name": "read_invoice", "operation": "read_invoice", "method": "GET", "path": "/api/method/billcraft_connector.api.invoice", "queryFields": ["company", "id"]},
     {"name": "search_records", "operation": "search_records", "method": "GET", "path": "/api/method/billcraft_connector.api.search", "queryFields": ["company", "kind", "text", "cursor"]},
     {"name": "resolve_vendor", "operation": "resolve_vendor", "method": "POST", "path": "/api/method/billcraft_connector.api.records"},

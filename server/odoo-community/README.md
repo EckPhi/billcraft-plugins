@@ -1,8 +1,8 @@
 # BillCraft Connector for Odoo Community 20.0
 
 This Odoo module serves the [ERP server protocol](../../docs/erp-server-protocol.md) that BillCraft's
-**Odoo Community** adapter uses. BillCraft can create and update draft vendor bills, attach the original
-PDF, and read bills, vendors and analytic accounts. It can also
+**Odoo Community** adapter uses. BillCraft can create and update draft vendor bills and credit notes, attach the original
+PDF, and read them, vendors and analytic accounts. It can also
 [send all vendor bills through BillCraft](#route-vendor-bills-through-billcraft) and
 [tell BillCraft what changed](#notify-billcraft-about-changes). The module cannot post a bill, register a payment or
 create a bank account.
@@ -27,7 +27,7 @@ Create an internal user for BillCraft:
 
 - Groups: only **BillCraft Connector** (`billcraft_connector.group_connector`), which includes **Internal
   User**. It can read journals, accounts, fiscal positions and analytic accounts, and can write vendor
-  bills. It cannot use Odoo's **Confirm** action, see payments or customer invoices, or change vendors.
+  bills and vendor credit notes. It cannot use Odoo's **Confirm** action, see payments or customer invoices, or change vendors.
 - Allowed companies: only those that BillCraft may use.
 - API key: sign in as this user and create one in **Preferences → Account Security**. Note its expiry
   date. BillCraft disables the connection when Odoo rejects the key.
@@ -37,7 +37,7 @@ created. If BillCraft then reports missing rights, give the account read access 
 own **Invoicing** group would also work, but lets the account post and pay bills.
 
 An Odoo API key also opens Odoo's general external API with the rights of its user. There, the account can
-change any draft vendor bill in its companies, but it cannot post, schedule, cancel or reset a bill, move a
+change any draft vendor bill or credit note in its companies, but it cannot post, schedule, cancel or reset a bill, move a
 line to another bill, or change a posted one. Keep the key as safe as a password.
 
 If a record rule hides one of the company's bills from the account, BillCraft gets an error (403) when it
@@ -85,6 +85,19 @@ the address of the company's page, for example `1`.
 - **Branches:** A branch can also use the vendors and analytic accounts of its parent company, as everywhere
   in Odoo.
 - **Archived records:** An archived vendor or analytic account counts as missing.
+
+### Credit notes
+
+A supplier credit note becomes a draft **Vendor Credit Note**. The mapping above applies, and the amounts
+are positive in both programs.
+
+- If the document names the credited bill, the **BillCraft** tab shows its number as **Credited Bill**. The module
+  does not link the bill, because Odoo would reconcile a linked bill as soon as somebody posts the credit note.
+  An accountant assigns it on the posted bill, under **Outstanding debits**. BillCraft then shows the credited
+  amount on the bill.
+- For a credit note that somebody has created with **Reverse**, BillCraft gets the number of the reversed bill.
+- A draft never changes between bill and credit note. If the type was corrected in BillCraft, delete the draft in
+  Odoo before you send the document again.
 
 ## Bank evidence
 
@@ -247,7 +260,8 @@ above.
 
 ## Not supported
 
-- Credit notes and receipts. BillCraft neither creates nor finds them.
+- Receipts. BillCraft neither creates nor finds them.
+- Assigning a credit note to a bill.
 - Invoice lines, products and split amounts.
 - A warning about another bill with the same reference. Odoo shows it on the bill, and BillCraft searches
   for the number before it sends an invoice.
