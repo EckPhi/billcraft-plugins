@@ -814,7 +814,7 @@ def ocr_origin(plugin):
 
 def service_account():
     """A Google service account whose private key nobody uses."""
-    command = ["openssl", "genpkey", "-quiet", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"]
+    command = ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"]
     key = subprocess.run(command, check=True, capture_output=True, text=True).stdout
     return json.dumps({"type": "service_account", "client_email": "test@project-1.iam.gserviceaccount.com",
                        "private_key_id": "1", "private_key": key, "token_uri": GOOGLE_TOKEN})

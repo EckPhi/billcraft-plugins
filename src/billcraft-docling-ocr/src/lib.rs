@@ -98,15 +98,24 @@ impl<'a> Document<'a> {
         if let (Some(cells), [source]) = (item["data"]["table_cells"].as_array(), sources) {
             return self.add_table(cells, source);
         }
-        self.leave_out();
+        self.leave_out(sources);
         Ok(())
     }
 
-    /// Nothing around content that is left out may be combined.
-    fn leave_out(&mut self) {
+    /// Nothing around content that is left out may be combined. If its pages are not clear, that
+    /// applies to all pages.
+    fn leave_out(&mut self, sources: &[Value]) {
         self.uncertain = true;
-        for page in self.pages.values_mut() {
-            page.blocks.push(Block::BREAK);
+        let on: Option<BTreeSet<u64>> = sources
+            .iter()
+            .map(|source| source["page_no"].as_u64())
+            .map(|number| number.filter(|number| self.pages.contains_key(number)))
+            .collect();
+        let on = on.filter(|on| !on.is_empty());
+        for (number, page) in &mut self.pages {
+            if on.as_ref().is_none_or(|on| on.contains(number)) {
+                page.blocks.push(Block::BREAK);
+            }
         }
     }
 
@@ -127,7 +136,7 @@ impl<'a> Document<'a> {
             .collect();
         // Docling can give wrong positions, for example for hyphenated words.
         let Some(parts) = parts(text, &offsets, sources) else {
-            self.leave_out();
+            self.leave_out(sources);
             return Ok(());
         };
         for ((start, end), source) in parts.into_iter().zip(sources) {
@@ -334,6 +343,44 @@ mod tests {
         let reading = read(answer(&["#/texts/0", "#/form_items/0"], items)).unwrap();
         assert_eq!(reading["uncertain"], true);
         assert_eq!(reading["pages"][0]["blocks"][1], json!({"break": true}));
+    }
+
+    #[test]
+    fn a_break_only_affects_the_page_of_the_content() {
+        let mut wrong = text_item("Total");
+        wrong["prov"][0]["charspan"] = json!([0, 999]);
+        let mut unknown = wrong.clone();
+        wrong["prov"][0]["page_no"] = json!(2);
+        unknown["prov"][0]["page_no"] = json!(3);
+        for (item, breaks) in [(wrong, [0, 1]), (unknown, [1, 1])] {
+            let texts = json!({"texts": [text_item("Before"), item, text_item("After")]});
+            let mut answer = answer(&["#/texts/0", "#/texts/1", "#/texts/2"], texts);
+            answer["document"]["json_content"]["pages"]["2"] =
+                json!({"page_no": 2, "size": {"width": 100, "height": 200}});
+            let reading = read(answer).unwrap();
+            assert_eq!(reading["uncertain"], true);
+            let count = |page: usize| {
+                let blocks = reading["pages"][page]["blocks"].as_array().unwrap();
+                blocks.iter().filter(|b| b["break"] == true).count()
+            };
+            assert_eq!([count(0), count(1)], breaks);
+        }
+    }
+
+    #[test]
+    fn cells_without_a_usable_box_have_no_region() {
+        let cell = |column: u64, left: u64, right: u64| {
+            json!({"text": "x", "start_row_offset_idx": 0, "start_col_offset_idx": column,
+                "bbox": {"l": left, "r": right, "t": 0, "b": 20, "coord_origin": "TOPLEFT"}})
+        };
+        let cells = json!([cell(0, 0, 0), cell(1, 50, 90), cell(2, 90, 120)]);
+        let tables =
+            json!({"tables": [{"prov": [{"page_no": 1}], "data": {"table_cells": cells}}]});
+        let reading = read(answer(&["#/tables/0"], tables)).unwrap();
+        let row = &reading["pages"][0]["blocks"][0]["table"]["rows"][0];
+        assert_eq!(row[0]["region"], Value::Null);
+        assert_eq!(row[1]["region"], json!([0.5, 0.0, 0.9, 0.1]));
+        assert_eq!(row[2]["region"], Value::Null);
     }
 
     #[test]

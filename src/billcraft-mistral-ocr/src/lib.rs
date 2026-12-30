@@ -271,7 +271,7 @@ fn page(page: ReadPage) -> Result<Page, &'static str> {
 
 /// The position as shares of the page width and height: left, top, right, bottom.
 fn region(corners: Option<[f64; 4]>, size: (Option<f64>, Option<f64>)) -> Option<[f64; 4]> {
-    let [left, top, right, bottom] = corners?;
+    let [left, top, right, bottom] = corners.filter(|c| c[0] < c[2] && c[1] < c[3])?;
     area(&[(left, top), (right, bottom)], size.0?, size.1?)
 }
 
@@ -333,6 +333,13 @@ mod tests {
             json!([{"page": 1, "text": "Invoice",
                 "blocks": [{"text": "Invoice", "region": [0.25, 0.1, 0.5, 0.2]}]}])
         );
+        // The corners must be in the right order.
+        let block = json!({"content": "Invoice", "top_left_x": 2, "top_left_y": 1,
+            "bottom_right_x": 1, "bottom_right_y": 2});
+        let reading = answer(json!({"index": 0, "markdown": "Invoice", "blocks": [block],
+            "dimensions": {"width": 4, "height": 10}}));
+        let blocks = reading.unwrap()["pages"][0]["blocks"].clone();
+        assert_eq!(blocks, json!([{"text": "Invoice", "region": null}]));
         // Positions are optional.
         let reading = answer(json!({"index": 0, "markdown": "Invoice", "blocks": "none"}));
         assert_eq!(reading.unwrap()["pages"][0]["blocks"], json!([]));
