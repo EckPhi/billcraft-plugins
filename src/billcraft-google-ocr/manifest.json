@@ -1,0 +1,24 @@
+{
+  "id": "billcraft-google-ocr",
+  "name": "Google Document AI",
+  "version": "1.0.0",
+  "description": "Reads payment slips with an Enterprise Document OCR processor.",
+  "homepage": "https://cloud.google.com",
+  "minBillCraftVersion": "2.12.0",
+  "kind": "ocr-provider",
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "wasmAbiVersion": 1,
+  "about": "The request contains the PDF. Google lists the first 1,000 pages as free. You need a Google Cloud project with billing, the Document AI API, an OCR processor and a service account. A request can have up to 15 pages.",
+  "limits": [
+    {"pages": 15, "message": "Google supports up to 15 pages per request. Split the PDF"}
+  ],
+  "settings": [
+    {"id": "region", "label": "Processing location", "type": "choice", "options": [["eu", "EU"], ["us", "US"]]},
+    {"id": "project", "label": "Google project ID", "type": "text"},
+    {"id": "processor", "label": "Google OCR processor ID", "type": "text", "hint": "Create an Enterprise Document OCR processor (OCR_PROCESSOR), not an invoice or form parser."},
+    {"id": "version", "label": "Google processor version", "type": "text", "optional": true, "hint": "Optional. Without one, the processor uses its default version."}
+  ],
+  "address": {"setting": "region", "values": {"eu": "https://eu-documentai.googleapis.com", "us": "https://us-documentai.googleapis.com"}},
+  "key": {"type": "google-service-account"}
+}

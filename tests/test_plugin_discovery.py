@@ -33,6 +33,7 @@ crate-type = ["cdylib"]
 [dependencies]
 billcraft-guest = {{ path = "../../shared/billcraft-guest" }}
 billcraft-financial-guest = {{ path = "../../shared/billcraft-financial-guest" }}
+billcraft-ocr-guest = {{ path = "../../shared/billcraft-ocr-guest" }}
 serde_json = "1"
 """
 EXPORTER = """
@@ -42,6 +43,19 @@ SUPPLIER = """
 use billcraft_guest::supplier::outcome;
 
 billcraft_guest::supplier!(include_str!("../manifest.json"), |_| outcome("no_result", vec![]));
+"""
+OCR = """
+use serde_json::{json, Value};
+
+billcraft_ocr_guest::ocr!(prepare, read);
+
+fn prepare(_: &Value) -> Result<Value, String> {
+    Ok(json!({"body": {"pdf": billcraft_ocr_guest::PDF_BASE64}}))
+}
+
+fn read(_: &[u8]) -> Result<String, String> {
+    Ok(billcraft_ocr_guest::failed("Example"))
+}
 """
 
 
@@ -79,6 +93,7 @@ class DiscoveryTests(unittest.TestCase):
             self.example("example-supplier", "supplier-data-provider", SUPPLIER,
                          schemaVersion=2, capabilities={"jurisdiction": "AT"}),
             self.example("example-erp", "financial-integration", "billcraft_financial_guest::financial!();\n", endpoints=[]),
+            self.example("example-ocr", "ocr-provider", OCR),
         ]
         # A shared crate may have dev dependencies, which the plugins' lockfiles do not contain.
         helper = self.root / "shared/example-dev"
@@ -110,7 +125,7 @@ class DiscoveryTests(unittest.TestCase):
         index = catalog.build_index(dist)
         self.assertEqual([(p["id"], p["kind"]) for p in index["plugins"]], [
             ("example-erp", "financial-integration"),
-            ("example-exporter", "exporter"), ("example-supplier", "supplier-data-provider"),
+            ("example-exporter", "exporter"), ("example-ocr", "ocr-provider"), ("example-supplier", "supplier-data-provider"),
         ])
 
     def test_rejects_an_incomplete_folder(self):

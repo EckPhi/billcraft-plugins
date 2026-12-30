@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -45,7 +46,10 @@ def check(what, actual, expected):
 
 
 class Service:
-    """A local HTTP service that records requests and sends the prepared replies in order."""
+    """A local HTTP service that records requests and sends the prepared replies in order.
+
+    A reply is a status and a body, and optionally headers.
+    """
 
     def __init__(self):
         self.replies = []
@@ -58,11 +62,13 @@ class Service:
                 service.requests.append({
                     "request": f"{self.command} {self.path}", "headers": self.headers, "body": body})
                 # An unexpected request is reported by `take`.
-                status, reply = service.replies.pop(0) if service.replies else (500, "unexpected request")
+                status, reply, *more = service.replies.pop(0) if service.replies else (500, "unexpected request")
                 if callable(reply):
                     reply = reply(body)
                 data = (reply if isinstance(reply, str) else json.dumps(reply)).encode()
                 self.send_response(status)
+                for name, value in more[0].items() if more else ():
+                    self.send_header(name, value)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -81,12 +87,18 @@ class Service:
         self.requests.clear()
 
     def take(self, what, *expected):
-        """Compare the requests since `prepare`. Only the expected headers are compared."""
+        """Compare the requests since `prepare`. Only the expected headers are compared.
+
+        `json` can be a function that checks the content itself, and `body` a pattern.
+        """
         actual = [summary(request, wanted.get("headers", {}))
                   for request, wanted in zip(self.requests, expected)]
         check(f"{what}: requests", [request["request"] for request in self.requests],
               [wanted["request"] for wanted in expected])
         for request, wanted in zip(actual, expected):
+            if callable(wanted.get("json")):
+                wanted["json"](request["json"])
+                wanted = {**wanted, "json": request["json"]}
             pattern = wanted.get("body")
             if isinstance(pattern, re.Pattern) and pattern.fullmatch(request.get("body", "")):
                 wanted = {**wanted, "body": request["body"]}
@@ -608,9 +620,154 @@ def test_erp(session):
     check("transfer: result", (view["phase"], view["error"], view["record"], view["attachment"]), ("complete", None, "42", "7"))
 
 
+def one_page_pdf():
+    """OCR needs a PDF whose pages BillCraft can count."""
+    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 200]>>"]
+    data, offsets = b"%PDF-1.7\n", []
+    for number, content in enumerate(objects, 1):
+        offsets.append(len(data))
+        data += b"%d 0 obj%sendobj\n" % (number, content)
+    entries = b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    return (data + b"xref\n0 4\n0000000000 65535 f \n" + entries
+            + b"trailer<</Size 4/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % len(data))
+
+
+OCR_PDF = one_page_pdf()
+# What the services read on the page: the label, the value and what BillCraft makes of it.
+SLIP = {"payee": ("Empfänger: ", "Example GmbH", "Example GmbH"), "iban": ("IBAN: ", "AT61 1904 3002 3457 3201", "AT611904300234573201"),
+        "amount": ("Betrag: EUR ", "119,50", "119.50"), "reference": ("Zahlungsreferenz: ", "001234", "001234")}
+SLIP_LINES = ["Zahlungsanweisung", *(label + value for label, value, _ in SLIP.values())]
+
+
+def recognize(session, what, address, values, replies, requests, model=None, error=None):
+    """Analyze a PDF in a new organization. It ends with the values on the slip, or with `error`."""
+    organization = session.call("POST", "/api/orgs", {"name": what})["id"]
+    client = session.client.for_organization(organization)
+    document = add_document(client, OCR_PDF)
+    settings = {"enabled": True, "plugin": session.plugin, "values": values, "address": address,
+                "key_env": OCR_KEYS[session.plugin][0]}
+    saved = call(client, "PUT", "/api/payment-ocr", settings)
+    check(f"{what}: ready", (saved["key_configured"], saved["approval_required"], saved["problem"]), (True, False, None))
+    session.service.prepare(*replies)
+    call(client, "POST", f"/api/documents/{document}/payment/analyze", {})
+    deadline = time.monotonic() + 60
+    while True:
+        result = call(client, "GET", f"/api/documents/{document}/payment")
+        if result["status"] not in ("queued", "processing"):
+            break
+        if time.monotonic() > deadline:
+            raise CheckFailed(f"{what}: no result after 60 seconds: {result}")
+        time.sleep(0.05)
+    session.service.take(what, *requests)
+    if error:
+        # BillCraft still looks for QR codes in the PDF, so this is a warning.
+        shown = " ".join([result["error"] or "", *result["analysis"]["warnings"]])
+        if error not in shown or "unexpected" in shown:
+            raise CheckFailed(f"{what}: expected an error with {error!r}, but got {shown!r}")
+        return
+    check(f"{what}: error", result["error"], None)
+    analysis = result["analysis"]
+    if len(analysis["instructions"]) != 1:
+        raise CheckFailed(f"{what}: expected one slip, but got {analysis['instructions']}. Warnings: {analysis['warnings']}")
+    [slip] = analysis["instructions"]
+    printed = {name: slip["printed"][name]["value"] for name in SLIP}
+    check(f"{what}: slip", printed, {name: value for name, (_, _, value) in SLIP.items()})
+    check(f"{what}: model", analysis["model"], model)
+    check(f"{what}: page", slip["printed"]["amount"]["evidence"]["page"], 1)
+    check(f"{what}: counted pages", call(client, "GET", "/api/payment-ocr")["pages_used"], 1)
+
+
+def test_mistral(session):
+    def answer(body):
+        schema = json.loads(body)["document_annotation_format"]["json_schema"]["schema"]
+        names = schema["properties"]["instructions"]["items"]["properties"]["fields"]["required"]
+        fields = {name: {"state": "absent", "raw": "", "quote": ""} for name in names}
+        fields |= {name: {"state": "value", "raw": value, "quote": label + value} for name, (label, value, _) in SLIP.items()}
+        annotation = {"classification": "standalone_slip", "invoice_payments": [], "qr_locations": [],
+                      "instructions": [{"page": 1, "label": SLIP_LINES[0], "fields": fields}]}
+        return {"model": "mistral-ocr-4-1", "document_annotation": json.dumps(annotation),
+                "pages": [{"index": 0, "markdown": "\n".join(SLIP_LINES)}]}
+
+    def check_request(request):
+        # The schema depends on the fields that BillCraft offers, so this only checks some of it.
+        pdf = f"data:application/pdf;base64,{base64.b64encode(OCR_PDF).decode()}"
+        check("document", request["document"], {"type": "document_url", "document_url": pdf})
+        check("options", (request["model"], request["pages"], request["include_image_base64"]), ("mistral-ocr-4-1", [0], False))
+        schema = request["document_annotation_format"]["json_schema"]["schema"]
+        check("line items", schema["properties"]["invoice_detail"]["properties"]["items"]["type"], "array")
+
+    sent = {"request": "POST /v1/ocr", "headers": {"Authorization": f"Bearer {KEY}"}, "json": check_request}
+    recognize(session, "EU", "https://api.eu.mistral.ai/v1/ocr", {"region": "eu"}, [(200, answer)], [sent], model="mistral-ocr-4-1")
+    recognize(session, "too many requests", "https://api.mistral.ai/v1/ocr", {"region": "global"}, [(429, "unexpected")], [sent], error="429")
+
+
+def test_azure(session):
+    origin = f"https://{session.plugin}.cognitiveservices.azure.com"
+    values = {"endpoint": origin, "tier": "f0"}
+    model = "/documentintelligence/documentModels/prebuilt-layout"
+    version = "api-version=2024-11-30"
+    key = {"Ocp-Apim-Subscription-Key": KEY}
+    submit = {"request": f"POST {model}:analyze?{version}", "headers": key,
+              "json": {"base64Source": base64.b64encode(OCR_PDF).decode()}}
+    result = {"request": f"GET {model}/analyzeResults/1?{version}", "headers": key}
+    accepted = (202, "", {"Operation-Location": f"{origin}{model}/analyzeResults/1?{version}"})
+    lines = [{"content": line, "polygon": [1, number, 5, number, 5, number + 0.5, 1, number + 0.5]}
+             for number, line in enumerate(SLIP_LINES, 1)]
+    done = {"status": "succeeded", "analyzeResult": {"pages": [{"pageNumber": 1, "width": 8, "height": 11, "lines": lines}]}}
+    recognize(session, "result after waiting", origin, values,
+              [accepted, (200, {"status": "running"}, {"Retry-After": "1"}), (200, done)], [submit, result, result],
+              model="azure:prebuilt-layout:2024-11-30")
+    recognize(session, "failed analysis", origin, values, [accepted, (200, {"status": "failed", "error": "unexpected"})],
+              [submit, result], error="The analysis failed")
+
+
+def test_google(session):
+    address = "https://eu-documentai.googleapis.com"
+    values = {"region": "eu", "project": "project-1", "processor": "abc", "version": "v1"}
+    processor = "/v1/projects/project-1/locations/eu/processors/abc"
+    authorization = {"Authorization": "Bearer made-up-token"}
+    token = (200, {"access_token": "made-up-token", "expires_in": 3600, "token_type": "Bearer"})
+    sign_in = {"request": "POST /token", "body": re.compile("grant_type=.*jwt-bearer&assertion=.+")}
+    lookup = {"request": f"GET {processor}", "headers": authorization}
+    process = {"request": f"POST {processor}/processorVersions/v1:process", "headers": authorization, "json": {
+        "rawDocument": {"content": base64.b64encode(OCR_PDF).decode(), "mimeType": "application/pdf"},
+        "skipHumanReview": True, "fieldMask": "text,pages.pageNumber,pages.dimension,pages.lines,pages.transforms,error"}}
+    text, lines = "", []
+    for line in SLIP_LINES:
+        start, text = len(text), f"{text}{line}\n"
+        lines.append({"layout": {"textAnchor": {"textSegments": [{"startIndex": str(start), "endIndex": str(len(text))}]}}})
+    document = {"document": {"text": text, "pages": [{"pageNumber": 1, "lines": lines}]}}
+    recognize(session, "OCR processor", address, values, [token, (200, {"type": "OCR_PROCESSOR"}), (200, document)],
+              [sign_in, lookup, process], model="google:document-ocr:v1")
+    recognize(session, "other processor", address, values, [token, (200, {"type": "INVOICE_PROCESSOR"})],
+              [sign_in, lookup], error="OCR_PROCESSOR")
+
+
+def test_docling(session):
+    origin = ocr_origin(session.plugin)
+    form = {"to_formats": "json", "image_export_mode": "placeholder", "do_ocr": "true", "pipeline": "standard",
+            "include_images": "false", "include_page_images": "false", "do_picture_description": "false",
+            "do_code_enrichment": "false", "do_formula_enrichment": "false", "document_timeout": "80",
+            "ocr_preset": "german", "files": ("document.pdf", "application/pdf", OCR_PDF)}
+    convert = {"request": "POST /v1/convert/file", "headers": {"X-Api-Key": KEY}, "form": form}
+    texts = [{"text": line, "prov": [{"page_no": 1, "charspan": [0, len(line)]}]} for line in SLIP_LINES]
+    content = {"pages": {"1": {"page_no": 1, "size": {"width": 100, "height": 200}}}, "texts": texts,
+               "body": {"children": [{"$ref": f"#/texts/{index}"} for index in range(len(texts))]}}
+    values = {"endpoint": origin, "version": "2.0", "preset": "german"}
+    recognize(session, "conversion", origin, values, [(200, {"status": "success", "document": {"json_content": content}})],
+              [convert], model="docling:2.0:german")
+    recognize(session, "failed conversion", origin, values, [(200, {"status": "failure", "errors": ["unexpected"]})],
+              [convert], error="The conversion did not succeed")
+
+
 # Every package needs a scenario here, named after its plugin ID.
 SCENARIOS = {
+    "billcraft-azure-ocr": test_azure,
+    "billcraft-docling-ocr": test_docling,
+    "billcraft-google-ocr": test_google,
     "billcraft-lexware": test_lexware,
+    "billcraft-mistral-ocr": test_mistral,
     "billcraft-paperless": test_paperless,
     "billcraft-sevdesk": test_sevdesk,
     "erpnext": test_erp,
@@ -643,8 +800,47 @@ def erp_origin(plugin):
     return f"https://{plugin}.example.test"
 
 
+def ocr_origin(plugin):
+    """The organization enters the address of some OCR services, which must fit to the manifest."""
+    host = "cognitiveservices.azure.com" if plugin == "billcraft-azure-ocr" else "example.test"
+    return f"https://{plugin}.{host}"
+
+
+def service_account():
+    """A Google service account whose private key nobody uses."""
+    command = ["openssl", "genpkey", "-quiet", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"]
+    key = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+    return json.dumps({"type": "service_account", "client_email": "test@project-1.iam.gserviceaccount.com",
+                       "private_key_id": "1", "private_key": key, "token_uri": GOOGLE_TOKEN})
+
+
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+# The environment variable for the key of each OCR package, and what it contains.
+OCR_KEYS = {
+    "billcraft-azure-ocr": ("BC_AZURE_DOCUMENT_KEY", lambda: KEY),
+    "billcraft-docling-ocr": ("BC_DOCLING_KEY", lambda: KEY),
+    "billcraft-google-ocr": ("BC_GOOGLE_DOCUMENT_CREDENTIALS", service_account),
+    "billcraft-mistral-ocr": ("BC_MISTRAL_API_KEY", lambda: KEY),
+}
+
+
+def ocr_environment(packages):
+    environment = {}
+    for manifest in packages.values():
+        if manifest["kind"] == "ocr-provider":
+            name, key = OCR_KEYS[manifest["id"]]
+            environment[name] = key()
+            # BillCraft only sends a key from the environment to an address that belongs to it.
+            environment[f"{name}_ORIGIN"] = ocr_origin(manifest["id"])
+    return environment
+
+
 def endpoint_urls(manifest):
     """Return the addresses that the package may contact in these tests."""
+    if manifest["kind"] == "ocr-provider":
+        fixed = list(manifest["address"].get("values", {}).values())
+        sign_in = [GOOGLE_TOKEN] if manifest["key"]["type"] == "google-service-account" else []
+        return [*(fixed or [ocr_origin(manifest["id"])]), *sign_in]
     if manifest["kind"] == "financial-integration":
         return [erp_origin(manifest["id"])]
     endpoints = manifest["hostCapability"].get("endpoints", [])
@@ -683,10 +879,10 @@ def require_test_build(binary):
     raise ValueError("BillCraft was not built with the package-test feature, so it could contact live services")
 
 
-def add_document(client):
+def add_document(client, pdf=PDF):
     boundary = uuid.uuid4().hex
     body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="invoice.pdf"\r\n'
-            "Content-Type: application/pdf\r\n\r\n").encode() + PDF + f"\r\n--{boundary}--\r\n".encode()
+            "Content-Type: application/pdf\r\n\r\n").encode() + pdf + f"\r\n--{boundary}--\r\n".encode()
     call(client, "POST", "/api/documents/upload", body, f"multipart/form-data; boundary={boundary}")
     [document] = call(client, "GET", "/api/documents")
     call(client, "PATCH", f"/api/documents/{document['id']}", INVOICE)
@@ -738,7 +934,7 @@ def test_package(client, source, path, manifest, service, document, require_term
 def test_packages(binary, folder, packages, services):
     """Test every package and return the failures by file name."""
     failures = {}
-    env = {ENDPOINTS: json.dumps(map_endpoints(packages, services))}
+    env = {ENDPOINTS: json.dumps(map_endpoints(packages, services)), **ocr_environment(packages)}
     with tempfile.TemporaryDirectory(prefix="billcraft-package-test-") as data:
         # Credentials are granted to an organization, whose ID is only known after the first start.
         with billcraft_server.run(binary, data, env) as client:

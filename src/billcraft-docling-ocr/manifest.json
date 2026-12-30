@@ -1,0 +1,20 @@
+{
+  "id": "billcraft-docling-ocr",
+  "name": "Docling",
+  "version": "1.0.0",
+  "description": "Reads payment slips on your own Docling server.",
+  "homepage": "https://docling.ai",
+  "minBillCraftVersion": "2.12.0",
+  "kind": "ocr-provider",
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "wasmAbiVersion": 1,
+  "about": "The request contains the PDF. This plugin uses the standard pipeline of Docling Serve and does not install Docling. To keep PDFs local, disable remote services on that server.",
+  "settings": [
+    {"id": "endpoint", "label": "Docling server address", "type": "origin", "privateHttp": true, "default": "http://localhost:5001", "hint": "HTTP is allowed only in local and private networks. Docker host names need BC_DOCLING_HTTP_ORIGINS."},
+    {"id": "version", "label": "Docling version", "type": "text", "hint": "Change this label after you update the models, so that BillCraft does not mix the results."},
+    {"id": "preset", "label": "Docling OCR preset", "type": "text", "optional": true, "hint": "Optional. Without one, the server uses its default."}
+  ],
+  "address": {"setting": "endpoint"},
+  "key": {"type": "header", "name": "X-Api-Key", "optional": true}
+}
