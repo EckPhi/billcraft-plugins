@@ -1,7 +1,55 @@
 {
   "schemaVersion": 1,
-  "generation": 16,
+  "generation": 17,
   "plugins": [
+    {
+      "id": "billcraft-azure-ocr",
+      "kind": "ocr-provider",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "minBillCraftVersion": "2.12.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-azure-ocr-v1.0.0/billcraft-azure-ocr.zip",
+          "sha256": "3c5a35cb52e07330323e339e9f151e2130eef59410f9558b13ad19982a1fe855",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        }
+      ],
+      "name": "Azure Document Intelligence"
+    },
+    {
+      "id": "billcraft-docling-ocr",
+      "kind": "ocr-provider",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "minBillCraftVersion": "2.12.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-docling-ocr-v1.0.0/billcraft-docling-ocr.zip",
+          "sha256": "61786916dd64ed17ad38d790eee6ebf6959100b25e2879dbcb1c9e26680fc8dd",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        }
+      ],
+      "name": "Docling"
+    },
+    {
+      "id": "billcraft-google-ocr",
+      "kind": "ocr-provider",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "minBillCraftVersion": "2.12.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-google-ocr-v1.0.0/billcraft-google-ocr.zip",
+          "sha256": "6491671adb5eda7ea1b5a6676ef05571f2a8e8751af0b9da3e7c66e1e3338dc2",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        }
+      ],
+      "name": "Google Document AI"
+    },
     {
       "id": "billcraft-lexware",
       "kind": "exporter",
@@ -53,6 +101,22 @@
         }
       ],
       "name": "Lexware Office"
+    },
+    {
+      "id": "billcraft-mistral-ocr",
+      "kind": "ocr-provider",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "minBillCraftVersion": "2.12.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-mistral-ocr-v1.0.0/billcraft-mistral-ocr.zip",
+          "sha256": "9490c29678cf70de6964d7d17fdb0fbfbf1a165c75b98833ffbbbc039be8de15",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        }
+      ],
+      "name": "Mistral OCR 4.1"
     },
     {
       "id": "billcraft-paperless",
