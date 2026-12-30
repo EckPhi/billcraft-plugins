@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generation": 14,
+  "generation": 15,
   "plugins": [
     {
       "id": "billcraft-lexware",
@@ -110,6 +110,15 @@
       "id": "billcraft-sevdesk",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.1.2",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-sevdesk-v1.1.2/billcraft-sevdesk.zip",
+          "sha256": "aca53883ce0d327ff2ddd9925fa3df2c7af84f7d74b2315e58fddf9c791a152f",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.1.1",
           "minBillCraftVersion": "2.8.0",
