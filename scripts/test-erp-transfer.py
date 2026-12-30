@@ -110,14 +110,16 @@ class Transfer:
         body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{number}.pdf"\r\n'
                 "Content-Type: application/pdf\r\n\r\n").encode() + content + f"\r\n--{boundary}--\r\n".encode()
         self.call_upload(body, boundary)
-        document = next(doc["id"] for doc in self.call("GET", "/api/documents") if doc["invoice_id"] == number)
+        digest = hashlib.sha256(content).hexdigest()
+        # Uploads start without an invoice number.
+        document = next(doc["id"] for doc in self.call("GET", "/api/documents") if doc["pdf_sha256"] == digest)
         self.call("PATCH", f"/api/documents/{document}", {
             "type": "invoice", "invoice_id": number, "vendor": "Example vendor", "date": "2026-12-01", "amount": 120.1,
             "currency": self.settings["currency"], **fields})
         if tag:
             self.call("POST", f"/api/documents/{document}/tags", {"tag_id": tag})
         self.call("POST", "/api/documents/status", {"ids": [document], "status": "accepted"})
-        return document, hashlib.sha256(content).hexdigest()
+        return document, digest
 
     def call_upload(self, body, boundary):
         call(self.client, "POST", "/api/documents/upload", body, f"multipart/form-data; boundary={boundary}")
