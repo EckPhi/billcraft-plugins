@@ -454,6 +454,9 @@ def offset_in(payment, invoice):
     if any(row.reference_doctype != INVOICE for row in references) or not are_credit_notes(
             {row.reference_name for row in references if amount(row.allocated_amount) < 0}):
         return None
+    if sum(shares.values()) < sum(offsets.values()):
+        # ERPNext keeps a credit note in the payment if somebody takes only the invoice out.
+        return None
     if invoice.name in offsets:
         return offsets[invoice.name]
     return sum(offsets.values()) if list(shares) == [invoice.name] else None

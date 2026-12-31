@@ -374,9 +374,17 @@ def before_change(statements):
             for line in statements.sudo() if line.journal_id.type == "bank"]
 
 
+def matched_moves(lines):
+    return (lines.matched_debit_ids.debit_move_id | lines.matched_credit_ids.credit_move_id).move_id
+
+
 def bills_of(partials):
-    """The bills on either side. Their open amount changes with the match."""
-    return (partials.debit_move_id | partials.credit_move_id).move_id
+    """The bills on either side. Their open amount changes with the match.
+
+    What a booking takes off its other bills and credit notes can change, too.
+    """
+    lines = partials.debit_move_id | partials.credit_move_id
+    return lines.move_id | matched_moves(lines.move_id.statement_line_ids.move_id.line_ids)
 
 
 def after_change(before):

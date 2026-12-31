@@ -33,6 +33,16 @@ STATE = {
         {"id": "u1", "file_name": "old.pdf", "state": "failed", "text": "Try again later.", "at": "2026-12-31T09:00:00Z"}]},
 }
 
+EUROS = {"amount": "100.0", "currency": "EUR"}
+INVOICE = {"id": "i1", "reasons": ["number", "amount"], "payable": True, "held": False, "vendor": "<b>Energy</b>", "number": "R-1",
+           "date": "2026-12-01", "due": "2026-12-15", "open": EUROS}
+BOOKING = {"id": "b1", "date": "2026-12-11", "account": "Bank", "title": "Energy", "text": "R-1", "amount": EUROS, "open": EUROS,
+           "candidates": [INVOICE, {**INVOICE, "id": "i2", "number": "R-2"}, {**INVOICE, "id": "i3", "payable": False}],
+           "chosen": ["i1"], "hidden": 0, "payments": []}
+BANK = {"state": "on", "allowed": True, "undo": True, "more": False, "incomplete": False,
+        "bookings": [BOOKING, {**BOOKING, "id": "b2", "title": "Salary", "candidates": [], "chosen": []}],
+        "matched": [{"id": "m1", "date": "2026-12-10", "at": None, "title": "Water", "amount": EUROS, "invoices": ["W-1"]}]}
+
 
 class SharedFileTests(unittest.TestCase):
     def test_both_modules_have_the_same_files(self):
@@ -73,7 +83,7 @@ class OverviewTests(unittest.TestCase):
 class PageTests(unittest.TestCase):
     """Each test runs a script on the page. It returns what to compare."""
 
-    def run_page(self, script, state=STATE):
+    def run_page(self, script, state=STATE, bank=None):
         page = f"""<!doctype html><meta charset="utf-8"><style>{(PAGE / "billcraft.css").read_text()}</style><div id="root"></div>
 <pre id="result"></pre><script>{(PAGE / "shared.js").read_text()}</script><script>
 const state = {json.dumps(state).replace("<", chr(92) + "u003c")}, calls = [];
@@ -81,6 +91,14 @@ const erp = {{ erp: "Example ERP", locale: "en-US", _t: (text) => text, uploadLi
   load: async (company) => {{ calls.push(["load", company]); return {{ ...state, company: company || state.company }}; }},
   upload: async (company, file) => {{ calls.push(["upload", company, file.name]); return {{ state: "accepted", text: "Done." }}; }},
   retry: async (id) => {{ calls.push(["retry", id]); return {{ state: "waiting", text: "" }}; }} }};
+const bank = {json.dumps(bank).replace("<", chr(92) + "u003c")};
+if (bank) erp.bank = {{ link: ({{ id }}) => "/booking/" + id, matchNote: "Books on %s.", undoNote: "Cancels it.",
+  load: async (company, limit) => {{ calls.push(["bank", company, limit]); return structuredClone(bank); }},
+  prepare: async (company, booking, invoices) => {{ calls.push(["prepare", booking, invoices]); return {{ token: "t", vendor: "Energy",
+    date: "2026-12-11", paid: {{ amount: "90", currency: "EUR" }}, rest: {{ amount: "10", currency: "EUR" }},
+    invoices: [{{ id: "i1", number: "R-1", paid: {{ amount: "90", currency: "EUR" }}, left: {{ amount: "0", currency: "EUR" }} }}] }}; }},
+  match: async (...given) => {{ calls.push(["match", ...given]); bank.bookings.shift(); return {{}}; }},
+  undo: async (...given) => {{ calls.push(["undo", ...given]); bank.matched = []; return {{}}; }} }};
 const root = document.getElementById("root"), $ = (query) => root.querySelector(query), $$ = (query) => [...root.querySelectorAll(query)];
 const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
 (async () => {{ {script} }})().catch((error) => ({{ error: String(error) }}))
@@ -207,6 +225,95 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
             return [...shown, $(".bc-recent .bc-main").textContent];
         """)
         self.assertEqual(found, ["old.pdfThe file is missing.", "retry/u1", "old.pdfRejected."])
+
+    def test_a_booking_is_only_matched_after_the_amounts_were_confirmed(self):
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            const click = async (key) => { const node = $(`[data-key="${key}"]`); node.focus(); node.click(); await wait(); };
+            const before = [$(".bc-bank .bc-count").textContent, $$(".bc-bank .bc-chip").map((node) => node.textContent), $$("b").length];
+            await click("booking/b1");
+            const boxes = $$(".bc-pick input").map((node) => node.checked);
+            await click("booking/b1/check");
+            const plan = $(".bc-choice").textContent, focused = document.activeElement.dataset.key;
+            const early = calls.filter(([name]) => name === "match").length;
+            // A double click books once.
+            const button = $('[data-key="booking/b1/match"]');
+            button.click(); button.click();
+            await wait();
+            page.close();
+            return { before, boxes, plan, focused, early, said: $("[role=status]").textContent, rows: $$(".bc-bank li").length,
+                calls: calls.filter(([name]) => name !== "load") };
+        """, bank=BANK)
+        self.assertEqual(found["before"], ["2", ["Suggestion", "No open invoice fits"], 0])
+        self.assertEqual(found["boxes"], [True, False])
+        for text in ("€90.00 goes to: Energy", "R-1€90.00Paid in full", "€10.00 of the booking stays open.", "Books on Dec 11, 2026."):
+            self.assertIn(text, found["plan"])
+        self.assertEqual((found["focused"], found["early"], found["rows"]), ("booking/b1/match", 0, 1))
+        self.assertEqual(found["said"], "Energy, €90.00 was matched.")
+        self.assertEqual(found["calls"], [["bank", "a", 50], ["prepare", "b1", ["i1"]], ["match", "a", "b1", ["i1"], "t"], ["bank", "a", 50]])
+
+    def test_a_refused_match_has_to_be_checked_again(self):
+        found = self.run_page("""
+            erp.bank.match = async () => { throw new Error("It has changed."); };
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            for (const step of ["", "/check", "/match"]) { $(`[data-key="booking/b1${step}"]`).click(); await wait(); }
+            const text = $(".bc-choice").textContent, again = !!$('[data-key="booking/b1/check"]');
+            $("select").value = "b"; $("select").dispatchEvent(new Event("change"));
+            const other = [$$(".bc-choice").length, $$(".bc-bank li").length];
+            await wait();
+            page.close();
+            return [text.includes("It has changed."), again, other, $$(".bc-choice").length];
+        """, bank=BANK)
+        self.assertEqual(found, [True, True, [0, 0], 0])
+
+    def test_a_match_is_only_undone_after_a_question(self):
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            $('[data-key="undo/m1"]').click(); await wait();
+            const asked = [$(".bc-matched .bc-choice").textContent, document.activeElement.dataset.key, calls.some(([name]) => name === "undo")];
+            $('[data-key="undo/m1/yes"]').click(); await wait();
+            page.close();
+            return [asked, calls.filter(([name]) => name === "undo"), $(".bc-matched").textContent, $("[role=status]").textContent];
+        """, bank=BANK)
+        self.assertEqual(found, [["Cancels it.Undo matchKeep match", "undo/m1/no", False], [["undo", "a", "m1"]], "",
+                                 "The match with W-1 was undone."])
+
+    def test_bookings_without_rights_or_with_another_screen(self):
+        script = """
+            const opened = [];
+            erp.bank.openScreen = async (...given) => { opened.push(given); };
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            $('[data-key="booking/b1"]')?.click(); await wait();
+            $('[data-key="booking/b1/screen"]')?.click(); await wait();
+            page.close();
+            return [$(".bc-bank").textContent.includes("You need more accounting rights"), $$(".bc-pick input").length,
+                !!$('[data-key="booking/b1/check"]'), opened, $$(".bc-bank section, .bc-matched section").length];
+        """
+        self.assertEqual(self.run_page(script, bank={**BANK, "allowed": False}), [True, 0, False, [], 2])
+        self.assertEqual(self.run_page(script, bank={**BANK, "screen": True}), [False, 0, False, [["a", "b1"]], 2])
+        self.assertEqual(self.run_page(script, bank={"state": "hidden"}), [False, 0, False, [], 0])
+
+    def test_a_booking_with_a_waiting_payment_and_an_invoice_that_somebody_else_pays(self):
+        bank = {**BANK, "bookings": [{**BOOKING, "payments": ["<b>PAY-1</b>"], "chosen": [], "candidates": [
+            INVOICE, {**INVOICE, "id": "i2"}, {**INVOICE, "id": "i3", "payable": False, "held": True}]}]}
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            const text = $(".bc-bank").textContent;
+            $('[data-key="booking/b1"]').click();
+            for (const id of ["i1", "i2"]) $(`[data-key="invoice/b1/${id}"]`).click();
+            const held = $(".bc-choice").textContent.includes("On hold in");
+            bank.bookings[0].candidates.shift();
+            await page.refresh(); await wait();
+            $('[data-key="booking/b1/check"]').click(); await wait();
+            page.close();
+            return [text.includes("<b>PAY-1</b> has the same amount"), text.includes("Payment exists"), held, calls.filter(([name]) => name === "prepare")];
+        """, bank=bank)
+        self.assertEqual(found, [True, True, True, [["prepare", "b1", ["i2"]]]])
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ class TestChanges(AccountTestInvoicingCommon, HttpCase):
     for _name in ("_user", "_key", "_tax", "new"):
         locals()[_name] = test_connector.TestConnector.__dict__[_name]
     for _name in ("call", "money", "draft", "send", "create_bill", "bank_journal", "posted_bill", "payable", "pay",
-                  "outstanding", "book"):
+                  "outstanding", "book", "book_each", "credit"):
         locals()[_name] = getattr(test_connector.TestConnector, _name)
     del _name
     values = test_routing.TestRouting.values
@@ -74,6 +74,20 @@ class TestChanges(AccountTestInvoicingCommon, HttpCase):
             routing.unlink()
         self.book(journal, BOOKED, -10)
         self.assertFalse(self.rows())
+
+    def test_a_match_of_a_credit_note_also_changes_the_bill_of_its_booking(self):
+        self.notify()
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        note = self.credit(bill, 30)
+        self.book_each(journal, -70, bill | note)
+        line = self.payable(note)
+        own = (line.matched_debit_ids.debit_move_id | line.matched_credit_ids.credit_move_id)
+        _, bills = self.changed(line.remove_move_reconcile)
+        self.assertEqual(bills, {bill.id, note.id})
+        _, bills = self.changed((line | own).reconcile)
+        self.assertEqual(bills, {bill.id, note.id})
+        _, bills = self.changed(note.button_draft)
+        self.assertEqual(bills, {bill.id, note.id})
 
     def test_bookings_and_matches_are_reported(self):
         self.notify()

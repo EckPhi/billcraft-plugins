@@ -162,18 +162,33 @@ def create_bank_account(company, name, currency="EUR"):
 
 
 def bank_payment(id, date):
-    from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+    """Match a booking on the BillCraft page, or the refund of a credit note in ERPNext itself."""
+    from billcraft_connector import bank_matching
 
     invoice = frappe.get_doc("Purchase Invoice", {"billcraft_id": id})
+    if invoice.is_return:
+        return bank_refund(invoice, date)
     account = create_bank_account(invoice.company, f"BillCraft Test Bank {id[:12]}")
-    payment = get_payment_entry("Purchase Invoice", invoice.name, bank_account=account.account)
-    payment.reference_no = f"BillCraft {id}"
-    payment.reference_date = date
-    payment.insert().submit()
     booking = insert("Bank Transaction", bank_account=account.name, date=date, currency=invoice.currency,
-                     description="BillCraft test payment",
-                     # The supplier pays a credit note back.
-                     **{"deposit" if invoice.is_return else "withdrawal": payment.paid_amount})
+                     withdrawal=invoice.outstanding_amount, description="BillCraft test payment")
+    booking.submit()
+    # Each request of the page is a transaction of its own.
+    frappe.db.commit()
+    plan = bank_matching.prepare(invoice.company, booking.name, [invoice.name])
+    bank_matching.match(invoice.company, booking.name, [invoice.name], plan["token"])
+    frappe.db.commit()
+    return {"account": account.billcraft_id, "booking": booking.billcraft_id}
+
+
+def bank_refund(note, date):
+    from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+    account = create_bank_account(note.company, f"BillCraft Test Bank {note.billcraft_id[:12]}")
+    payment = get_payment_entry("Purchase Invoice", note.name, bank_account=account.account)
+    payment.update({"reference_no": f"BillCraft {note.billcraft_id}", "reference_date": date})
+    payment.insert().submit()
+    booking = insert("Bank Transaction", bank_account=account.name, date=date, currency=note.currency,
+                     deposit=payment.received_amount, description="BillCraft test refund")
     booking.submit()
     booking.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name,
                                        "allocated_amount": 0})
@@ -183,8 +198,13 @@ def bank_payment(id, date):
 
 
 def bank_undo(id):
-    booking = frappe.get_doc("Bank Transaction", {"billcraft_id": id})
-    booking.remove_payment_entries()
+    from billcraft_connector import bank_matching
+
+    booking = frappe.db.get_value("Bank Transaction", {"billcraft_id": id}, ["name", "company"], as_dict=True)
+    if payment := frappe.db.get_value("Payment Entry", {"billcraft_booking": booking.name}):
+        bank_matching.undo(booking.company, payment)
+    else:
+        frappe.get_doc("Bank Transaction", booking.name).remove_payment_entries()
     frappe.db.commit()
 
 

@@ -248,6 +248,8 @@ The page **BillCraft** is beside **Purchase Invoice**: in the workspace **Payabl
 - **Uploads:** people who can create purchase invoices send PDFs to BillCraft's inbox, and see the results of the last ten. This
   needs [routing](#route-supplier-invoices-through-billcraft) or, without it, the [live connection](#live-connection) with
   **Accept PDFs uploaded in the ERP** in BillCraft.
+- **Bank bookings to match:** outgoing bookings that no payment explains yet, with the open purchase invoices that may
+  fit. See [Match bank bookings](#match-bank-bookings).
 - **The connection:** whether BillCraft is connected, its last contact, why it did not get the last
   [change notification](#notify-billcraft-about-changes), and what is not set up yet.
 
@@ -260,6 +262,30 @@ The page is for the roles **Accounts User**, **Accounts Manager**, **Purchase Us
 limit them to some suppliers or invoices see no open work, because BillCraft's list contains all of them. An
 administrator who does not want the link should hide it instead of deleting it, because an upgrade adds a missing one again.
 You can translate the texts of the page under **Translation**.
+
+### Match bank bookings
+
+The page lists the submitted withdrawals of the company's bank accounts that still have an open amount. For each one it
+suggests open purchase invoices, and says why: the invoice number is in the text, the IBAN or the name is the supplier's,
+or the amount is the same. It only chooses an invoice in advance if at least two of these fit, and no other invoice fits
+equally well. If a submitted payment entry has the same amount and no bank booking yet, the page names it and chooses
+nothing, because the booking probably belongs to it. Nothing is booked until a person has checked the amounts and selected **Match**.
+
+- **What ERPNext books:** one payment entry with the date of the booking, matched with the booking by ERPNext's own bank
+  reconciliation. Both happen in one step, so a failure leaves nothing behind. BillCraft reads the new payment status
+  with the next change, without further steps.
+- **Several invoices:** one booking can pay several invoices of one supplier. If it does not cover all of them, the
+  invoices that are due first are paid first, and the last one stays partly open.
+- **More than the invoices:** the rest of the booking stays open. The page books no advances, fees or write-offs.
+- **Undo:** cancels the payment entry, which opens the booking and the invoices again. Only matches from this page are
+  listed there. Undo others in ERPNext.
+- **Currencies:** the booking and the invoice need the same currency. The page shows other bookings, but you match them with
+  ERPNext's **Bank Reconciliation Tool**.
+- **Rights:** reading needs **Read** for Bank Transaction and Purchase Invoice. Matching also needs **Write** for Bank
+  Transaction and **Create**, **Write** and **Submit** for Payment Entry. Undoing needs **Write** for Bank Transaction and **Cancel** for Payment Entry. The page acts with the
+  rights of the person, never with those of the service account.
+
+The page marks its payment entries in the field **Bank Transaction Matched on the BillCraft Page**, which `bench migrate` adds.
 
 ## Live connection
 

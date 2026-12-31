@@ -208,7 +208,7 @@ class Transfer:
         retracted = self.wait(path, lambda view: view["status"] == "unknown" and any(
             row["allocation"] == allocation and row["standing"] == "retracted" for row in view["payments"]))
         check("no bank-confirmed payment after undo", retracted["paid"]["amount"], "0.00")
-        # Undoing a match can leave the ERP payment in place, as it does in ERPNext.
+        # The page of the connector has undone the match, so the invoice is open again in the ERP.
         if retracted["doubt"] not in {"coverage", "unconfirmed"}:
             raise packages.CheckFailed(f"Unexpected payment status after retraction: {retracted['doubt']}")
 

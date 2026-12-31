@@ -27,6 +27,36 @@ class PageController(http.Controller):
         upload.action_retry()
         return upload._billcraft_summary()
 
+    def matching(self, company_ids, company_id):
+        env = env_for(company_ids)
+        return env["billcraft.bank.matching"], env["res.company"].browse(int(company_id))
+
+    @http.route("/billcraft/page/bank", type="jsonrpc", auth="user")
+    def bank(self, company_ids, company_id, limit):
+        matching, company = self.matching(company_ids, company_id)
+        return matching._billcraft_state(company, limit)
+
+    @http.route("/billcraft/page/bank/prepare", type="jsonrpc", auth="user")
+    def prepare(self, company_ids, company_id, booking, invoices):
+        matching, company = self.matching(company_ids, company_id)
+        return matching._billcraft_prepare(company, booking, invoices)
+
+    @http.route("/billcraft/page/bank/match", type="jsonrpc", auth="user")
+    def match(self, company_ids, company_id, booking, invoices, token):
+        matching, company = self.matching(company_ids, company_id)
+        return matching._billcraft_match(company, booking, invoices, token)
+
+    @http.route("/billcraft/page/bank/undo", type="jsonrpc", auth="user")
+    def undo(self, company_ids, company_id, match):
+        matching, company = self.matching(company_ids, company_id)
+        return matching._billcraft_undo(company, match)
+
+    @http.route("/billcraft/page/bank/screen", type="jsonrpc", auth="user")
+    def screen(self, company_ids, company_id, booking):
+        """The action that opens the screen of another module at the booking."""
+        matching, company = self.matching(company_ids, company_id)
+        return matching._billcraft_find(company, booking).om_action_reconcile()
+
     @http.route("/billcraft/page/upload", type="http", auth="user", methods=["POST"])
     def upload(self, company_id, file, **_form):
         """One PDF. The reply is JSON, also for a file that Odoo refuses."""

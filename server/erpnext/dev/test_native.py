@@ -723,6 +723,16 @@ class NativeTests(unittest.TestCase):
             [(invoice.billcraft_id, "2026-12-13", -40, -40), (invoice.billcraft_id, "2026-12-14", -30, -30)], []))
         self.assertEqual((self.settled(invoice), self.settled(note)), ((0, 30), (0, 30)))
 
+    def test_a_credit_note_is_not_assigned_after_its_invoice_was_unreconciled(self):
+        account, (note, invoice) = self.new_bank(), self.credited(30)
+        payment = self.pay(account, 70, [(invoice, 100), (note, -30)])
+        undo = frappe.get_doc({"doctype": "Unreconcile Payment", "company": invoice.company,
+                               "voucher_type": "Payment Entry", "voucher_no": payment.name})
+        undo.add_references()
+        undo.allocations = [row for row in undo.allocations if row.reference_name == invoice.name]
+        undo.insert().submit()
+        self.assertEqual((self.settled(invoice), self.settled(note)), ((100, 0), None))
+
     def test_a_payment_of_several_invoices_minus_a_credit_note_is_not_split_by_a_guess(self):
         account, second, (note, first) = self.new_bank(), self.posted("50.00"), self.credited(30)
         self.book(account, "2026-12-13", -120, self.pay(account, 120, [(first, 100), (second, 50), (note, -30)]))
