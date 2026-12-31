@@ -87,3 +87,54 @@ for (const flow of ['checkAuth','startAuth','getDocuments']) {
     dom.window.close();
   });
 }
+
+// The portal ignores a submit that arrives before FriendlyCaptcha has finished.
+const loginSteps = () => {
+  const plugin = JSON.parse(fs.readFileSync('plugins/gogreenenergy.json'));
+  const branch = plugin.startAuth.find(s=>s.action==='if' && s.then.some(t=>t.value==='{{credentials.password}}'));
+  assert.ok(branch,'sign-in must fill the login form itself');
+  return {plugin,branch};
+};
+const loginPage = () => new JSDOM('<form><input id="emailInput"><input id="passwordInput" type="password"><button type="submit">Kontrast</button><div class="frc-captcha"><button type="button" class="frc-button">Start</button><input type="hidden" class="frc-captcha-solution" value=".UNSTARTED"></div><button type="submit" class="custom-btn cta-button">Anmelden</button></form>',{runScripts:'outside-only'});
+test('go green energy submits the login form only after the captcha is solved', ()=>{
+  const {plugin,branch} = loginSteps();
+  assert.equal(plugin.autofill,false,'background autofill submits before the captcha is solved');
+  const {window} = loginPage();
+  const {document} = window;
+  assert.equal(window.eval(`(${branch.script})`)(),true);
+  const typed = branch.then.filter(s=>s.action==='type');
+  assert.deepEqual(typed.map(s=>s.value),['{{credentials.username}}','{{credentials.password}}']);
+  for (const step of typed) document.querySelector(step.selector).value='synthetic';
+  const submit = branch.then.find(s=>s.action==='if');
+  assert.equal(window.eval(`(${submit.script})`)(),true);
+  const [wait,click] = submit.then;
+  assert.equal(wait.action,'waitForCondition');
+  const ready = window.eval(`(${wait.script})`);
+  const solution = document.querySelector('.frc-captcha-solution');
+  let starts=0;
+  document.querySelector('.frc-button').onclick=()=>{starts++;solution.value='.FETCHING';};
+  assert.equal(ready(),false);
+  assert.equal(starts,1,'starts an idle captcha');
+  for (const pending of ['','.FETCHING','.UNFINISHED','.ERROR','.EXPIRED']) { solution.value=pending; assert.equal(ready(),false,pending); }
+  assert.equal(starts,1);
+  solution.value='synthetic-solution';
+  const button = document.querySelector('.cta-button');
+  button.disabled=true;
+  assert.equal(ready(),false);
+  button.disabled=false;
+  assert.equal(ready(),true);
+  assert.equal(click.action,'click');
+  assert.equal(click.optional,false);
+  assert.equal(document.querySelector(click.selector),button);
+  window.close();
+});
+test('go green energy leaves sign-in to the user without saved credentials', ()=>{
+  const {branch} = loginSteps();
+  const {window} = loginPage();
+  const submit = branch.then.find(s=>s.action==='if');
+  assert.equal(window.eval(`(${submit.script})`)(),false);
+  assert.ok(!submit.else);
+  window.document.body.innerHTML='<a href="/rechnungen"></a>';
+  assert.equal(window.eval(`(${branch.script})`)(),false,'skips the form when already signed in');
+  window.close();
+});
