@@ -240,6 +240,8 @@ The page **BillCraft** is beside **Purchase Invoice**: in the workspace **Payabl
   **Accept PDFs uploaded in the ERP** in BillCraft.
 - **Bank bookings to match:** outgoing bookings that no payment explains yet, with the open purchase invoices that may
   fit. See [Match bank bookings](#match-bank-bookings).
+- **Invoices to link:** invoices that BillCraft and ERPNext both have, but do not know of each other. See
+  [Link existing invoices](#link-existing-invoices).
 - **The connection:** whether BillCraft is connected, its last contact, why it did not get the last
   [change notification](#notify-billcraft-about-changes), and what is not set up yet.
 
@@ -277,6 +279,27 @@ nothing, because the booking probably belongs to it. Nothing is booked until a p
 
 The page marks its payment entries in the field **Bank Transaction Matched on the BillCraft Page**, which `bench migrate` adds.
 
+### Link existing invoices
+
+Use this for purchase invoices that somebody entered by hand, for example before BillCraft was connected. An administrator of
+BillCraft allows it with **Let people link invoices in the ERP** on the page of the ERPNext plugin. It is off by default, because
+everybody who can read all purchase invoices of the company then sees the vendors, numbers, dates and amounts of BillCraft's accepted
+invoices. It needs BillCraft 2.14.0 or later and the [live connection](#live-connection).
+
+- **Invoices to link:** BillCraft's accepted invoices without a record in ERPNext, 50 at a time, with the purchase invoices
+  that may be the same. BillCraft searches by supplier and invoice number, and by its own document ID. The page says
+  which of them fits, and never chooses one. **Compare** shows both sides next to each other and marks every difference.
+- **Link:** BillCraft follows this invoice from then on, for example its payment status. Nothing changes in the invoice itself, and
+  BillCraft creates no second one. If either side has changed since the comparison, the page shows the new values instead
+  of linking. A link cannot be undone on this page.
+- **No match:** the page creates no drafts. Open the invoice in BillCraft and send it from there.
+- **Invoices without a PDF in BillCraft:** the newest purchase invoices that BillCraft does not know. **Upload PDF** sends the PDF to
+  BillCraft's inbox. It can be linked here once somebody has accepted it there. Opening invoices are left out.
+- **How current it is:** the page asks BillCraft again when you open it and the list is older than 15 minutes, and when you
+  select **Search again**. The values of the purchase invoices are always current.
+- **Rights:** seeing the list needs the right to read all purchase invoices of the company, and linking also needs **Write**. People whose user permissions limit them to some suppliers or invoices see neither list. The page acts with the
+  rights of the person, never with those of the service account.
+
 ## Live connection
 
 BillCraft keeps a request open to ERPNext for each connected company, and ERPNext answers it as soon as an invoice, a bank
@@ -285,7 +308,7 @@ This also works with BillCraft's desktop app, because ERPNext never calls BillCr
 [service account](#service-account) needs **Read** and **Write** for **BillCraft Connection**. Add them if you created the
 role before this version. Do not give them to people, because they could then take changes away from BillCraft.
 
-It needs version 0.5.0 of the plugin for the open work on the [BillCraft page](#billcraft-page), and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
+It needs version 0.5.0 of the plugin for the open work and the links on the [BillCraft page](#billcraft-page), and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
 The plugin's page in BillCraft shows whether the connection works. **Check Connection** in **BillCraft Routing** shows the same in ERPNext.
 
 - **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example

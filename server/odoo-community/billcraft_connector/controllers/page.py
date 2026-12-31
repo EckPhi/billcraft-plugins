@@ -57,6 +57,25 @@ class PageController(http.Controller):
         matching, company = self.matching(company_ids, company_id)
         return matching._billcraft_find(company, booking).om_action_reconcile()
 
+    def linking(self, company_ids, company_id):
+        env = env_for(company_ids)
+        return env["billcraft.link"], env["res.company"].browse(int(company_id))
+
+    @http.route("/billcraft/page/links", type="jsonrpc", auth="user")
+    def links(self, company_ids, company_id):
+        links, company = self.linking(company_ids, company_id)
+        return links._billcraft_state(company)
+
+    @http.route("/billcraft/page/links/search", type="jsonrpc", auth="user")
+    def links_search(self, company_ids, company_id, skip):
+        links, company = self.linking(company_ids, company_id)
+        return links._billcraft_search(company, skip)
+
+    @http.route("/billcraft/page/links/link", type="jsonrpc", auth="user")
+    def link(self, company_ids, company_id, document, version, record, revision):
+        links, company = self.linking(company_ids, company_id)
+        return links._billcraft_link(company, document, version, record, revision)
+
     @http.route("/billcraft/page/upload", type="http", auth="user", methods=["POST"])
     def upload(self, company_id, file, **_form):
         """One PDF. The reply is JSON, also for a file that Odoo refuses."""

@@ -184,7 +184,7 @@ could take changes away from BillCraft or answer for it.
 | --- | --- | --- | --- |
 | `read_changes` | POST | `{"company", "reader", "position", "wait", "accepts"}` | `{"position", "reset", "bank_periods": [{"bank_account", "from", "through"}], "invoices": [<ID>], "requests": [{"id", "kind", "input"}]}` |
 | `read_upload` | GET | query `company`, `request` | the PDF as `application/pdf` |
-| `answer_requests` | POST | `{"company", "results": [{"request", "outcome", "document", "reason"}]}` | `{}` |
+| `answer_requests` | POST | `{"company", "results": [{"request", "outcome", "document", "reason", "data"}]}` | `{}` |
 | `send_overview` | POST | `{"company", "reader", "overview"}` | `{}` |
 
 **The list.** Store a change in the transaction that makes it, so a change that is rolled back is never sent. The rules
@@ -223,6 +223,24 @@ changed.
 - `outcome` is `done`, `known`, `refused`, `not_allowed` or `unsupported`. For `known`, `reason` says where the invoice
   is: `pending`, `accepted`, `ignored` or `deleted`. For `refused`, it is `rejected`, `missing` or `unavailable`. Show the
   result to the person who asked. Ignore results of unknown requests, because BillCraft can repeat them.
+
+**Links between existing invoices** use two more kinds. BillCraft's
+[financial contract](https://github.com/EckPhi/billcraft/blob/main/docs/financial-integrations.md) describes both.
+`server/erpnext/billcraft_connector/unlinked.py` checks and compares the lists, and both modules contain the same copy.
+
+- `find_unlinked` has the `input` `{"skip", "records"}` and brings BillCraft's accepted invoices without an ERP record, 50 at
+  a time, with their possible matches in the `data` of the result. `records` are up to 500 invoices of the ERP without a
+  BillCraft document. The answer says in `linked` which of them BillCraft knows all the same.
+- `link_invoice` has the `input` `{"document", "version", "record", "revision", "person"}`: the version of BillCraft's invoice
+  and the revision of the ERP invoice that the person compared, and the person's name. BillCraft reads the ERP invoice
+  again, and links only if both are still the same. Nothing changes in the ERP invoice.
+- `refused` says why in `reason`: `invoice_changed`, `record_changed`, `invoice_linked`, `record_linked`, `record_gone`,
+  `cancelled`, `other_kind`, `not_accepted`, `transfer_open`, `rejected` or `unavailable`. `known` means that this link
+  exists already, for example because the first result was lost.
+- Without `find_unlinked` in `accepts`, an administrator of BillCraft does not allow links. Then delete the last list.
+- Show the list only to people who can read all supplier invoices of the company. Compare each match with the current
+  values of the ERP invoice, and only count the matches that the person cannot read. Linking also needs the right to
+  change supplier invoices.
 
 **Open work** is what `send_overview` brings after each change, for the BillCraft page in the ERP. BillCraft's
 [financial contract](https://github.com/EckPhi/billcraft/blob/main/docs/financial-integrations.md) describes `overview`.

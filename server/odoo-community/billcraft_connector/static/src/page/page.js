@@ -24,6 +24,12 @@ export class BillcraftPage extends Component {
                 upload: (company, file) => this.upload(company, file),
                 retry: (id) => this.call("retry", { upload_id: Number(id) }),
                 uploadLink: (id) => `/odoo/billcraft.upload/${id}`,
+                links: {
+                    load: (company) => this.call("links", { company_id: Number(company) }),
+                    search: (company, skip) => this.call("links/search", { company_id: Number(company), skip }),
+                    link: (company, values) => this.call("links/link", { company_id: Number(company), ...values }),
+                    address: ({ record }) => `/odoo/account.move/${record}`,
+                },
                 bank: {
                     load: (company, limit) => this.call("bank", { company_id: Number(company), limit }),
                     prepare: (company, booking, invoices) =>

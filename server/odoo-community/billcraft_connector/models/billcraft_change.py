@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from odoo import api, fields, models
 
-from .. import client
+from .. import client, unlinked
 from ..routing import is_billcraft
 from . import billcraft_connection
 
@@ -39,6 +39,9 @@ class BillcraftChange(models.Model):
     # Instead of a change, something that a person asks BillCraft to do.
     kind = fields.Char()
     upload_id = fields.Many2one("billcraft.upload", index="btree_not_null", ondelete="cascade")
+    link_id = fields.Many2one("billcraft.link", index="btree_not_null", ondelete="cascade")
+    # How many of BillCraft's invoices to leave out of the list.
+    skip = fields.Integer()
     # Row IDs can repeat after a database was restored.
     token = fields.Char(index="btree_not_null")
 
@@ -94,6 +97,31 @@ class BillcraftChange(models.Model):
         if not self.sudo().search_count([("upload_id", "=", upload.id)], limit=1):
             self.sudo().create({"company_id": upload.company_id.id, "kind": client.UPLOAD_REQUEST,
                                 "upload_id": upload.id, "token": uuid.uuid4().hex})
+
+    @api.model
+    def _billcraft_request(self, company, kind, **values):
+        """Queues another request for BillCraft."""
+        self.sudo().create({"company_id": company.id, "kind": kind, "token": uuid.uuid4().hex, **values})
+
+    def _billcraft_input(self):
+        """What BillCraft needs to know about this request, or None if it is obsolete."""
+        self.ensure_one()
+        if self.kind == client.UPLOAD_REQUEST:
+            wanted = self.upload_id.state in ("waiting", "failed")
+            return self.upload_id._billcraft_describe() if wanted else None
+        if self.kind == unlinked.FIND:
+            return self.env["billcraft.link"]._billcraft_describe_search(self)
+        return self.link_id._billcraft_describe() if self.kind == unlinked.LINK else None
+
+    def _billcraft_answered(self, result):
+        """Stores the result of this request."""
+        self.ensure_one()
+        if self.kind == client.UPLOAD_REQUEST:
+            self.upload_id._billcraft_fetched(result)
+        elif self.kind == unlinked.FIND:
+            self.env["billcraft.connection"]._billcraft_of(self.company_id).write(unlinked.received(result))
+        elif self.kind == unlinked.LINK:
+            self.link_id._billcraft_answered(result)
 
     def _billcraft_combine(self, limit):
         return client.combine((

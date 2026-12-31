@@ -1,21 +1,25 @@
 """The BillCraft page that both ERP modules contain, and what they accept for it."""
 import html
-import importlib.util
+import importlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
+import types
 import unittest
 
 SERVER = Path(__file__).resolve().parents[1] / "server"
 ERPNEXT, ODOO = SERVER / "erpnext/billcraft_connector", SERVER / "odoo-community/billcraft_connector"
 PAGE = ERPNEXT / "billcraft_connector/page/billcraft"
-spec = importlib.util.spec_from_file_location("erp_overview", ERPNEXT / "overview.py")
-overview = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(overview)
+# A package without its own code, because that needs ERPNext.
+sys.modules["erp_files"] = types.ModuleType("erp_files")
+sys.modules["erp_files"].__path__ = [str(ERPNEXT)]
+overview, unlinked = (importlib.import_module(f"erp_files.{name}") for name in ("overview", "unlinked"))
 BROWSER = os.environ.get("CHROME_PATH") or next(
     filter(None, map(shutil.which, ("google-chrome", "chromium", "chromium-browser"))), None)
 
@@ -43,11 +47,21 @@ BANK = {"state": "on", "allowed": True, "undo": True, "more": False, "incomplete
         "bookings": [BOOKING, {**BOOKING, "id": "b2", "title": "Salary", "candidates": [], "chosen": []}],
         "matched": [{"id": "m1", "date": "2026-12-10", "at": None, "title": "Water", "amount": EUROS, "invoices": ["W-1"]}]}
 
+TOTAL = {"amount": "120.10", "currency": "EUR"}
+OPEN = {"id": "d1", "version": "v1", "vendor": "<b>Energy</b>", "vendor_record": "7", "kind": "invoice", "invoice_number": "R-1",
+        "invoice_date": "2026-12-01", "due_date": None, "total": {**TOTAL, "scale": 2}, "url": "https://bc.example.com/#/open/o/invoices/d1",
+        "obstacle": None, "matches": [{"record": "e1", "basis": "invoice_number", "linked": False}]}
+FOUND = {"version": 1, "made_at": "2026-12-31T10:00:00Z", "count": 3, "skip": 0, "linked": ["e9"],
+         "entries": [OPEN, {**OPEN, "id": "d2", "matches": []}]}
+RECORD = {"record": "e1", "revision": "r1", "state": "posted", "name": "PINV-1", "vendor": "Energy", "vendor_record": "7", "kind": "invoice",
+          "invoice_number": " r-1", "invoice_date": "2026-12-01", "due_date": "2026-12-15", "total": {**TOTAL, "amount": "120.1"}}
+
 
 class SharedFileTests(unittest.TestCase):
     def test_both_modules_have_the_same_files(self):
         static = ODOO / "static/src/page"
         for one, other in ((ERPNEXT / "overview.py", ODOO / "overview.py"), (PAGE / "shared.js", static / "shared.js"),
+                           (ERPNEXT / "unlinked.py", ODOO / "unlinked.py"),
                            (PAGE / "billcraft.css", static / "billcraft.css")):
             self.assertEqual(one.read_bytes(), other.read_bytes(), one)
 
@@ -79,11 +93,72 @@ class OverviewTests(unittest.TestCase):
                 overview.clean(found)
 
 
+class UnlinkedTests(unittest.TestCase):
+    def stored(self, **changes):
+        return unlinked.received({"outcome": "done", "data": {**FOUND, **changes}})["unlinked"]
+
+    def describe(self, stored, links=(), records=None, hidden=(), **options):
+        records = {"e1": RECORD} if records is None else records
+        return unlinked.describe(stored, None, options.get("answered", time.time()), options.get("waiting", False), True, list(links),
+                                 lambda ids: ({id: records[id] for id in ids if id in records}, set(hidden)))
+
+    def link(self, state, at, **changes):
+        return {"document": "d1", "record": "e1", "state": state, "reason": None, "at": at, **changes}
+
+    def test_only_a_list_of_this_version_is_stored(self):
+        stored = json.loads(self.stored(secret=1, entries=[{**OPEN, "iban": "AT00"}]))
+        self.assertEqual(set(stored), {"count", "skip", "linked", "entries", "at"})
+        self.assertEqual(stored["entries"], [{**OPEN, "total": TOTAL}])
+        for changes in ({"version": 2}, {"count": -1}, {"skip": True}, {"linked": [1]}, {"linked": None}, {"entries": [{}]},
+                        {"entries": [{**OPEN, "url": "javascript:x"}]}, {"entries": [{**OPEN, "matches": [{"record": "e1"}]}]}):
+            result = unlinked.received({"outcome": "done", "data": {**FOUND, **changes}})
+            self.assertEqual((result.get("unlinked"), result["unlinked_problem"]), (None, "unsupported"), changes)
+        self.assertEqual(unlinked.received({"outcome": "done"})["unlinked_problem"], "unsupported")
+        self.assertEqual(unlinked.received({"outcome": "refused", "reason": "rejected"})["unlinked_problem"], "unavailable")
+
+    def test_every_difference_is_named(self):
+        entry = json.loads(self.stored())["entries"][0]
+        self.assertEqual(unlinked.differences(entry, RECORD), ["due_date"])
+        other = {**RECORD, "vendor_record": "8", "kind": "credit_note", "invoice_number": None, "invoice_date": None, "due_date": None,
+                 "total": {"amount": "120.10", "currency": "USD"}}
+        self.assertEqual(unlinked.differences(entry, other), ["vendor", "kind", "invoice_number", "invoice_date", "total"])
+
+    def test_what_a_person_cannot_see_is_only_counted(self):
+        matches = [*OPEN["matches"], {"record": "e2", "basis": "document", "linked": False}, {"record": "deleted", "basis": "document", "linked": False}]
+        [entry] = self.describe(self.stored(entries=[{**OPEN, "matches": matches}]), hidden=["e2"])["entries"]
+        self.assertEqual(([match["name"] for match in entry["matches"]], entry["hidden"]), (["PINV-1"], 1))
+        self.assertNotIn("e2", json.dumps(entry["matches"]))
+
+    def test_links_count_as_soon_as_billcraft_has_confirmed_them(self):
+        stored, now = self.stored(), time.time() + 1
+        [first, _second] = self.describe(stored, [self.link("waiting", now)])["entries"]
+        self.assertEqual((first["asked"]["state"], first["matches"][0]["linked"]), ("waiting", False))
+        # Somebody linked the same ERP invoice with another document after BillCraft had made the list.
+        [first, _second] = self.describe(stored, [self.link("linked", now, document="d3")])["entries"]
+        self.assertTrue(first["matches"][0]["linked"])
+        # BillCraft can have removed an older link, for example with a restored backup. Its list counts.
+        [first, _second] = self.describe(stored, [self.link("linked", now - 100, document="d3")])["entries"]
+        self.assertFalse(first["matches"][0]["linked"])
+        self.assertEqual(unlinked.unlinked_records(stored, [self.link("linked", 0), self.link("failed", 0, record="e3")], ["e1", "e3", "e9"]), ["e3"])
+        self.assertIsNone(unlinked.chosen(stored, "d1", "v2", "e1"))
+        self.assertIsNone(unlinked.chosen(stored, "d2", "v1", "e1"))
+        self.assertEqual(unlinked.chosen(stored, "d1", "v1", "e1")["id"], "d1")
+
+    def test_the_next_part_starts_after_what_is_left(self):
+        found = self.describe(self.stored(count=60, skip=50))
+        self.assertEqual((found["next"], found["due"]), (52, False))
+        after = unlinked.without(self.stored(count=60, skip=50), "d1")
+        self.assertEqual((self.describe(after)["next"], self.describe(after)["count"]), (51, 59))
+        self.assertIsNone(self.describe(self.stored(count=2))["next"])
+        self.assertTrue(self.describe(None, answered=0)["due"])
+        self.assertFalse(self.describe(None, answered=0, waiting=True)["due"])
+
+
 @unittest.skipUnless(BROWSER, "needs Chrome or Chromium")
 class PageTests(unittest.TestCase):
     """Each test runs a script on the page. It returns what to compare."""
 
-    def run_page(self, script, state=STATE, bank=None):
+    def run_page(self, script, state=STATE, bank=None, links=None):
         page = f"""<!doctype html><meta charset="utf-8"><style>{(PAGE / "billcraft.css").read_text()}</style><div id="root"></div>
 <pre id="result"></pre><script>{(PAGE / "shared.js").read_text()}</script><script>
 const state = {json.dumps(state).replace("<", chr(92) + "u003c")}, calls = [];
@@ -99,6 +174,11 @@ if (bank) erp.bank = {{ link: ({{ id }}) => "/booking/" + id, matchNote: "Books 
     invoices: [{{ id: "i1", number: "R-1", paid: {{ amount: "90", currency: "EUR" }}, left: {{ amount: "0", currency: "EUR" }} }}] }}; }},
   match: async (...given) => {{ calls.push(["match", ...given]); bank.bookings.shift(); return {{}}; }},
   undo: async (...given) => {{ calls.push(["undo", ...given]); bank.matched = []; return {{}}; }} }};
+const links = {json.dumps(links).replace("<", chr(92) + "u003c")};
+if (links) erp.links = {{ address: ({{ name }}) => "/invoice/" + name,
+  load: async (company) => {{ calls.push(["links", company]); return structuredClone(links); }},
+  search: async (...given) => {{ calls.push(["search", ...given]); links.due = false; return {{}}; }},
+  link: async (...given) => {{ calls.push(["link", ...given]); return {{ changed: false }}; }} }};
 const root = document.getElementById("root"), $ = (query) => root.querySelector(query), $$ = (query) => [...root.querySelectorAll(query)];
 const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
 (async () => {{ {script} }})().catch((error) => ({{ error: String(error) }}))
@@ -142,6 +222,112 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
         self.assertEqual(found["said"], "a.pdf: In BillCraft. Done.")
         self.assertEqual(found["calls"], [["load", None], ["retry", "u1"], ["load", "a"], ["upload", "a", "a.pdf"],
                                           ["load", "a"], ["load", "b"]])
+
+    def links(self, **changes):
+        entry = {**OPEN, "total": TOTAL, "hidden": 0, "asked": None}
+        match = {**RECORD, "basis": "invoice_number", "linked": False, "differences": ["due_date"]}
+        return {"state": "on", "active": True, "checked": "2026-12-31T10:00:00Z", "problem": None, "waiting": False, "due": False,
+                "allowed": True, "count": 60, "skip": 0, "next": 50, "links": [],
+                "entries": [{**entry, "matches": [match, {**match, "record": "e2", "name": "PINV-2", "linked": True}]},
+                            {**entry, "id": "d2", "matches": [], "hidden": 2}, {**entry, "id": "d3", "matches": [], "obstacle": "vendor"},
+                            {**entry, "id": "d4", "matches": []}],
+                "missing": {"count": 1, "more": False, "invoices": [{"record": "e5", "name": "PINV-5", "vendor": "Water", "invoice_number": "W-1",
+                                                                    "invoice_date": "2026-12-02", "total": TOTAL}]}, **changes}
+
+    def test_a_person_compares_and_links_an_invoice(self):
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh();
+            const chips = $$(".bc-links .bc-chip").map((node) => node.textContent);
+            $('[data-key="links/d1"]').click();
+            const differs = $$(".bc-link-match:first-of-type .bc-link-differs").map((row) => [...row.children].map((cell) => cell.textContent));
+            const buttons = $$(".bc-links .bc-primary").length;
+            $('[data-key="links/d1/e1/link"]').click();
+            const asked = [document.activeElement.dataset.key, calls.filter(([name]) => name === "link").length];
+            links.entries[0].asked = { state: "waiting", reason: null, record: "e1" };
+            links.links = [{ id: "l1", title: "R-1", name: "PINV-1", state: "waiting", reason: null, person: "Ada", at: "2026-12-31T10:00:00Z" }];
+            $('[data-key="links/d1/e1/yes"]').click(); await wait();
+            const waits = [$(".bc-links .bc-chip").textContent, !!$('[data-key="links/d1"]')];
+            links.entries.shift(); links.links[0].state = "linked";
+            await page.refresh();
+            return { chips, differs, buttons, asked, waits, link: calls.find(([name]) => name === "link"), bold: $$("b").length,
+                said: $("[role=status]").textContent, after: $$(".bc-links .bc-chip").map((node) => node.textContent) };
+        """, links=self.links())
+        self.assertEqual(found, {
+            "chips": ["Possible match", "No free match", "Not checked", "No match"],
+            "differs": [["Due dateDifferent", "–", "Dec 15, 2026"]], "buttons": 1, "asked": ["links/d1/e1/no", 0],
+            "waits": ["Waiting for BillCraft", False],
+            "link": ["link", "a", {"document": "d1", "version": "v1", "record": "e1", "revision": "r1"}], "bold": 0,
+            "said": "R-1 · PINV-1 was linked.", "after": ["No free match", "Not checked", "No match", "Linked"]})
+
+    def test_a_change_shows_the_new_values_instead_of_linking(self):
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh();
+            erp.links.link = async () => { throw new Error("not this one"); };
+            let given;
+            links.entries[0].matches[0] = { ...links.entries[0].matches[0], revision: "r2", total: { amount: "99", currency: "EUR" }, differences: ["total"] };
+            page.close();
+            const second = billcraftPage.mount(root, { ...erp, links: { ...erp.links, link: async (company, values) => { given = values.revision; return { changed: true }; } } });
+            await second.refresh();
+            $('[data-key="links/d1"]').click(); $('[data-key="links/d1/e1/link"]').click(); $('[data-key="links/d1/e1/yes"]').click();
+            await wait();
+            const changed = [given, $(".bc-links .bc-choice .bc-bad").textContent, $(".bc-link-differs").textContent, !!$('[data-key="links/d1/e1/yes"]')];
+            // Another version of the invoice in BillCraft.
+            $('[data-key="links/d1/e1/link"]').click();
+            links.entries[0].version = "v2";
+            await second.refresh();
+            return [...changed, $(".bc-links .bc-choice .bc-bad").textContent, !!$('[data-key="links/d1/e1/yes"]')];
+        """, links=self.links())
+        self.assertEqual(found, [
+            "r2", "Something has changed in the meantime. These are the present values. Compare them again.", "TotalDifferent€120.10€99.00",
+            False, "The invoice in BillCraft has changed. Compare it again.", False])
+
+    def test_a_refused_link_and_the_rest_of_the_list(self):
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            links.due = true;
+            links.links = [{ id: "l1", title: "R-1", name: "PINV-1", state: "waiting", reason: null, person: "Ada", at: "2026-12-31T10:00:00Z" }];
+            await page.refresh();
+            const automatic = calls.filter(([name]) => name === "search");
+            Object.assign(links.links[0], { state: "failed", reason: "record_linked" });
+            await page.refresh();
+            const said = $("[role=status]").textContent;
+            const texts = [];
+            for (const id of ["d2", "d3", "d4"]) { $(`[data-key="links/${id}"]`).click(); texts.push($(".bc-links .bc-choice").textContent); }
+            $('[data-key="links/next"]').click(); await wait();
+            const transfer = new DataTransfer();
+            transfer.items.add(new File(["%PDF-"], "w.pdf"));
+            const input = $('[data-key="missing/e5/file"]');
+            input.files = transfer.files; input.dispatchEvent(new Event("change")); await wait();
+            return { automatic, said, texts, last: calls.filter(([name]) => name === "search").pop(), upload: calls.find(([name]) => name === "upload"),
+                missing: $(".bc-missing a").href.endsWith("/invoice/PINV-5") };
+        """, links=self.links())
+        self.assertEqual(found["automatic"], [["search", "a", 0]])
+        self.assertEqual(found["said"], "R-1 was not linked. The invoice in Example ERP already belongs to another one in BillCraft.")
+        self.assertIn("2 more invoices may fit, but you cannot see them.", found["texts"][0])
+        self.assertIn("does not know which supplier", found["texts"][1])
+        self.assertIn("has no invoice with this number", found["texts"][2])
+        self.assertEqual((found["last"], found["upload"], found["missing"]), (["search", "a", 50], ["upload", "a", "w.pdf"], True))
+
+    def test_who_cannot_link_and_another_company(self):
+        script = """
+            const page = billcraftPage.mount(root, { ...erp, load: async (company) => ({ ...state, company: company || "a" }) });
+            await page.refresh();
+            $('[data-key="links/d1"]')?.click();
+            const shown = [$(".bc-links").textContent, $$(".bc-links .bc-primary").length, $$(".bc-links section, .bc-missing section").length];
+            erp.links.load = () => new Promise(() => {});
+            $("select").value = "b"; $("select").dispatchEvent(new Event("change")); await wait();
+            return [...shown, $(".bc-links").textContent + $(".bc-missing").textContent];
+        """
+        text, buttons, sections, other = self.run_page(script, links=self.links(allowed=False))
+        self.assertNotIn("Energy", other)
+        self.assertIn("You need the right to change supplier invoices", text)
+        self.assertEqual((buttons, sections), (0, 2))
+        for state, part, count in (("off", "An administrator can turn on", 1), ("limited", "You can only see some", 1), ("hidden", "", 0)):
+            text, buttons, sections, _other = self.run_page(script, links={"state": state})
+            self.assertIn(part, text)
+            self.assertEqual((buttons, sections), (0, count))
 
     def test_the_page_says_what_is_missing(self):
         def text(connection="active", state="unknown", **uploads):

@@ -247,6 +247,8 @@ BillCraft's ERP preview. This changes nothing in Odoo.
   **Accept PDFs uploaded in the ERP** in BillCraft.
 - **Bank bookings to match:** outgoing bookings that are not reconciled yet, with the open vendor bills that may fit.
   See [Match bank bookings](#match-bank-bookings).
+- **Invoices to link:** invoices that BillCraft and Odoo both have, but do not know of each other. See
+  [Link existing invoices](#link-existing-invoices).
 - **The connection:** whether BillCraft is connected, its last contact, why it did not get the last
   [change notification](#notify-billcraft-about-changes), and what is not set up yet.
 
@@ -280,13 +282,34 @@ belongs to it. Nothing is booked until a person has checked the amounts and sele
 - **With `om_account_reconcile`:** if this module of Odoo Mates is installed, the button **Match in Odoo** opens its screen for
   the booking instead. The connector does not depend on it.
 
+### Link existing invoices
+
+Use this for vendor bills that somebody entered by hand, for example before BillCraft was connected. An administrator of
+BillCraft allows it with **Let people link invoices in the ERP** on the page of the Odoo plugin. It is off by default, because
+everybody who can read the company's vendor bills then sees the vendors, numbers, dates and amounts of BillCraft's accepted
+invoices. It needs BillCraft 2.14.0 or later and the [live connection](#live-connection).
+
+- **Invoices to link:** BillCraft's accepted invoices without a record in Odoo, 50 at a time, with the vendor bills
+  that may be the same. BillCraft searches by supplier and invoice number, and by its own document ID. The page says
+  which of them fits, and never chooses one. **Compare** shows both sides next to each other and marks every difference.
+- **Link:** BillCraft follows this bill from then on, for example its payment status. Nothing changes in the bill itself, and
+  BillCraft creates no second one. If either side has changed since the comparison, the page shows the new values instead
+  of linking. A link cannot be undone on this page.
+- **No match:** the page creates no drafts. Open the invoice in BillCraft and send it from there.
+- **Invoices without a PDF in BillCraft:** the newest vendor bills that BillCraft does not know. **Upload PDF** sends the PDF to
+  BillCraft's inbox. It can be linked here once somebody has accepted it there. Cancelled bills are left out.
+- **How current it is:** the page asks BillCraft again when you open it and the list is older than 15 minutes, and when you
+  select **Search again**. The values of the vendor bills are always current.
+- **Rights:** seeing the list needs the right to read vendor bills, and linking also the right to change them. If a record rule hides a bill from a person, the page only says that there is one more. The page acts with the
+  rights of the person, never with those of the service account.
+
 ## Live connection
 
 BillCraft keeps a request open to Odoo for each connected company, and Odoo answers it as soon as an invoice, a bank
 transaction or a payment changed. BillCraft then reads the change right away instead of with its next scheduled read.
 This needs no settings in Odoo beyond the **BillCraft Connector** group of the service account, and also works with BillCraft's desktop app, because Odoo never calls BillCraft.
 
-It needs version 0.5.0 of the plugin for the open work on the [BillCraft page](#billcraft-page), and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
+It needs version 0.5.0 of the plugin for the open work and the links on the [BillCraft page](#billcraft-page), and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
 The plugin's page in BillCraft shows whether the connection works. **Accounting → Configuration → BillCraft Routing** shows the same in Odoo.
 
 - **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example

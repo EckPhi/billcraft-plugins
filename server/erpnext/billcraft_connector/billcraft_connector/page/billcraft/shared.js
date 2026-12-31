@@ -31,9 +31,11 @@
 	 *   bank: the bank bookings of a company, with load(company, limit), prepare(company, booking, invoices),
 	 *   match(company, booking, invoices, token), undo(company, match), link(booking): its address,
 	 *   matchNote and undoNote: what the ERP does, and optionally openScreen(company, booking).
+	 *   links: links between invoices that both sides have, with load(company), search(company, skip),
+	 *   link(company, { document, version, record, revision }), and address(invoice).
 	 * Returns the functions `show(company)`, `refresh()` and `close()`. Nothing is loaded before the first call.
 	 */
-	function mount(root, { erp, locale, _t: translate, load, upload, retry, uploadLink, bank }) {
+	function mount(root, { erp, locale, _t: translate, load, upload, retry, uploadLink, bank, links: linking }) {
 		// `%s` stands for the value.
 		const _t = (text, value) => String(translate(text)).replace("%s", () => value);
 		let company = null, data = null, problem = null, turn = 0, timer = null, tries = 0, closed = false, busy = false;
@@ -45,12 +47,14 @@
 		// The bookings, and what the person is doing with one of them. The money is only booked after `plan` was shown.
 		let bookings = null, bankProblem = null, bankTurn = 0, bankAt = 0, limit = BOOKINGS, allBookings = false, bankSaid = null;
 		let choice = null, undoing = null;
+		// BillCraft's invoices without a record in the ERP, and the match that the person looks at. `confirm` is its record.
+		let links = null, linksProblem = null, linksTurn = 0, linksAt = 0, allLinks = false, allMissing = false, linksSaid = null, comparing = null, searching = false;
 		const drawn = new Map();
 
 		const live = element("div", { class: "bc-hidden", role: "status" });
-		const parts = Object.fromEntries(["top", "notes", "bank", "matched", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
+		const parts = Object.fromEntries(["top", "notes", "links", "missing", "bank", "matched", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
 		const page = element("div", { class: "billcraft-page" }, live, parts.top, parts.notes,
-			element("div", { class: "bc-columns" }, element("div", { class: "bc-first" }, parts.work, parts.bank, parts.matched), element("div", { class: "bc-side" }, parts.upload, parts.recent)));
+			element("div", { class: "bc-columns" }, element("div", { class: "bc-first" }, parts.work, parts.links, parts.bank, parts.matched, parts.missing), element("div", { class: "bc-side" }, parts.upload, parts.recent)));
 		root.replaceChildren(page);
 
 		// ---------- formats ----------
@@ -489,6 +493,267 @@
 			draw();
 		}
 
+		// ---------- links between existing invoices ----------
+
+		const number = (value) => new Intl.NumberFormat(locale).format(value);
+		// While BillCraft works on a link.
+		const linked = () => Boolean(links?.entries?.some(({ asked }) => asked?.state === "waiting"));
+		const basisText = (basis) => ({
+			invoice_number: _t("Same invoice number and supplier"),
+			document: _t("Names this BillCraft document"),
+		})[basis] || basis;
+		const obstacleText = (obstacle) => ({
+			vendor: _t("BillCraft does not know which supplier in %s this is. Choose it in BillCraft, on the page of the plugin.", erp),
+			blocked: _t("The invoice in BillCraft lacks something, for example a date or a required tag. So BillCraft has not looked for it."),
+		})[obstacle] || _t("BillCraft could not search %s for this invoice. Check again later.", erp);
+		const refusedText = (reason) => ({
+			invoice_changed: _t("The invoice in BillCraft has changed."),
+			record_changed: _t("The invoice in %s has changed.", erp),
+			invoice_linked: _t("The invoice in BillCraft already belongs to another one in %s.", erp),
+			record_linked: _t("The invoice in %s already belongs to another one in BillCraft.", erp),
+			record_gone: _t("BillCraft did not find the invoice in %s.", erp),
+			cancelled: _t("The invoice in %s was cancelled.", erp),
+			other_kind: _t("One is an invoice, and the other is a credit note."),
+			not_accepted: _t("The invoice is no longer accepted in BillCraft."),
+			transfer_open: _t("BillCraft is transferring this invoice right now."),
+			not_allowed: _t("BillCraft no longer allows links from %s.", erp),
+			unsupported: _t("This version of BillCraft cannot link invoices from %s.", erp),
+		})[reason] || _t("BillCraft could not link the invoice. Try again later.");
+		const problemOfList = (reason) => ({
+			not_allowed: _t("BillCraft no longer allows links from %s.", erp),
+			unsupported: _t("This version of BillCraft does not fit to this page. Update both."),
+		})[reason] || _t("BillCraft could not search %s for its invoices. Check again later.", erp);
+		const kindText = (kind) => (kind === "credit_note" ? _t("Credit note") : _t("Invoice"));
+		const nameOf = (item) => item.invoice_number || item.vendor || _t("Without a number");
+
+		function linksPart() {
+			const card = (...content) => [element("section", { class: "bc-card", "aria-label": _t("Invoices to link") },
+				element("header", {}, element("h2", {}, _t("Invoices to link"),
+					typeof links?.count === "number" && [" ", element("span", { class: "bc-count" }, number(links.count))]),
+				links?.state === "on" && button(links.waiting || searching ? _t("Checking…") : _t("Check again"), "links/check", () => search(0),
+					{ class: "bc-link", "aria-disabled": (links.waiting || searching) && "true" })),
+				...content.flat().filter(Boolean))];
+			const inside = (text, tone, ...more) => element("div", { class: "bc-inside" }, note(text, tone, ...more));
+			const failed = linksProblem && inside(linksProblem, "bad", " ",
+				element("button", { type: "button", class: "bc-link", "data-key": "links/again", onclick: () => refreshLinks() }, _t("Try again")));
+			if (!links) return card(failed || note(_t("Loading…")));
+			if (links.state === "hidden") return [];
+			if (links.state === "off") return card(note(_t("Here you can link invoices that BillCraft and %s both have. An administrator can turn on “Let people link invoices in the ERP” on the page of the plugin in BillCraft.", erp)));
+			if (links.state === "limited") return card(note(_t("You can only see some supplier invoices, so the invoices of BillCraft are not shown to you.")));
+			const all = links.entries;
+			const shown = allLinks ? all : all.slice(0, FIRST);
+			return card(failed,
+				links.problem && inside(problemOfList(links.problem), "bad"),
+				linksSaid && inside(linksSaid.text, linksSaid.tone),
+				!links.active && inside(_t("BillCraft is not connected right now. This list can have changed."), "warn"),
+				note([_t("BillCraft has these invoices, but does not know them in %s.", erp), links.checked && _t("Checked %s.", time(links.checked)),
+					links.skip > 0 && _t("The first %s are left out.", number(links.skip))].filter(Boolean).join(" ")),
+				links.checked && !all.length && note(_t("No invoice is without a link.")),
+				all.length > 0 && element("ul", { class: "bc-list" }, shown.map(linkRow)),
+				all.length > FIRST && element("button", {
+					type: "button", class: "bc-link bc-more", "aria-expanded": String(allLinks), "data-key": "links/more",
+					onclick: () => { allLinks = !allLinks; draw(); },
+				}, allLinks ? _t("Show fewer") : _t("Show %s more", number(all.length - FIRST))),
+				(allLinks || all.length <= FIRST) && (links.next || links.skip > 0) && element("div", { class: "bc-inside bc-actions" },
+					links.next && button(_t("Check the next invoices"), "links/next", () => search(links.next), { "aria-disabled": (links.waiting || searching) && "true" }),
+					links.skip > 0 && button(_t("Back to the first ones"), "links/first", () => search(0), { "aria-disabled": (links.waiting || searching) && "true" })),
+				links.links.length > 0 && element("div", { class: "bc-link-recent" }, element("h3", {}, _t("Linked on this page")),
+					element("ul", { class: "bc-list" }, links.links.map(recentLink))));
+		}
+
+		function recentLink(found) {
+			const state = { waiting: [_t("Waiting for BillCraft"), "warn"], linked: [_t("Linked"), "good"] }[found.state] || [_t("Not linked"), "bad"];
+			return element("li", { class: "bc-row" }, element("span", { class: "bc-cells" },
+				element("span", { class: "bc-main" },
+					element("a", { class: "bc-title", href: linking.address(found), "data-key": `linked/${found.id}` }, [found.title, found.name].filter(Boolean).join(" · ")),
+					element("span", { class: "bc-detail" }, [found.state === "failed" && refusedText(found.reason), found.person, time(found.at)].filter(Boolean).join(" · "))),
+				chip(state)));
+		}
+
+		function linkRow(found) {
+			const key = `links/${found.id}`;
+			const opened = comparing?.id === found.id;
+			const free = found.matches.filter((match) => !match.linked);
+			const waits = found.asked?.state === "waiting";
+			const state = waits ? [_t("Waiting for BillCraft"), "warn"] : free.length > 1 ? [_t("%s possible matches", number(free.length)), "warn"]
+				: free.length ? [_t("Possible match"), "good"] : found.obstacle ? [_t("Not checked"), "warn"] : found.matches.length || found.hidden ? [_t("No free match"), "plain"] : [_t("No match"), "plain"];
+			const title = found.vendor || nameOf(found);
+			return element("li", { class: "bc-row" },
+				element("span", { class: "bc-cells" },
+					element("span", { class: "bc-main" },
+						found.url ? outside(found.url, title, { class: "bc-title", "data-key": `${key}/open` }) : element("span", { class: "bc-title" }, title),
+						element("span", { class: "bc-detail" }, [found.kind === "credit_note" && kindText(found.kind), found.vendor && found.invoice_number, date(found.invoice_date)].filter(Boolean).join(" · "))),
+					found.total && element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(found.total))),
+					chip(state)),
+				!waits && element("button", {
+					type: "button", class: "bc-link", "data-key": key, "aria-expanded": String(opened), "aria-label": `${found.matches.length ? _t("Compare") : _t("Details")}: ${title} ${found.invoice_number || ""}`,
+					onclick: () => { if (comparing?.busy) return; comparing = opened ? null : { id: found.id, version: found.version, confirm: null, error: null, busy: false }; linksSaid = null; draw(); },
+				}, opened ? _t("Close") : found.matches.length ? _t("Compare") : _t("Details")),
+				opened && !waits && comparePart(found));
+		}
+
+		function comparePart(found) {
+			return element("div", { class: "bc-choice", role: "group", "aria-label": _t("Possible matches") },
+				comparing.error && note(comparing.error, "bad"),
+				found.matches.map((match) => matchPart(found, match)),
+				found.obstacle && note(obstacleText(found.obstacle), "warn"),
+				found.hidden > 0 && note(_t("%s more invoices may fit, but you cannot see them. Ask somebody with more rights.", number(found.hidden))),
+				!found.matches.length && !found.hidden && !found.obstacle && note(_t("%s has no invoice with this number from this supplier.", erp)),
+				!found.matches.length && found.url && element("p", {}, outside(found.url, _t("Open the invoice in BillCraft to create a draft"), { "data-key": `links/${found.id}/create` })));
+		}
+
+		function matchPart(found, match) {
+			const key = `links/${found.id}/${match.record}`;
+			const value = {
+				vendor: (one) => one.vendor, invoice_number: (one) => one.invoice_number, invoice_date: (one) => date(one.invoice_date),
+				due_date: (one) => date(one.due_date), total: (one) => one.total && money(one.total), kind: (one) => kindText(one.kind),
+			};
+			const names = {
+				vendor: _t("Supplier"), invoice_number: _t("Invoice number"), invoice_date: _t("Invoice date"), due_date: _t("Due date"), total: _t("Total"), kind: _t("Type"),
+			};
+			const differs = match.differences;
+			const confirming = comparing.confirm === match.record;
+			const state = { draft: _t("Draft"), posted: _t("Posted") }[match.state] || match.state;
+			return element("div", { class: "bc-link-match" },
+				element("p", {}, element("a", { href: linking.address(match), "data-key": `${key}/open` }, match.name), ` · ${state} · ${basisText(match.basis)}`),
+				element("table", { class: "bc-link-table" },
+					element("thead", {}, element("tr", {}, element("td", {}), element("th", { scope: "col" }, "BillCraft"), element("th", { scope: "col" }, erp))),
+					element("tbody", {}, Object.entries(names).map(([name, text]) => element("tr", { class: differs.includes(name) && "bc-link-differs bc-warn" },
+						element("th", { scope: "row" }, text, differs.includes(name) && element("span", { class: "bc-link-mark" }, _t("Different"))),
+						element("td", {}, value[name](found) || "–"), element("td", {}, value[name](match) || "–"))))),
+				match.linked ? note(_t("This invoice already belongs to another one in BillCraft."), "warn")
+					: !links.allowed ? note(_t("You need the right to change supplier invoices to link them."))
+						: match.differences.includes("kind") ? note(_t("An invoice and a credit note cannot be linked."), "warn")
+							: confirming ? element("div", { role: "group", "aria-label": _t("Confirm the link"), class: "bc-link-confirm" },
+								note(_t("BillCraft then follows this invoice and creates no draft for it. Nothing changes in %s. The link cannot be undone.", erp), differs.length ? "warn" : "plain"),
+								element("div", { class: "bc-actions" },
+									button(comparing.busy ? _t("Linking…") : _t("Link these invoices"), `${key}/yes`, () => link(found, match), { class: "bc-button bc-primary", "aria-disabled": comparing.busy && "true" }),
+									button(_t("Back"), `${key}/no`, () => { if (comparing.busy) return; comparing = { ...comparing, confirm: null }; draw(); focus(`${key}/link`); }, { "aria-disabled": comparing.busy && "true" })))
+								: element("div", { class: "bc-actions" }, button(_t("Link"), `${key}/link`, () => {
+									if (comparing.busy) return;
+									comparing = { ...comparing, confirm: match.record, error: null };
+									draw();
+									focus(`${key}/no`);
+								}, { class: "bc-button bc-primary", "aria-label": `${_t("Link")}: ${match.name}` })));
+		}
+
+		function missingPart() {
+			const found = links?.missing;
+			if (!found?.count) return [];
+			const shown = allMissing ? found.invoices : found.invoices.slice(0, FIRST);
+			const more = found.invoices.length - FIRST, rest = found.count - found.invoices.length;
+			return [element("section", { class: "bc-card", "aria-label": _t("Invoices without a PDF in BillCraft") },
+				element("header", {}, element("h2", {}, _t("Invoices without a PDF in BillCraft"), " ", element("span", { class: "bc-count" }, number(found.count) + (found.more ? "+" : "")))),
+				note(_t("BillCraft does not know these invoices of %s. Upload the PDF and accept it in BillCraft, and the invoice then appears above to link it.", erp)),
+				element("ul", { class: "bc-list" }, shown.map((invoice) => {
+					const input = data.uploads.allowed && data.uploads.possible && element("input", {
+						type: "file", accept: ".pdf,application/pdf", "data-key": `missing/${invoice.record}/file`, "aria-label": `${_t("Upload PDF")}: ${invoice.name}`,
+						onchange: () => { const files = [...input.files]; input.value = ""; send(files); },
+					});
+					return element("li", { class: "bc-row" }, element("span", { class: "bc-cells" },
+						element("span", { class: "bc-main" },
+							element("a", { class: "bc-title", href: linking.address(invoice), "data-key": `missing/${invoice.record}` }, invoice.vendor || invoice.name),
+							element("span", { class: "bc-detail" }, [invoice.invoice_number, invoice.vendor && invoice.name, date(invoice.invoice_date)].filter(Boolean).join(" · "))),
+						element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(invoice.total))),
+						input && element("label", { class: "bc-button bc-link-file" }, _t("Upload PDF"), input)));
+				})),
+				more > 0 && element("button", {
+					type: "button", class: "bc-link bc-more", "aria-expanded": String(allMissing), "data-key": "missing/more", onclick: () => { allMissing = !allMissing; draw(); },
+				}, allMissing ? _t("Show fewer") : _t("Show %s more", number(more))),
+				(allMissing || more <= 0) && rest > 0 && note(_t("%s more are not shown.", number(rest) + (found.more ? "+" : ""))))];
+		}
+
+		function forgetLinks() {
+			links = linksProblem = linksSaid = comparing = null;
+			allLinks = allMissing = searching = false;
+			linksTurn++;
+		}
+
+		async function refreshLinks() {
+			if (!linking || !company) return;
+			const own = ++linksTurn, target = company;
+			linksAt = Date.now();
+			let found = null, failure = null;
+			try {
+				found = await linking.load(target);
+			} catch (error) {
+				failure = interrupted(error);
+				if (error.refused) forgetLinks();
+			}
+			if (closed || target !== company || (own !== linksTurn && links)) return;
+			linksProblem = failure;
+			if (found) {
+				tell(found);
+				links = found;
+				const current = found.entries?.find(({ id }) => id === comparing?.id);
+				if (comparing && !comparing.busy && current?.version !== comparing.version) {
+					// Another version is not the one that the person has compared.
+					comparing = current ? { ...comparing, version: current.version, confirm: null, error: _t("The invoice in BillCraft has changed. Compare it again.") } : null;
+				}
+				if (comparing?.confirm && !comparing.busy && !current.matches.some(({ record }) => record === comparing.confirm)) comparing = { ...comparing, confirm: null };
+			}
+			draw();
+			plan();
+			// Older lists are renewed when somebody opens the page.
+			if (found?.due && !searching) await search(found.skip, true);
+		}
+
+		/** Says what became of the links that were waiting. */
+		function tell(found) {
+			for (const { id, state: before } of links?.links || []) {
+				const now = found.links?.find((link) => link.id === id);
+				if (before !== "waiting" || !now || now.state === "waiting") continue;
+				linksSaid = now.state === "linked"
+					? { text: _t("%s was linked.", `${now.title || ""} · ${now.name}`), tone: "good" }
+					: { text: `${_t("%s was not linked.", now.title || now.name)} ${refusedText(now.reason)}`, tone: "bad" };
+				live.textContent = linksSaid.text;
+			}
+		}
+
+		async function search(skip, quiet = false) {
+			if (searching || links?.waiting) return;
+			const target = company;
+			searching = true;
+			if (!quiet) { linksSaid = null; comparing = comparing?.busy ? comparing : null; }
+			draw();
+			let failure = null;
+			try {
+				await linking.search(target, skip);
+			} catch (error) {
+				failure = interrupted(error);
+			}
+			if (closed || target !== company) return;
+			searching = false;
+			tries = 0;
+			if (failure) {
+				linksProblem = failure;
+				draw();
+			} else {
+				await refreshLinks();
+			}
+		}
+
+		async function link(found, match) {
+			const own = comparing, target = company;
+			if (own.busy) return;
+			const done = await step(own, () => linking.link(target, { document: found.id, version: found.version, record: match.record, revision: match.revision }));
+			if (closed || target !== company) return;
+			if (done && !done[0].changed) {
+				if (comparing === own) comparing = null;
+				live.textContent = _t("BillCraft links the invoices now.");
+			} else {
+				own.confirm = null;
+				if (done) {
+					own.error = _t("Something has changed in the meantime. These are the present values. Compare them again.");
+					live.textContent = own.error;
+				}
+			}
+			tries = 0;
+			draw();
+			await refreshLinks();
+			if (comparing === own) focus(`links/${found.id}/${match.record}/link`);
+		}
+
 		// ---------- drawing ----------
 
 		/** Replaces the parts that changed. The focus stays where it was. */
@@ -509,13 +774,17 @@
 					work: [data.overview, data.connection.state, data.company, [...open]],
 					upload: [data.uploads.allowed, data.uploads.possible, data.connection.state, data.inbox, data.company],
 					recent: [sending, data.uploads, busy, [...refusals]],
+					...(linking && {
+						links: [links, linksProblem, linksSaid, allLinks, comparing, searching, data.company],
+						missing: [links?.missing, allMissing, data.uploads.allowed, data.uploads.possible, data.company],
+					}),
 					...(bank && {
 						bank: [bookings, bankProblem, bankSaid, allBookings, choice, data.company],
 						matched: [bookings?.matched, bookings?.undo, undoing, data.company],
 					}),
 				}),
 			};
-			for (const [name, build] of Object.entries({ top, notes, bank: bankPart, matched: matchedPart, work, upload: uploadPart, recent })) {
+			for (const [name, build] of Object.entries({ top, notes, links: linksPart, missing: missingPart, bank: bankPart, matched: matchedPart, work, upload: uploadPart, recent })) {
 				// Until the data of another company is there, only the company can be chosen.
 				const content = JSON.stringify(contents[name] || null);
 				if (drawn.get(name) === content) continue;
@@ -547,16 +816,18 @@
 				// Nothing of this company may stay, and the next try starts with one that the person can use.
 				data = company = null;
 				forgetBank();
+				forgetLinks();
 			}
 			draw();
 			plan();
+			if (found && (!quiet || links?.waiting || linked() || Date.now() - linksAt >= LATER)) await refreshLinks();
 			// The result of an upload changes no booking.
 			if (found && (!quiet || Date.now() - bankAt >= LATER)) await refreshBank();
 		}
 
 		function plan() {
 			clearTimeout(timer);
-			const waits = data?.connection?.state === "active" && data.uploads.recent.some((file) => file.state === "waiting");
+			const waits = data?.connection?.state === "active" && (data.uploads.recent.some((file) => file.state === "waiting") || links?.waiting || linked());
 			const soon = waits && tries++ < SOON_TRIES;
 			// A page in the background asks again when somebody looks at it.
 			timer = setTimeout(visible, soon ? SOON : LATER);
@@ -571,6 +842,7 @@
 			company = chosen;
 			problem = null;
 			forgetBank();
+			forgetLinks();
 			tries = 0;
 			open.clear();
 			draw();
