@@ -284,6 +284,16 @@ class BillcraftController(http.Controller):
         env["billcraft.connection"]._billcraft_finish(results)
         return reply({})
 
+    @route("overview", "POST")
+    def overview(self, **_query):
+        data = body()
+        env = self._live_env(data.get("company"))
+        reader, found = data.get("reader"), data.get("overview")
+        if not isinstance(reader, str) or "overview" not in data or not (found is None or isinstance(found, dict)):
+            raise BadRequest("reader or overview is invalid.")
+        env["billcraft.connection"]._billcraft_store_overview(reader, found)
+        return reply({})
+
     @route("upload", "GET")
     def upload(self, **_query):
         env = self._live_env(query("company"))

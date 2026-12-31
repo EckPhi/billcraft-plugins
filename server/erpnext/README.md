@@ -227,6 +227,30 @@ exceptions, for example for opening invoices. The user **Administrator** always 
 To connect one, upload its PDF to BillCraft and accept it there. Then select **Link to** next to the invoice in
 BillCraft's ERP preview. This changes nothing in ERPNext.
 
+## BillCraft page
+
+The page **BillCraft** is beside **Purchase Invoice**: in the workspace **Payables** in ERPNext 15, and in the sidebar of
+**Accounts** in ERPNext 16. You can always open it at `/app/billcraft`. It shows for one company:
+
+- **What is open in BillCraft:** invoices to review, ERP records that need a decision, and open issues, with links. An
+  administrator of BillCraft turns this on with **Show open work in the ERP** on the page of the ERPNext plugin. It is off
+  by default, because everybody who can read the company's purchase invoices then sees these vendors, numbers, dates and amounts.
+- **Uploads:** people who can create purchase invoices send PDFs to BillCraft's inbox, and see the results of the last ten. This
+  needs [routing](#route-supplier-invoices-through-billcraft) or, without it, the [live connection](#live-connection) with
+  **Accept PDFs uploaded in the ERP** in BillCraft.
+- **The connection:** whether BillCraft is connected, its last contact, why it did not get the last
+  [change notification](#notify-billcraft-about-changes), and what is not set up yet.
+
+BillCraft sends the open work over the live connection, and ERPNext stores the last one. The browser only asks ERPNext, so
+it never gets a credential, and the page also opens while BillCraft is off. It then says how old the open work is.
+ERPNext deletes it after a week without contact, or if BillCraft turns it off.
+
+The page is for the roles **Accounts User**, **Accounts Manager**, **Purchase User** and **Auditor**. You can change this in
+**Role Permission for Page and Report**. It only offers companies that the person can use. People whose user permissions
+limit them to some suppliers or invoices see no open work, because BillCraft's list contains all of them. An
+administrator who does not want the link should hide it instead of deleting it, because an upgrade adds a missing one again.
+You can translate the texts of the page under **Translation**.
+
 ## Live connection
 
 BillCraft keeps a request open to ERPNext for each connected company, and ERPNext answers it as soon as an invoice, a bank
@@ -235,7 +259,7 @@ This also works with BillCraft's desktop app, because ERPNext never calls BillCr
 [service account](#service-account) needs **Read** and **Write** for **BillCraft Connection**. Add them if you created the
 role before this version. Do not give them to people, because they could then take changes away from BillCraft.
 
-It needs version 0.4.0 of the plugin in BillCraft. BillCraft asks to approve its new requests once after the update.
+It needs version 0.5.0 of the plugin for the open work on the [BillCraft page](#billcraft-page), and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
 The plugin's page in BillCraft shows whether the connection works. **Check Connection** in **BillCraft Routing** shows the same in ERPNext.
 
 - **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example

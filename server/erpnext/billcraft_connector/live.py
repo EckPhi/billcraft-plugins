@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import frappe
 
-from billcraft_connector import client
+from billcraft_connector import client, overview
 from billcraft_connector.errors import Refused
 
 CONNECTION = "BillCraft Connection"
@@ -32,6 +32,7 @@ MAX_AGE = 7 * 24 * 3600
 MAX_ROWS = 10_000
 # After this many failures, a change is no longer sent as a notification.
 ATTEMPTS = 5
+NO_OVERVIEW = {"overview": None, "overview_at": 0}
 
 
 def state(company):
@@ -66,6 +67,37 @@ def describe_state(company):
         if found and found.seen else None,
         "uploads": accepts(company, client.UPLOAD_REQUEST),
     }  # fmt: skip
+
+
+def describe_page(company):
+    """The connection and the open work, for everybody who can read the supplier invoices."""
+    found = frappe.db.get_value(
+        CONNECTION, {"company": company}, ["epoch", "seen", "overview", "overview_at"], as_dict=True) or frappe._dict()
+    return {
+        "connection": {
+            "state": "active" if is_active(company) else "away" if found.seen else "never",
+            "seen": overview.moment(found.seen),
+            "uploads": takes_uploads(company),
+        },
+        "overview": overview.describe(found.overview, found.overview_at),
+    }
+
+
+def takes_uploads(company):
+    """Whether a BillCraft fetches uploads. It can be away, because files also wait after its list has ended."""
+    return accepts(company, client.UPLOAD_REQUEST)
+
+
+def store_overview(company, reader, found):
+    """Replace what is open in BillCraft. None deletes it."""
+    if not lock(company) or state(company).reader != reader:
+        raise Refused(409, "This BillCraft does not read the changes of this company.")
+    try:
+        content = None if found is None else overview.clean(found)
+    except ValueError:
+        raise Refused(400, "overview is invalid.")
+    values = {"overview": content, "overview_at": time.time()}
+    frappe.db.set_value(CONNECTION, {"company": company}, values, update_modified=False)
 
 
 def ask(company, kind, reference):
@@ -163,6 +195,9 @@ def start(company, reader, position, accepted, turn):
     else:
         # BillCraft reads everything after this answer, so the changes until now are no longer needed.
         values.update(epoch=frappe.generate_hash(length=12), handed=0, confirmed=0, turn=None)
+        if found.reader != reader:
+            # This can be another BillCraft. It sends its own open work, or cannot.
+            values.update(NO_OVERVIEW)
         if not found.epoch:
             values["again_at"] = time.time() + OVERLAP
         elif again:
@@ -266,5 +301,6 @@ def tidy():
                 # The others are still sent as notifications.
                 changes["attempts"] = [">=", ATTEMPTS]
             remove(changes)
-            frappe.db.set_value(CONNECTION, {"company": company}, "epoch", None, update_modified=False)
+            frappe.db.set_value(
+                CONNECTION, {"company": company}, {"epoch": None, **NO_OVERVIEW}, update_modified=False)
         frappe.db.commit()

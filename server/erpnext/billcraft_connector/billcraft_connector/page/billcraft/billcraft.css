@@ -1,0 +1,84 @@
+/* The BillCraft page. The ERPNext app and the Odoo module contain the same copy of this file. The colors follow the
+   text color of the ERP, so they also fit its dark mode. */
+.billcraft-page {
+	--bc-line: color-mix(in srgb, currentColor 16%, transparent);
+	--bc-soft: color-mix(in srgb, currentColor 5%, transparent);
+	--bc-muted: color-mix(in srgb, currentColor 68%, transparent);
+	max-width: 1180px;
+	margin: 0 auto;
+	padding: 16px;
+	font-size: 14px;
+	line-height: 1.45;
+}
+.billcraft-page p, .billcraft-page h2, .billcraft-page ul { margin: 0; padding: 0; }
+.billcraft-page a { color: inherit; text-decoration: underline; text-decoration-color: var(--bc-line); text-underline-offset: 3px; }
+.billcraft-page a:hover { text-decoration-color: currentColor; }
+.billcraft-page :is(a, button, select, label):is(:focus-visible, :has(input:focus-visible)) { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 6px; }
+.billcraft-page .bc-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.billcraft-page .bc-top, .billcraft-page .bc-notes { display: grid; gap: 8px; margin-bottom: 8px; }
+.billcraft-page .bc-notes { margin-bottom: 16px; }
+.billcraft-page .bc-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.billcraft-page .bc-state { font-weight: 600; font-size: 15px; }
+.billcraft-page .bc-state::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-inline-end: 8px; border-radius: 50%; background: var(--bc-tone); }
+.billcraft-page .bc-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.billcraft-page .bc-company { display: flex; gap: 8px; align-items: center; margin: 0; font-weight: 400; color: var(--bc-muted); }
+.billcraft-page .bc-company select { min-height: 34px; max-width: 260px; padding: 4px 8px; border: 1px solid var(--bc-line); border-radius: 6px; background: Canvas; color: CanvasText; appearance: auto; }
+
+.billcraft-page .bc-good { --bc-tone: #2e8b57; }
+.billcraft-page .bc-warn { --bc-tone: #c77d0a; }
+.billcraft-page .bc-bad { --bc-tone: #cf3a3a; }
+
+.billcraft-page .bc-columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.billcraft-page .bc-work, .billcraft-page .bc-side { display: grid; gap: 16px; }
+.billcraft-page .bc-recent:empty { display: none; }
+.billcraft-page .bc-card { border: 1px solid var(--bc-line); border-radius: 10px; overflow: hidden; }
+.billcraft-page .bc-card > header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; padding: 12px 14px; }
+.billcraft-page .bc-card > .bc-note { padding: 0 14px 14px; }
+.billcraft-page h2 { font-size: 15px; font-weight: 600; line-height: 1.4; }
+.billcraft-page .bc-count { margin-inline-start: 4px; padding: 1px 8px; border-radius: 10px; background: var(--bc-soft); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.billcraft-page .bc-note { color: var(--bc-muted); }
+.billcraft-page .bc-note.bc-bad, .billcraft-page .bc-note.bc-warn { padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bc-tone) 12%, transparent); color: inherit; }
+
+.billcraft-page .bc-list { list-style: none; }
+.billcraft-page .bc-row { display: block; padding: 9px 14px; border-top: 1px solid var(--bc-line); }
+.billcraft-page a.bc-row { text-decoration: none; }
+.billcraft-page a.bc-row:hover { background: var(--bc-soft); }
+.billcraft-page a.bc-row:focus-visible { outline-offset: -2px; }
+.billcraft-page .bc-cells { display: flex; gap: 4px 12px; align-items: center; }
+.billcraft-page .bc-main { flex: 1; min-width: 0; }
+.billcraft-page .bc-title { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.billcraft-page .bc-detail { display: block; color: var(--bc-muted); font-size: 13px; overflow-wrap: anywhere; }
+.billcraft-page .bc-end { text-align: end; white-space: nowrap; }
+.billcraft-page .bc-amount { font-variant-numeric: tabular-nums; }
+.billcraft-page .bc-chip { flex: none; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--bc-tone) 14%, transparent); color: color-mix(in srgb, var(--bc-tone) 55%, currentColor); font-size: 12px; font-weight: 500; }
+
+.billcraft-page .bc-button, .billcraft-page .bc-link { min-height: 34px; margin: 0; font-size: 14px; cursor: pointer; }
+.billcraft-page .bc-button { display: inline-flex; align-items: center; padding: 4px 14px; border: 1px solid var(--bc-line); border-radius: 8px; background: none; font-weight: 500; text-decoration: none; }
+.billcraft-page .bc-button:hover { background: var(--bc-soft); }
+.billcraft-page .bc-primary, .billcraft-page .bc-primary:hover { border-color: transparent; background: var(--bc-accent, #2f6f4f); color: var(--bc-on-accent, #fff); }
+.billcraft-page .bc-primary { position: relative; overflow: hidden; }
+.billcraft-page .bc-primary input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 0; cursor: pointer; }
+.billcraft-page .bc-link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.billcraft-page .bc-link[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.billcraft-page .bc-more { width: 100%; padding: 8px 14px; border-top: 1px solid var(--bc-line); text-align: start; }
+.billcraft-page .bc-drop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 14px 14px; padding: 16px; border: 1.5px dashed var(--bc-line); border-radius: 8px; }
+.billcraft-page .bc-over { border-color: currentColor; background: var(--bc-soft); }
+.billcraft-page .bc-side .bc-cells { flex-wrap: wrap; }
+.billcraft-page .bc-side .bc-main { flex-basis: 100%; }
+.billcraft-page .bc-side .bc-end { order: 1; margin-inline-start: auto; }
+
+@media (max-width: 900px) {
+	.billcraft-page { padding: 12px; }
+	.billcraft-page .bc-columns { grid-template-columns: minmax(0, 1fr); }
+	.billcraft-page .bc-side { order: -1; }
+	.billcraft-page .bc-button, .billcraft-page .bc-link, .billcraft-page .bc-company select { min-height: 42px; }
+}
+@media (max-width: 520px) {
+	.billcraft-page .bc-work .bc-cells { flex-wrap: wrap; }
+	.billcraft-page .bc-work .bc-main { flex-basis: 60%; }
+	.billcraft-page .bc-work .bc-chip { order: 3; }
+	.billcraft-page .bc-company, .billcraft-page .bc-company select { width: 100%; max-width: none; }
+	.billcraft-page .bc-actions { width: 100%; }
+}

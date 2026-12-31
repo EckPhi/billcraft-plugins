@@ -7,12 +7,12 @@ that commits late cannot end up behind a position that BillCraft has already con
 import time
 import uuid
 
-from werkzeug.exceptions import Conflict
+from werkzeug.exceptions import BadRequest, Conflict
 
 from odoo import api, fields, models
 from odoo.tools import config
 
-from .. import client
+from .. import client, overview
 
 # Web servers commonly end a request after 30 seconds or more.
 MAX_WAIT = 25
@@ -30,6 +30,7 @@ MAX_AGE = 7 * 24 * 3600
 MAX_ROWS = 10_000
 # After this many failures, a change is no longer sent as a notification.
 ATTEMPTS = 5
+NO_OVERVIEW = {"overview": False, "overview_at": 0}
 
 
 def batch(position, periods=(), bills=(), requests=(), reset=False):
@@ -57,6 +58,10 @@ class BillcraftConnection(models.Model):
     seen = fields.Float("Last Contact", readonly=True, digits=(16, 3))
     again_at = fields.Float("Read Everything Again At", readonly=True, digits=(16, 3))
 
+    # What is open in BillCraft, for the page. Loaded only when needed, because waiting requests read the others often.
+    overview = fields.Text("Open Work", readonly=True, prefetch=False)
+    overview_at = fields.Float("Open Work Received", readonly=True, digits=(16, 3))
+
     _company_unique = models.Constraint("UNIQUE(company_id)", "The company already has a connection.")
 
     @api.model
@@ -68,6 +73,24 @@ class BillcraftConnection(models.Model):
 
     def _billcraft_accepts(self, kind):
         return kind in (self.accepts or "").split()
+
+    def _billcraft_takes_uploads(self):
+        """Whether a BillCraft fetches uploads. It can be away, because files also wait after its list has ended."""
+        return self._billcraft_accepts(client.UPLOAD_REQUEST)
+
+    @api.model
+    def _billcraft_store_overview(self, reader, found):
+        """Replaces what is open in BillCraft. None deletes it."""
+        connection = self._billcraft_of(self.env.company)
+        if connection:
+            connection._billcraft_lock()
+        if not connection or connection.reader != reader:
+            raise Conflict("This BillCraft does not read the changes of this company.")
+        try:
+            content = found is not None and overview.clean(found)
+        except ValueError:
+            raise BadRequest("overview is invalid.")
+        connection.write({"overview": content, "overview_at": time.time()})
 
     @api.model
     def _billcraft_limit(self):
@@ -151,6 +174,9 @@ class BillcraftConnection(models.Model):
         else:
             # BillCraft reads everything after this answer, so the changes until now are no longer needed.
             values.update(turn=False, epoch=uuid.uuid4().hex[:12], handed=0, confirmed=0)
+            if connection.reader != reader:
+                # This can be another BillCraft. It sends its own open work, or cannot.
+                values.update(NO_OVERVIEW)
             done = rows.filtered(lambda row: not row.kind)
             lost = rows.filtered("position") - done
             if again:
@@ -227,7 +253,7 @@ class BillcraftConnection(models.Model):
                     # The others are still sent as notifications.
                     rows = rows.filtered(lambda row: row.attempts >= ATTEMPTS)
                 rows.unlink()
-                connection.epoch = False
+                connection.write({"epoch": False, **NO_OVERVIEW})
                 self.env.transaction.invalidate_ormcache()
         self._billcraft_restart()
 

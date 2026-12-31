@@ -39,6 +39,8 @@ class Proxy:
         self.requests = []
         # Seconds to wait before losing the first successful reply of a path, and the replies lost so far.
         self.lose, self.lost = {}, {}
+        # The last body that the ERP has accepted at each path.
+        self.accepted = {}
         proxy, opener = self, build_opener(ProxyHandler({}), erp_server.NoRedirect)
 
         class Handler(BaseHTTPRequestHandler):
@@ -58,6 +60,8 @@ class Proxy:
                 except HTTPError as error:
                     with error:
                         status, reply, kind = error.code, error.read(), "application/json"
+                if status == 200:
+                    proxy.accepted[path] = body
                 # After an error the ERP has stored nothing, so BillCraft gets that reply.
                 if status == 200 and path in proxy.lose:
                     proxy.lost[path] = json.loads(reply)
@@ -257,6 +261,22 @@ class Transfer:
         [document] = [doc for doc in self.call("GET", "/api/documents") if doc["pdf_sha256"] == digest]
         check("result in the ERP", found, {"accepted": True, "document": document["id"]})
         check("uploaded invoice", document["status"], "pending")
+        self.open_work(document["id"])
+
+    def open_work(self, document):
+        """The ERP learns that there is no open work to show, and gets it once somebody turns it on."""
+        def shown():
+            return json.loads(self.proxy.accepted.get(self.paths["send_overview"], b"{}"))
+
+        self.wait("/api/erp-connection", lambda _found: shown().get("overview", 0) is None)
+        self.call("PUT", "/api/erp-connection/overview", {
+            "revision": self.revision(), "enabled": True, "address": "https://billcraft.example.com"})
+        self.wait("/api/erp-connection", lambda found: found["connection"]["live"]["overview"]["delivery"]["condition"] == "sent"
+                  if found["connection"]["live"]["overview"]["delivery"] else False)
+        inbox = next(section for section in shown()["overview"]["sections"] if section["id"] == "inbox")
+        # The ERP can also have sent files of an earlier run.
+        check("open work in the ERP", (inbox["count"], document in [entry["id"] for entry in inbox["entries"]]),
+              (len(inbox["entries"]), True))
 
 
 def run(transfer):

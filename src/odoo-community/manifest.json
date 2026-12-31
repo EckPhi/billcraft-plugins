@@ -1,7 +1,7 @@
 {
   "id": "odoo-community",
   "name": "Odoo Community",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Creates draft vendor bills and credit notes in Odoo Community 20.0. Needs the BillCraft module in Odoo.",
   "homepage": "https://github.com/EckPhi/billcraft-plugins/tree/main/server/odoo-community",
   "minBillCraftVersion": "2.14.0",
@@ -26,6 +26,7 @@
     {"name": "coverage", "operation": "coverage", "method": "GET", "path": "/billcraft/v1/coverage", "queryFields": ["company", "account", "from", "through"]},
     {"name": "read_changes", "operation": "read_changes", "method": "POST", "path": "/billcraft/v1/changes"},
     {"name": "read_upload", "operation": "read_upload", "method": "GET", "path": "/billcraft/v1/upload", "queryFields": ["company", "request"]},
-    {"name": "answer_requests", "operation": "answer_requests", "method": "POST", "path": "/billcraft/v1/results"}
+    {"name": "answer_requests", "operation": "answer_requests", "method": "POST", "path": "/billcraft/v1/results"},
+    {"name": "send_overview", "operation": "send_overview", "method": "POST", "path": "/billcraft/v1/overview"}
   ]
 }

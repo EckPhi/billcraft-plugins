@@ -6,6 +6,7 @@ required_apps = ["erpnext"]
 
 after_install = "billcraft_connector.install.prepare"
 after_migrate = "billcraft_connector.install.prepare"
+before_uninstall = "billcraft_connector.install.remove_from_menu"
 
 doc_events = {
     ("Supplier", "Cost Center", "Bank Account"): {

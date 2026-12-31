@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 pub type Exchanged = Result<String, String>;
 
 /// The endpoint names that a plugin's manifest declares.
-const OPERATIONS: [&str; 16] = [
+const OPERATIONS: [&str; 17] = [
     "health",
     "upsert_invoice",
     "upsert_credit_note",
@@ -32,6 +32,7 @@ const OPERATIONS: [&str; 16] = [
     "read_changes",
     "read_upload",
     "answer_requests",
+    "send_overview",
 ];
 
 /// Exports the Wasm entry points of a financial integration.
@@ -279,6 +280,12 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
         }
         "answer_requests" => {
             let body = json!({"company": company, "results": input["results"]});
+            exchange(&mut call, operation, None, Some(body)).map(|_| Value::Null)
+        }
+        "send_overview" => {
+            let body = json!({
+                "company": company, "reader": input["reader"], "overview": input["overview"],
+            });
             exchange(&mut call, operation, None, Some(body)).map(|_| Value::Null)
         }
         _ => Err(Failure::Unsupported),
@@ -886,5 +893,22 @@ mod tests {
         assert_eq!(reply, data("answer_requests", Value::Null));
         let body: Value = serde_json::from_str(sent[0]["body"].as_str().unwrap()).unwrap();
         assert_eq!(body, json!({"company": "ACME", "results": results}));
+
+        let overview = json!({"version": 1, "made_at": "2026-12-31T10:00:00Z", "sections": []});
+        for overview in [overview, Value::Null] {
+            let input = json!({"reader": "r", "overview": overview});
+            let (reply, sent) = ask(
+                json!({"operation": "send_overview", "input": input}),
+                Value::Null,
+                &[ok(json!({}))],
+            );
+            assert_eq!(reply, data("send_overview", Value::Null));
+            assert_eq!(sent[0]["endpoint"], "send_overview");
+            let body: Value = serde_json::from_str(sent[0]["body"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                body,
+                json!({"company": "ACME", "reader": "r", "overview": overview})
+            );
+        }
     }
 }

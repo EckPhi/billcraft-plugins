@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_page" model="ir.actions.client">
+        <field name="name">BillCraft</field>
+        <field name="tag">billcraft_connector.page</field>
+        <field name="path">billcraft</field>
+    </record>
+
+    <menuitem id="menu_page" action="action_page" parent="account.menu_finance_payables" sequence="85"
+              groups="account.group_account_invoice,account.group_account_readonly"/>
+</odoo>

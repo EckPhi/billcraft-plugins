@@ -522,6 +522,25 @@ class LiveTests(ServerTests):
         self.refused({409}, "read_changes", body=self.ask(position, reader=new("reader")))
         self.assertFalse(self.poll(position)["reset"])
 
+    def test_open_work_comes_from_the_reader(self):
+        self.connect()
+        entry = {"id": "1", "kind": "review", "title": "Example", "invoice_number": "R-1", "invoice_date": "2026-12-01",
+                 "month": None, "amount": {"amount": "1.00", "currency": "EUR", "scale": 2}, "due": None,
+                 "url": "https://billcraft.example.com/#/open/x/inbox/1"}
+        found = {"version": 1, "made_at": "2026-12-31T10:00:00Z", "sections": [
+            {"id": "inbox", "count": 1, "url": None, "entries": [entry]},
+            {"id": "later", "count": 1, "url": None, "entries": [{**entry, "kind": "later", "later": True}]}]}
+        body = {"company": SETTINGS["company"], "reader": self.READER, "overview": found}
+        self.ok("send_overview", body=body)
+        self.ok("send_overview", body={**body, "overview": None})
+        self.refused({409}, "send_overview", body={**body, "reader": new("reader")})
+        unsafe = {**found, "sections": [{**found["sections"][0], "url": "javascript:alert(1)"}]}
+        for changes in ({"overview": 1}, {"overview": {**found, "version": 2}}, {"overview": unsafe}, {"reader": None}):
+            self.refused({400}, "send_overview", body={**body, **changes})
+        self.refused({400}, "send_overview", body={"company": SETTINGS["company"], "reader": self.READER})
+        self.refused({403}, "send_overview", body={**body, "company": SETTINGS["other_company"]})
+        self.refused({403}, "send_overview", body=body, authorization=SETTINGS["readonly_authorization"])
+
     def test_live_requests_are_checked(self):
         self.connect()
         for company in [SETTINGS["other_company"], "no-such-company", 1, None]:

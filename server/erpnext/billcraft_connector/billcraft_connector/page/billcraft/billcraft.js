@@ -1,0 +1,53 @@
+{% include "billcraft_connector/billcraft_connector/page/billcraft/shared.js" %}
+
+frappe.pages["billcraft"].on_page_load = (wrapper) => {
+	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("BillCraft"), single_column: true });
+	const METHOD = "/api/method/billcraft_connector.";
+
+	async function call(method, { query, form } = {}) {
+		let response, reply;
+		try {
+			response = await fetch(METHOD + method + (query ? `?${new URLSearchParams(query)}` : ""), {
+				method: form ? "POST" : "GET",
+				headers: { "X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json" },
+				body: form,
+			});
+			reply = await response.json();
+		} catch {
+			// The page has its own text for an interrupted connection.
+			throw new Error();
+		}
+		if (response.ok) return reply.message;
+		const messages = JSON.parse(reply._server_messages || "[]").map((text) => JSON.parse(text).message);
+		// ERPNext can format its messages.
+		const text = new DOMParser().parseFromString(messages.join(" "), "text/html").body.textContent;
+		const error = new Error(text || (response.status === 403 ? __("You cannot see supplier invoices of this company.") : __("ERPNext refused the request.")));
+		error.refused = response.status === 403;
+		throw error;
+	}
+
+	const form = (values) => {
+		const data = new FormData();
+		for (const [name, value] of Object.entries(values)) data.append(name, ...[value].flat());
+		return data;
+	};
+	const uploaded = ({ name, status, reason }) => ({
+		id: name, text: reason,
+		state: { "Not Sent": "waiting", Accepted: "accepted", "Already in BillCraft": "duplicate" }[status] || "failed",
+	});
+
+	page.main[0].style.setProperty("--bc-accent", "var(--btn-primary, #171717)");
+	page.main[0].style.setProperty("--bc-on-accent", "var(--neutral, #fff)");
+	wrapper.billcraft = window.billcraftPage.mount(page.main[0], {
+		erp: "ERPNext",
+		locale: (frappe.boot.lang || "en").replace("_", "-"),
+		_t: (text) => __(text),
+		load: (company) => call("page.state", { query: company ? { company } : {} }),
+		upload: async (company, file) => uploaded(await call("uploads.upload", { form: form({ company, file: [file, file.name] }) })),
+		retry: async (name) => uploaded(await call("uploads.retry", { form: form({ name }) })),
+		uploadLink: (name) => frappe.utils.get_form_link("BillCraft Upload", name),
+	});
+};
+
+// ERPNext keeps the page when somebody goes elsewhere, so it asks again after a return.
+frappe.pages["billcraft"].on_page_show = (wrapper) => wrapper.billcraft?.refresh();
