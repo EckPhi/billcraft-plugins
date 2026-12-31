@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generation": 17,
+  "generation": 18,
   "plugins": [
     {
       "id": "billcraft-azure-ocr",
@@ -122,6 +122,15 @@
       "id": "billcraft-paperless",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.1.2",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-paperless-v1.1.2/billcraft-paperless.zip",
+          "sha256": "e84be67ee70f9fef9673447915dc7fb0b76743b9ded24c1ed04fe122f6ed6b06",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.1.1",
           "minBillCraftVersion": "2.8.0",
@@ -370,6 +379,13 @@
       "id": "gogreenenergy",
       "kind": "invoice-collector",
       "releases": [
+        {
+          "version": "0.1.4",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/gogreenenergy-v0.1.4/gogreenenergy.json",
+          "sha256": "21cce264d032672ae311f669d9a1c0cd6ea1b049f2334b80e5d5d305031643e0"
+        },
         {
           "version": "0.1.3",
           "minBillCraftVersion": "2.8.0",
