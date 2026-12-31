@@ -12,6 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -431,15 +432,135 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(tag["id"], SETTINGS["tag"])
 
 
+class LiveTests(ServerTests):
+    """The live connection. The module reserves it for one reader, so all tests are the same one."""
+    READER = new("reader")
+
+    @classmethod
+    def setUpClass(cls):
+        # Another reader can have used this ERP right before, for example in an earlier run.
+        for _ in range(35):
+            body = {"company": SETTINGS["company"], "reader": cls.READER, "position": None, "wait": 0, "accepts": []}
+            if send("read_changes", body=body)[0] != 409:
+                break
+            time.sleep(2)
+
+    def ask(self, position, wait=0, accepts=(), **changes):
+        return {"company": SETTINGS["company"], "reader": self.READER, "position": position, "wait": wait,
+                "accepts": list(accepts), **changes}
+
+    def poll(self, position, wait=0, accepts=()):
+        return self.ok("read_changes", body=self.ask(position, wait, accepts))
+
+    def connect(self):
+        """Read everything that other tests have left."""
+        found = self.poll(None)
+        self.assertEqual((found["reset"], found["bank_periods"], found["invoices"], found["requests"]),
+                         (True, [], [], []))
+        position = found["position"]
+        while (found := self.poll(position))["position"] != position:
+            position = found["position"]
+        return position
+
+    def test_a_waiting_request_ends_with_the_change(self):
+        _, invoice = self.create()
+        position = self.connect()
+        with ThreadPoolExecutor() as pool:
+            waiting = pool.submit(lambda: (self.poll(position, 25), time.monotonic()))
+            time.sleep(2)
+            self.assertFalse(waiting.done())
+            self.accountant("edit", invoice["id"], "2026-12-28")
+            edited = time.monotonic()
+            found, answered = waiting.result()
+        self.assertLess(answered - edited, 3)
+        self.assertEqual((found["reset"], found["invoices"]), (False, [invoice["id"]]))
+        # The answer got lost, so BillCraft asks with the old position.
+        again = self.poll(position)
+        self.assertEqual(again["invoices"], [invoice["id"]])
+        self.assertEqual(self.poll(again["position"])["invoices"], [])
+
+    def test_a_match_names_the_month_of_the_booking(self):
+        _, invoice = self.create()
+        self.accountant("post", invoice["id"])
+        position = self.connect()
+        result = subprocess.run([*SETTINGS["bank_payment_command"], invoice["id"], "2026-12-11"], check=True,
+                                stdout=subprocess.PIPE, text=True).stdout
+        booked = json.loads(result.splitlines()[-1])
+        found = self.poll(position)
+        self.assertEqual(found["bank_periods"], [
+            {"bank_account": booked["account"], "from": "2026-12-11", "through": "2026-12-11"}])
+        self.assertIn(invoice["id"], found["invoices"])
+
+    def test_a_request_without_a_change_ends_in_time(self):
+        position, start = self.connect(), time.monotonic()
+        found = self.poll(position, 3)
+        self.assertGreater(time.monotonic() - start, 2.5)
+        self.assertLess(time.monotonic() - start, 6)
+        self.assertEqual(found, {"position": position, "reset": False, "bank_periods": [], "invoices": [],
+                                 "requests": []})
+
+    def test_a_new_request_ends_the_older_one(self):
+        position = self.connect()
+        with ThreadPoolExecutor() as pool:
+            waiting = pool.submit(lambda: (self.poll(position, 25), time.monotonic()))
+            time.sleep(1.5)
+            start = time.monotonic()
+            self.poll(position)
+            found, ended = waiting.result()
+        self.assertLess(ended - start, 4)
+        self.assertEqual(found["position"], position)
+
+    def test_an_unknown_position_starts_again(self):
+        position = self.connect()
+        for unknown in ("", "x", "x:1", position + "1", position.replace(":", ":-"), None):
+            self.assertTrue(self.poll(unknown)["reset"], unknown)
+        # The other positions belong to an older list now.
+        self.assertTrue(self.poll(position)["reset"])
+
+    def test_a_second_billcraft_is_refused(self):
+        position = self.connect()
+        self.refused({409}, "read_changes", body=self.ask(position, reader=new("reader")))
+        self.assertFalse(self.poll(position)["reset"])
+
+    def test_live_requests_are_checked(self):
+        self.connect()
+        for company in [SETTINGS["other_company"], "no-such-company", 1, None]:
+            self.refused({403}, "read_changes", body=self.ask(None, company=company))
+            self.refused({403}, "answer_requests", body={"company": company, "results": []})
+        for authorization, statuses in ((SETTINGS["readonly_authorization"], {403}), ("", {401, 403})):
+            self.refused(statuses, "read_changes", body=self.ask(None), authorization=authorization)
+            self.refused(statuses, "read_upload", {"company": SETTINGS["company"], "request": "x"},
+                         authorization=authorization)
+        for changes in ({"reader": ""}, {"reader": None}, {"position": 1}, {"wait": -1}, {"wait": "1"}, {"wait": True},
+                        {"accepts": "upload"}, {"accepts": ["'"]}):
+            self.refused({400}, "read_changes", body={**self.ask(None), **changes})
+        result = {"request": "1", "outcome": "done", "document": None, "reason": None}
+        for results in (None, [None], [{**result, "request": 1}], [{**result, "outcome": None}],
+                        [{**result, "document": 1}]):
+            self.refused({400}, "answer_requests", body={"company": SETTINGS["company"], "results": results})
+        # BillCraft repeats a result if the answer got lost. By then, the request can be gone.
+        for request in ("1", "no-such-request"):
+            self.ok("answer_requests", body={"company": SETTINGS["company"], "results": [{**result, "request": request}]})
+            # Not a 404, which means that the module is missing.
+            self.refused({409}, "read_upload", {"company": SETTINGS["company"], "request": request})
+
+
+# Only its helpers are inherited.
+for name in dir(ServerTests):
+    if name.startswith("test_"):
+        setattr(LiveTests, name, None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", help="plugin ID, whose manifest declares the endpoints")
     parser.add_argument("settings", type=Path, help="file written by the module's start script")
+    parser.add_argument("tests", nargs="*", help="only these, for example LiveTests or ServerTests.test_health")
     args = parser.parse_args()
     manifest = json.loads((ROOT / "src" / args.plugin / "manifest.json").read_text())
     ENDPOINTS.update((endpoint["name"], endpoint) for endpoint in manifest["endpoints"])
     SETTINGS.update(json.loads(args.settings.read_text()))
-    unittest.main(argv=["test-erp-server"], verbosity=2)
+    unittest.main(argv=["test-erp-server", *args.tests], verbosity=2)
 
 
 if __name__ == "__main__":

@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Simultaneous requests over HTTP, each in its own database transaction.
 
-Usage: test_concurrency.py <settings.json written by start.sh>
+Usage: test_concurrency.py <settings.json written by start.sh> [LiveTests]
+
+With `--workers=3` in ODOO_SERVER_OPTIONS of start.sh, LiveTests also covers Odoo with worker processes.
 """
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 from threading import Barrier
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -120,5 +124,74 @@ class ConcurrencyTests(unittest.TestCase):
         self.assertEqual((bill["invoice_number"], len(bill["attachments"])), (update["invoice_number"], 1))
 
 
+def sql(text):
+    return subprocess.run(SETTINGS["sql_command"], input=text, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def change(bill, before=""):
+    """A change of a bill, in a transaction of its own."""
+    sql(f"BEGIN; INSERT INTO billcraft_change (company_id, bill_number, journal_number, attempts, position)"
+        f" VALUES ({COMPANY}, {bill}, 0, 0, 0); {before} COMMIT;")
+
+
+class LiveTests(unittest.TestCase):
+    def setUp(self):
+        sql("DELETE FROM billcraft_connection; DELETE FROM billcraft_change;")
+
+    tearDown = setUp
+
+    def poll(self, position, wait=0):
+        body = {"company": COMPANY, "reader": "test", "position": position, "wait": wait, "accepts": []}
+        status, reply = call("changes", data=json.dumps(body).encode(), Content_Type="application/json")
+        self.assertEqual(status, 200, reply)
+        return reply
+
+    def test_a_late_commit_is_not_skipped(self):
+        position = self.poll(None)["position"]
+        with ThreadPoolExecutor() as pool:
+            slow = pool.submit(change, 1, "SELECT pg_sleep(4);")
+            time.sleep(1.5)
+            change(2)
+            first = self.poll(position)
+            self.assertEqual(first["invoices"], ["2"])
+            slow.result()
+        second = self.poll(first["position"])
+        self.assertEqual(second["invoices"], ["1"])
+        self.assertEqual(self.poll(second["position"])["invoices"], [])
+
+    def test_simultaneous_changes_all_arrive(self):
+        position, found = self.poll(None)["position"], []
+        with ThreadPoolExecutor(6) as pool:
+            changes = [pool.submit(change, number) for number in range(1, 31)]
+            while True:
+                finished = all(change.done() for change in changes)
+                batch = self.poll(position)
+                position = batch["position"]
+                found += batch["invoices"]
+                if finished and not batch["invoices"]:
+                    break
+        self.assertCountEqual(found, [str(number) for number in range(1, 31)])
+
+    def test_a_waiting_request_leaves_room_for_people(self):
+        position = self.poll(None)["position"]
+
+        def ping(_):
+            started = time.monotonic()
+            urlopen(f"{SETTINGS['base_url']}/web/login", timeout=60).close()
+            return time.monotonic() - started
+
+        with ThreadPoolExecutor(20) as pool:
+            started = time.monotonic()
+            waiting = pool.submit(lambda: (self.poll(position, 8), time.monotonic() - started))
+            time.sleep(2)
+            for _ in range(5):
+                # No transaction stays open meanwhile.
+                longest = sql("SELECT coalesce(max(extract(epoch FROM now() - xact_start)), 0) FROM pg_stat_activity"
+                              " WHERE datname = 'billcraft' AND pid != pg_backend_pid()")
+                self.assertLess(float(longest), 1)
+            self.assertLess(max(pool.map(ping, range(30))), 5)
+            self.assertGreater(waiting.result()[1], 7)
+
+
 if __name__ == "__main__":
-    unittest.main(argv=sys.argv[:1], verbosity=2)
+    unittest.main(argv=[sys.argv[0], *sys.argv[2:]], verbosity=2)

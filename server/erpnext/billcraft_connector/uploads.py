@@ -6,7 +6,7 @@ import frappe
 from frappe import _
 from frappe.utils import now
 
-from billcraft_connector import client, purchase_invoices, routing
+from billcraft_connector import client, live, purchase_invoices, routing
 from billcraft_connector.errors import Refused
 
 UPLOAD = "BillCraft Upload"
@@ -32,6 +32,9 @@ def result_text(state, reason):
         client.ADDRESS: _("There is no BillCraft server at the configured address. Ask an administrator to correct it."),
         client.TOO_LARGE: _("The file is too large for BillCraft or its web server."),
         client.REJECTED: _("BillCraft did not accept this file. Only PDFs are possible."),
+        client.NOT_ALLOWED: _("BillCraft does not accept uploads from ERPNext. Ask an administrator to allow them on the page of the ERPNext plugin in BillCraft, and try again."),
+        client.MISSING: _("The file is missing or has changed. Upload it again."),
+        client.UNSUPPORTED: _("This version of BillCraft cannot fetch uploads. Update it, and try again."),
     }[reason]
 
 
@@ -40,7 +43,7 @@ def check_access(company):
     frappe.has_permission(routing.INVOICE, "create", throw=True)
     if not isinstance(company, str) or company not in frappe.get_list("Company", {"name": company}, pluck="name"):
         frappe.throw(_("You cannot use this company."), frappe.PermissionError)
-    if not routing.address_for(company):
+    if not routing.is_routed(company):
         frappe.throw(_("This company does not send its supplier invoices to BillCraft."))
 
 
@@ -79,17 +82,64 @@ def retry(name):
     check_access(doc.company)
     if doc.status not in ("Not Sent", "Failed"):
         return summary(doc)
-    stored = frappe.db.get_value("File", {"attached_to_doctype": UPLOAD, "attached_to_name": doc.name})
-    if not stored:
-        frappe.throw(_("The file is missing."))
-    with open(frappe.get_doc("File", stored).get_full_path(), "rb") as file:
-        content = file.read()
-    if hashlib.sha256(content).hexdigest() != doc.sha256:
-        frappe.throw(_("The file has changed. Upload it again."))
+    content = stored_content(doc)
+    if content is None:
+        frappe.throw(result_text(client.FAILED, client.MISSING))
     return send(doc, content)
 
 
+def stored_content(doc):
+    """The PDF, or None if somebody has deleted or changed it."""
+    stored = frappe.db.get_value("File", {"attached_to_doctype": UPLOAD, "attached_to_name": doc.name})
+    if not stored:
+        return None
+    try:
+        with open(frappe.get_doc("File", stored).get_full_path(), "rb") as file:
+            content = file.read()
+    except FileNotFoundError:
+        return None
+    return content if hashlib.sha256(content).hexdigest() == doc.sha256 else None
+
+
+@frappe.whitelist()
+def status(name):
+    """The dialog asks for it while BillCraft fetches the file."""
+    doc = frappe.get_doc(UPLOAD, name)
+    doc.check_permission("read")
+    return summary(doc)
+
+
+def wait_for_billcraft(doc):
+    """Keep the file until BillCraft fetches it."""
+    live.ask(doc.company, client.UPLOAD_REQUEST, doc.name)
+    if not live.is_active(doc.company):
+        text = _("BillCraft is not connected right now. It fetches the file as soon as it runs.")
+    elif not live.accepts(doc.company, client.UPLOAD_REQUEST):
+        text = _("BillCraft does not accept uploads from ERPNext yet. An administrator can allow them on the page of the ERPNext plugin in BillCraft. It then fetches this file.")
+    else:
+        text = _("BillCraft fetches the file now.")
+    doc.db_set({"status": "Not Sent", "reason": text, "sent_at": now()})
+    return summary(doc)
+
+
+def describe(request):
+    """What BillCraft needs to know about a waiting upload, or None if it is no longer wanted."""
+    doc = frappe.db.get_value(UPLOAD, request.reference, ["file_name", "sha256", "status"], as_dict=True)
+    if not doc or doc.status not in ("Not Sent", "Failed"):
+        return None
+    return {"file_name": doc.file_name, "sha256": doc.sha256}
+
+
+def fetched(name, answer):
+    """BillCraft's result for a waiting upload."""
+    doc = frappe.db.exists(UPLOAD, name) and frappe.get_doc(UPLOAD, name, for_update=True)
+    if doc and doc.status in ("Not Sent", "Failed"):
+        store_result(doc, *client.result(answer))
+
+
 def send(doc, content):
+    if not routing.address_for(doc.company):
+        return wait_for_billcraft(doc)
     settings = frappe.get_doc(routing.ROUTING, {"company": doc.company})
     credential = settings.get_password("credential", raise_exception=False)
     # The file must not get lost if this request ends early. This also releases all locks.
@@ -102,10 +152,14 @@ def send(doc, content):
     frappe.db.rollback()
     doc = frappe.get_doc(UPLOAD, doc.name, for_update=True)
     if state != client.FAILED or doc.status in ("Not Sent", "Failed"):
-        doc.db_set(
-            {"status": STATUS[state], "reason": result_text(state, reason), "document": document, "sent_at": now()}
-        )
+        store_result(doc, state, reason, document)
+    if state != client.FAILED:
+        live.withdraw(client.UPLOAD_REQUEST, doc.name)
     return summary(doc)
+
+
+def store_result(doc, state, reason, document):
+    doc.db_set({"status": STATUS[state], "reason": result_text(state, reason), "document": document, "sent_at": now()})
 
 
 def summary(doc):

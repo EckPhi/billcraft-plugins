@@ -2,7 +2,7 @@
 
 A Frappe app that lets [BillCraft](https://github.com/EckPhi/billcraft) create draft Purchase Invoices
 and credit notes in ERPNext. It can also [send all supplier invoices through BillCraft](#route-supplier-invoices-through-billcraft)
-and [tell BillCraft what changed](#notify-billcraft-about-changes).
+and [tell BillCraft what changed](#live-connection).
 The [`erpnext`](../../src/erpnext) plugin calls it through the
 [ERP server protocol](../../docs/erp-server-protocol.md). It never submits an invoice, registers a
 payment or creates a bank account.
@@ -171,7 +171,11 @@ and exports. This optional setting prevents that. It applies to one company and 
    credential. The address must use HTTPS. HTTP only works for a server on the same computer.
 3. Save, select **Check Connection**, and then turn the setting on.
 
-The ERPNext server must be able to reach BillCraft, so this does not work with BillCraft's desktop app.
+The ERPNext server must be able to reach BillCraft for this. If it cannot, for example because you use BillCraft's
+desktop app, leave the address and the credential empty. BillCraft then fetches the uploads through the
+[live connection](#live-connection) as soon as it runs, and **BillCraft Upload** shows its result. Allow this first in
+BillCraft, on the page of the ERPNext plugin, with **Accept PDFs uploaded in the ERP**.
+
 To replace a credential, enter the new one and revoke the old one in BillCraft. BillCraft's portable backups
 contain no credentials, so a restored server needs a new one.
 
@@ -222,7 +226,32 @@ exceptions, for example for opening invoices. The user **Administrator** always 
 To connect one, upload its PDF to BillCraft and accept it there. Then select **Link to** next to the invoice in
 BillCraft's ERP preview. This changes nothing in ERPNext.
 
+## Live connection
+
+BillCraft keeps a request open to ERPNext for each connected company, and ERPNext answers it as soon as an invoice, a bank
+transaction or a payment changed. BillCraft then reads the change right away instead of with its next scheduled read.
+This needs no settings in ERPNext, and also works with BillCraft's desktop app, because ERPNext never calls BillCraft.
+
+It needs version 0.4.0 of the plugin in BillCraft. BillCraft asks to approve its new requests once after the update.
+The plugin's page in BillCraft shows whether the connection works. **Check Connection** in **BillCraft Routing** shows the same in ERPNext.
+
+- **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example
+  `proxy_read_timeout 60s;` in nginx, which is also its default. The timeout of Gunicorn must also be longer than 40 seconds. The default is 120.
+- **Threads:** a waiting request occupies one thread of the web server, but no database transaction. At most two wait at
+  the same time on the whole site, or one if the workers have no threads. With the usual 2 workers of 4 threads, 6 stay
+  free. Change the number with `bench --site <site> set-config -p billcraft_waiting_requests 1`. With more companies than places,
+  the others ask every ten seconds. `0` turns waiting off for all.
+- **Stored changes:** ERPNext keeps the IDs of changed records until BillCraft has confirmed them. If BillCraft does not
+  ask for a week, or more than 10,000 changes are waiting, ERPNext drops them. BillCraft reads everything again when it
+  returns.
+- **Several BillCrafts:** only one can use the live connection of a company. Another one, for example a copy, shows this
+  and continues with its scheduled reads.
+
 ## Notify BillCraft about changes
+
+You only need this if the [live connection](#live-connection) does not work, for example because a proxy ends requests
+early. While the live connection works, ERPNext sends no notifications.
+
 
 BillCraft reads purchase invoices, bank transactions and payments at regular times. That can take an hour for
 recent months, and up to a week for old ones. With this optional setting, ERPNext tells BillCraft what changed,
@@ -248,8 +277,7 @@ routing above.
   credit notes and journal entries for a purchase invoice. BillCraft ignores purchase invoices and bank accounts
   that it does not use.
 - **Requirements:** a BillCraft version with the scope `notify`. An older one is reported as a problem, and
-  everything else works as before. ERPNext must be able to reach BillCraft, so this does not work with
-  BillCraft's desktop app.
+  everything else works as before. ERPNext must be able to reach BillCraft.
 
 ## Not supported
 
@@ -266,7 +294,7 @@ reply. BillCraft does not send such requests.
 To upgrade, replace `apps/billcraft_connector`, run `bench --site <site> migrate` and restart the bench.
 
 `bench --site <site> uninstall-app billcraft_connector` removes the fields from the forms and deletes the
-request log, the BillCraft settings, waiting notifications and the list of uploads. Send failed uploads before.
+request log, the BillCraft settings, waiting changes and the list of uploads. Send failed uploads before.
 Invoices and files stay. The database columns also stay, so records have the same IDs if you install the app
 again. Disable the connection in BillCraft first, and finish all transfers.
 
@@ -282,11 +310,12 @@ python3 server/erpnext/dev/stop.py
 ```
 
 The first script checks the protocol with every ERP. The second one checks what only ERPNext can show, such
-as simultaneous edits, user permissions, rounding, the routing of invoices and notifications. Set `ERPNEXT_VERSION=v16.64.1` and
+as simultaneous edits, user permissions, rounding, the routing of invoices, the live connection and notifications. Set `ERPNEXT_VERSION=v16.64.1` and
 `MARIADB_VERSION=11.8.10` for ERPNext 16.
 
 `scripts/test-erp-transfer.py` sends invoices from BillCraft itself through the adapter to this ERP. It checks
-that a lost reply creates no second draft or file, and that BillCraft notices edits and posting. It needs the
+that a lost reply creates no second draft or file, that BillCraft notices edits and posting, and that changes and uploads
+arrive through the live connection. It needs the
 built packages and a BillCraft binary with the `package-test` feature:
 
 ```bash

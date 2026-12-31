@@ -7,6 +7,7 @@ with `--no-default-features --features package-test`. That build accepts the ERP
 certificate, so this test does not cover TLS.
 """
 import argparse
+import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import importlib
@@ -53,9 +54,10 @@ class Proxy:
                 try:
                     with opener.open(request, timeout=60) as response:
                         status, reply = response.status, response.read()
+                        kind = response.headers["Content-Type"]
                 except HTTPError as error:
                     with error:
-                        status, reply = error.code, error.read()
+                        status, reply, kind = error.code, error.read(), "application/json"
                 # After an error the ERP has stored nothing, so BillCraft gets that reply.
                 if status == 200 and path in proxy.lose:
                     proxy.lost[path] = json.loads(reply)
@@ -63,7 +65,7 @@ class Proxy:
                     self.close_connection = True
                     return
                 self.send_response(status)
-                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(reply)))
                 self.end_headers()
                 self.wfile.write(reply)
@@ -133,8 +135,13 @@ class Transfer:
             "revision": self.revision(), "subject": subject, "id": id, "target": target})
 
     def preview(self, document):
-        [row] = self.call("POST", "/api/erp-preview", {"revision": self.revision(), "ids": [document]})["invoices"]
-        return row
+        deadline = time.monotonic() + 30
+        while True:
+            [row] = self.call("POST", "/api/erp-preview", {"revision": self.revision(), "ids": [document]})["invoices"]
+            # BillCraft reads the text of a new PDF in the background, to see whether it is a credit note.
+            if "type_not_checked" not in [found["code"] for found in row["findings"]] or time.monotonic() > deadline:
+                return row
+            time.sleep(0.2)
 
     def send(self, document):
         row = self.preview(document)
@@ -200,6 +207,56 @@ class Transfer:
         # Undoing a match can leave the ERP payment in place, as it does in ERPNext.
         if retracted["doubt"] not in {"coverage", "unconfirmed"}:
             raise packages.CheckFailed(f"Unexpected payment status after retraction: {retracted['doubt']}")
+
+    def live(self):
+        return self.call("GET", "/api/erp-connection")["connection"]["live"]
+
+    def condition(self, expected):
+        self.wait("/api/erp-connection", lambda view: (
+            view["connection"]["live"]["status"] or {}).get("condition") == expected)
+
+    def from_the_erp(self, document, record):
+        """Changes and an upload reach BillCraft, which the ERP itself cannot reach."""
+        self.condition("connected")
+        path = f"/api/erp-links/{document}"
+
+        def due(date):
+            return lambda view: ("due_date", date) in [(edit["field"], edit["after"]) for edit in view["edits"]]
+
+        self.accountant("invoice_edit_command", record, "2026-12-29")
+        started = time.monotonic()
+        # Without the live connection, BillCraft would look at this record again after hours.
+        self.wait(path, due("2026-12-29"))
+        # BillCraft reads the same record at most every 30 seconds.
+        print(f"change in the ERP arrived after {time.monotonic() - started:.1f} seconds", flush=True)
+
+        # BillCraft does not get the reply with the next change, so it asks again.
+        self.proxy.lost = {}
+        self.proxy.lose = {self.paths["read_changes"]: 0}
+        self.accountant("invoice_edit_command", record, "2026-12-27")
+        self.wait(path, due("2026-12-27"))
+        check("lost replies", list(self.proxy.lost), [self.paths["read_changes"]])
+
+        number = erp_server.new("U")
+        content = erp_server.PDF + number.encode()
+        uploaded = self.accountant("upload_command", self.settings["company"], f"{number}.pdf",
+                                   base64.b64encode(content).decode(), capture=True)
+        upload = json.loads(uploaded.splitlines()[-1])["upload"]
+
+        def state():
+            return json.loads(self.accountant("upload_state_command", upload, capture=True).splitlines()[-1])
+
+        time.sleep(3)
+        check("upload that is not allowed", state(), {"accepted": False, "document": None})
+        digest = hashlib.sha256(content).hexdigest()
+        self.call("PUT", "/api/erp-connection/requests", {"revision": self.revision(), "uploads": True})
+        self.wait("/api/documents", lambda found: digest in [doc["pdf_sha256"] for doc in found])
+        deadline = time.monotonic() + 30
+        while not (found := state())["accepted"] and time.monotonic() < deadline:
+            time.sleep(0.5)
+        [document] = [doc for doc in self.call("GET", "/api/documents") if doc["pdf_sha256"] == digest]
+        check("result in the ERP", found, {"accepted": True, "document": document["id"]})
+        check("uploaded invoice", document["status"], "pending")
 
 
 def run(transfer):
@@ -282,6 +339,10 @@ def run(transfer):
     if "booked_transactions" in paths:
         transfer.bank_payment(other, posted_record)
         print("bank payment and retraction: passed", flush=True)
+
+    if "read_changes" in paths:
+        transfer.from_the_erp(document, record)
+        print("live connection: passed", flush=True)
 
 
 def main():

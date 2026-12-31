@@ -1,5 +1,6 @@
 """Tells BillCraft that something changed in Odoo, so that it does not wait for its next scheduled read."""
 import logging
+import uuid
 from datetime import timedelta
 
 from odoo import api, fields, models
@@ -20,7 +21,7 @@ class BillcraftChange(models.Model):
     """What BillCraft should read again.
 
     A row is stored in the same transaction as what it describes, so a rolled back transaction reports nothing. The
-    scheduled action sends it. BillCraft then reads the data itself through the controllers of this module.
+    scheduled action sends it, or BillCraft fetches it, see billcraft_connection.py. BillCraft then reads the data itself through the controllers of this module.
     """
     _name = "billcraft.change"
     _description = "BillCraft Change"
@@ -32,12 +33,21 @@ class BillcraftChange(models.Model):
     booking_date = fields.Date()
     bill_number = fields.Integer()
     attempts = fields.Integer()
+    # The position in the list that BillCraft reads. 0 until the row was sent.
+    position = fields.Integer()
+    # Instead of a change, something that a person asks BillCraft to do.
+    kind = fields.Char()
+    upload_id = fields.Many2one("billcraft.upload", index="btree_not_null", ondelete="cascade")
+    # Row IDs can repeat after a database was restored.
+    token = fields.Char(index="btree_not_null")
 
     @api.model
     @api.ormcache()
     def _billcraft_companies(self):
         """The companies that report their changes. Cached, because every booking asks."""
-        return frozenset(self.env["billcraft.routing"].sudo().search([("notify", "=", True)]).company_id.ids)
+        routings = self.env["billcraft.routing"].sudo().search([("notify", "=", True)])
+        connections = self.env["billcraft.connection"].sudo().search([("epoch", "!=", False)])
+        return frozenset((routings.company_id | connections.company_id).ids)
 
     @api.model
     def _billcraft_note(self, *, statements=(), bills=(), periods=()):
@@ -72,13 +82,29 @@ class BillcraftChange(models.Model):
             {"company_id": company, "journal_number": journal, "booking_date": day, "bill_number": bill}
             for company, journal, day, bill in found])
         self.env.flush_all()
-        self.env.ref("billcraft_connector.cron_notify").sudo()._trigger()
+        companies = {company for company, *_ in found}
+        if self.env["billcraft.routing"].sudo().search_count(
+                [("notify", "=", True), ("company_id", "in", list(companies))], limit=1):
+            self.env.ref("billcraft_connector.cron_notify").sudo()._trigger()
+
+    @api.model
+    def _billcraft_ask(self, upload):
+        """Queues an upload for BillCraft, unless it is already waiting."""
+        if not self.sudo().search_count([("upload_id", "=", upload.id)], limit=1):
+            self.sudo().create({"company_id": upload.company_id.id, "kind": client.UPLOAD_REQUEST,
+                                "upload_id": upload.id, "token": uuid.uuid4().hex})
+
+    def _billcraft_combine(self, limit):
+        return client.combine((
+            (row.id, str(row.journal_number), row.booking_date, str(row.bill_number) if row.bill_number else None)
+            for row in self), limit)
 
     @api.model
     def _cron_notify(self):
         self = self.sudo()  # noqa: PLW0642
+        self.env["billcraft.connection"]._billcraft_tidy()
         settings = self.env["billcraft.routing"].sudo().search([("notify", "=", True)])
-        self.search([("company_id", "not in", settings.company_id.ids)]).unlink()
+        self.search([("company_id", "not in", list(self._billcraft_companies())), ("kind", "=", False)]).unlink()
         for routing in settings:
             while self._billcraft_deliver(routing):
                 pass
@@ -91,17 +117,21 @@ class BillcraftChange(models.Model):
         self.env.invalidate_all()
         if not routing.exists().notify:
             return False
-        rows = self.search([("company_id", "=", routing.company_id.id)], limit=ROWS)
+        rows = self.search([("company_id", "=", routing.company_id.id), ("kind", "=", False),
+                            ("attempts", "<", ATTEMPTS)], limit=ROWS)
         if not rows:
             return False
         cron = self.env.ref("billcraft_connector.cron_notify").sudo()
         now = fields.Datetime.now()
+        connection = self.env["billcraft.connection"]._billcraft_of(routing.company_id)
+        if connection._billcraft_active():
+            # BillCraft fetches the changes itself. If it stops, they are sent after all.
+            cron._trigger(at=now + PAUSE)
+            return False
         if routing.notify_result in client.TEMPORARY and routing.notified_at + PAUSE > now:
             cron._trigger(at=routing.notified_at + PAUSE)
             return False
-        periods, bills, covered = client.combine(
-            (row.id, str(row.journal_number), row.booking_date, str(row.bill_number) if row.bill_number else None)
-            for row in rows)
+        periods, bills, covered = rows._billcraft_combine(client.MAX_ITEMS)
         company, address, credential = routing.company_id.id, routing.address, routing.credential
         self.env.cr.commit()
         try:
@@ -115,11 +145,16 @@ class BillcraftChange(models.Model):
             # This result says nothing about the new settings.
             return True
         rows = self.browse(covered).exists()
+        # BillCraft can still come back for them.
+        kept = bool(connection.exists().epoch)
         if reason in client.TEMPORARY:
             for attempts, failed in rows.grouped("attempts").items():
                 failed.attempts = attempts + 1
-            rows.filtered(lambda row: row.attempts >= ATTEMPTS).unlink()
+            if not kept:
+                rows.filtered(lambda row: row.attempts >= ATTEMPTS).unlink()
             cron._trigger(at=now + PAUSE)
+        elif reason and kept:
+            rows.attempts = ATTEMPTS
         else:
             # Another attempt cannot help until an administrator changes the settings.
             rows.unlink()

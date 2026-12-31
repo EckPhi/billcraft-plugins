@@ -16,4 +16,5 @@ upload_invoicing,BillCraft uploads: invoicing reads,billcraft.upload,account.gro
 upload_readonly,BillCraft uploads: accountants read,billcraft.upload,account.group_account_readonly,r,
 upload_admin,BillCraft uploads: administrators read and delete,billcraft.upload,base.group_system,rd,
 upload_company_rule,BillCraft uploads: company,billcraft.upload,,crud,"[('company_id', 'in', company_ids)]"
+connection_admin,BillCraft connections: administrators read,billcraft.connection,base.group_system,r,
 change_admin,BillCraft changes: administrators read,billcraft.change,base.group_system,r,

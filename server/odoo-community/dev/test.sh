@@ -32,4 +32,8 @@ cat "$folder/odoo.log"
 echo "Odoo tests with purchase and Peppol" >&2
 wait "$more" || failed=1
 cat "$folder/more.log"
+# A worker process serves one request at a time, so waiting requests need more care than with threads.
+echo "Waiting requests with worker processes" >&2
+ODOO_SERVER_OPTIONS=--workers=3 "$dev/start.sh" "$settings"
+python3 "$dev/test_concurrency.py" "$settings" LiveTests || failed=1
 exit "${failed:-0}"

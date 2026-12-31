@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 pub type Exchanged = Result<String, String>;
 
 /// The endpoint names that a plugin's manifest declares.
-const OPERATIONS: [&str; 13] = [
+const OPERATIONS: [&str; 16] = [
     "health",
     "upsert_invoice",
     "upsert_credit_note",
@@ -29,6 +29,9 @@ const OPERATIONS: [&str; 13] = [
     "booked_transactions",
     "confirmed_allocations",
     "coverage",
+    "read_changes",
+    "read_upload",
+    "answer_requests",
 ];
 
 /// Exports the Wasm entry points of a financial integration.
@@ -245,6 +248,38 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
                 .map(|item| records.bank_item(operation, account, item))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(json!({"items": items, "next_cursor": field(&found, "next_cursor")?}))
+        }
+        "read_changes" => {
+            let body = json!({
+                "company": company, "reader": input["reader"], "position": input["position"],
+                "wait": input["wait_seconds"], "accepts": input["accepts"],
+            });
+            let found = exchange(&mut call, operation, None, Some(body))?;
+            let mut batch = pick(&found, &["position", "reset"]);
+            batch["bank_periods"] = list(&found["bank_periods"])?
+                .iter()
+                .map(|period| {
+                    json!({"account": period["bank_account"], "dates": pick(period, &["from", "through"])})
+                })
+                .collect();
+            batch["invoices"] = list(&found["invoices"])?
+                .iter()
+                .map(|id| records.id(&json!("invoice"), id))
+                .collect::<Result<_, _>>()?;
+            batch["requests"] = list(&found["requests"])?
+                .iter()
+                .map(|request| pick(request, &["id", "kind", "input"]))
+                .collect();
+            Ok(batch)
+        }
+        // The host keeps the file, and replies with its digest.
+        "read_upload" => {
+            let found = get(json!({"company": company, "request": input["request"]}))?;
+            Ok(found["sha256"].clone())
+        }
+        "answer_requests" => {
+            let body = json!({"company": company, "results": input["results"]});
+            exchange(&mut call, operation, None, Some(body)).map(|_| Value::Null)
         }
         _ => Err(Failure::Unsupported),
     }
@@ -803,5 +838,53 @@ mod tests {
                 "through": "2026-12-31", "cursor": "cursor-2"
             })
         );
+    }
+
+    #[test]
+    fn changes_and_requests_get_their_scope() {
+        let input =
+            json!({"reader": "r", "position": "e:1", "wait_seconds": 25, "accepts": ["upload"]});
+        let request =
+            json!({"id": "q1", "kind": "upload", "input": {"file_name": "a.pdf", "sha256": "ab"}});
+        let (reply, sent) = ask(
+            json!({"operation": "read_changes", "input": input}),
+            Value::Null,
+            &[ok(json!({
+                "position": "e:2", "reset": false, "invoices": ["i1"], "requests": [request],
+                "bank_periods": [{"bank_account": "b1", "from": "2026-12-01", "through": "2026-12-03"}],
+            }))],
+        );
+        let batch = json!({
+            "position": "e:2", "reset": false, "invoices": [record("invoice", "i1")], "requests": [request],
+            "bank_periods": [{"account": "b1", "dates": {"from": "2026-12-01", "through": "2026-12-03"}}],
+        });
+        assert_eq!(reply, data("read_changes", batch));
+        let body: Value = serde_json::from_str(sent[0]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            json!({"company": "ACME", "reader": "r", "position": "e:1", "wait": 25, "accepts": ["upload"]})
+        );
+
+        let (reply, sent) = ask(
+            json!({"operation": "read_upload", "input": {"request": "q1", "sha256": "ab"}}),
+            Value::Null,
+            &[ok(json!({"sha256": "ab", "size": 12}))],
+        );
+        assert_eq!(reply, data("read_upload", json!("ab")));
+        assert_eq!(
+            sent,
+            [json!({"endpoint": "read_upload", "query": {"company": "ACME", "request": "q1"}})]
+        );
+
+        let results =
+            json!([{"request": "q1", "outcome": "done", "document": "d1", "reason": null}]);
+        let (reply, sent) = ask(
+            json!({"operation": "answer_requests", "input": {"results": results}}),
+            Value::Null,
+            &[ok(json!({}))],
+        );
+        assert_eq!(reply, data("answer_requests", Value::Null));
+        let body: Value = serde_json::from_str(sent[0]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(body, json!({"company": "ACME", "results": results}));
     }
 }

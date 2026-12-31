@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import time
 
@@ -11,6 +12,8 @@ _logger = logging.getLogger(__name__)
 # Files that do not fit into one request are sent by the scheduled action. Odoo ends a request after two minutes.
 REQUEST_TIME = 45
 ATTEMPTS = 10
+# Why a file still waits until BillCraft fetches it.
+OFFLINE, NOT_YET, ASKED = "offline", "not_yet", "asked"
 
 
 class BillcraftUpload(models.Model):
@@ -41,6 +44,12 @@ class BillcraftUpload(models.Model):
     @api.model
     def _billcraft_text(self, state, reason):
         _ = self.env._
+        if state == "waiting" and reason:
+            return {
+                OFFLINE: _("BillCraft is not connected right now. It fetches the file as soon as it runs."),
+                NOT_YET: _("BillCraft does not accept uploads from Odoo yet. An administrator can allow them on the "
+                           "page of the Odoo plugin in BillCraft. It then fetches this file."),
+            }.get(reason) or _("BillCraft fetches the file now.")
         if state == "waiting":
             return _("The file will be sent in a few minutes.")
         if state == client.ACCEPTED:
@@ -67,7 +76,10 @@ class BillcraftUpload(models.Model):
             client.REJECTED: _("BillCraft did not accept this file. Only PDFs are possible."),
             "no_pdf": _("The email has no PDF. Check it, and add the invoice in BillCraft."),
             "off": _("The company no longer sends its vendor bills to BillCraft."),
-            "missing": _("The file is missing."),
+            client.MISSING: _("The file is missing."),
+            client.NOT_ALLOWED: _("BillCraft does not accept uploads from Odoo. Ask an administrator to allow them on "
+                                  "the page of the Odoo plugin in BillCraft, and try again."),
+            client.UNSUPPORTED: _("This version of BillCraft cannot fetch uploads. Update it, and try again."),
         }.get(reason, "")
 
     @api.model
@@ -119,7 +131,10 @@ class BillcraftUpload(models.Model):
         if not routing:
             result = client.FAILED, "off", None
         elif not content:
-            result = client.FAILED, "no_pdf" if self.reason == "no_pdf" else "missing", None
+            result = client.FAILED, "no_pdf" if self.reason == "no_pdf" else client.MISSING, None
+        elif not routing.address:
+            self._billcraft_ask()
+            return
         else:
             result = client.send(routing.address, routing.credential, bytes(content))
         state, reason, document = result
@@ -128,6 +143,33 @@ class BillcraftUpload(models.Model):
         self.write({
             "state": state, "reason": reason, "document": document, "attempts": self.attempts + 1,
             "sent_at": fields.Datetime.now()})
+        if state != client.FAILED:
+            self.env["billcraft.change"].sudo().search([("upload_id", "=", self.id)]).unlink()
+
+    # BillCraft fetches the file, because Odoo has no address for it
+
+    def _billcraft_ask(self):
+        connection = self.env["billcraft.connection"]._billcraft_of(self.company_id)
+        self.env["billcraft.change"]._billcraft_ask(self)
+        if not connection._billcraft_active():
+            reason = OFFLINE
+        else:
+            reason = ASKED if connection._billcraft_accepts(client.UPLOAD_REQUEST) else NOT_YET
+        self.write({"state": "waiting", "reason": reason, "sent_at": fields.Datetime.now()})
+
+    def _billcraft_describe(self):
+        return {"file_name": self.name, "sha256": hashlib.sha256(bytes(self.attachment_id.raw or b"")).hexdigest()}
+
+    def _billcraft_fetched(self, answer):
+        """Stores BillCraft's result, and tells the person who asked."""
+        if self.state not in ("waiting", "failed"):
+            return
+        state, reason, document = client.result(answer)
+        self.write({"state": state, "reason": reason, "document": document, "sent_at": fields.Datetime.now()})
+        if self.create_uid.active and not self.source_email:
+            self.create_uid._bus_send("simple_notification", {
+                "type": "warning" if state == client.FAILED else "success", "title": self.name,
+                "message": self.result})
 
     def action_retry(self):
         self.check_access("read")
@@ -140,13 +182,17 @@ class BillcraftUpload(models.Model):
         routing = self.env["billcraft.routing"]._billcraft_for(self.company_id)
         if not routing:
             raise UserError(self._billcraft_text(client.FAILED, "off"))
+        if not routing.address:
+            raise UserError(self.env._("Odoo does not know the address of BillCraft. Open BillCraft yourself."))
         return routing._billcraft_open()
 
     @api.model
     def _cron_send(self):
         """Sends new files, and repeats what failed for a reason that can pass."""
         domain = [
-            ("company_id", "in", self.env["billcraft.routing"].sudo().search([("enabled", "=", True)]).company_id.ids),
+            ("company_id", "in", self.env["billcraft.routing"].sudo().search(
+                # Without an address, BillCraft fetches the files.
+                [("enabled", "=", True), ("address", "!=", False)]).company_id.ids),
             "|", ("state", "=", "waiting"),
             "&", "&", ("state", "=", "failed"), ("reason", "in", client.TEMPORARY), ("attempts", "<", ATTEMPTS),
         ]
@@ -174,7 +220,12 @@ class BillcraftUpload(models.Model):
             uploads = self.create({
                 **values, "name": message.get("subject") or self.env._("Email without a subject"),
                 "state": "failed", "reason": "no_pdf"})
-        self.env.ref("billcraft_connector.cron_send").sudo()._trigger()
+        routing = self.env["billcraft.routing"]._billcraft_for(company)
+        if routing and not routing.address:
+            for upload in uploads.filtered("attachment_id"):
+                upload._billcraft_ask()
+        else:
+            self.env.ref("billcraft_connector.cron_send").sudo()._trigger()
         return uploads
 
     def message_update(self, msg_dict, update_vals=None):

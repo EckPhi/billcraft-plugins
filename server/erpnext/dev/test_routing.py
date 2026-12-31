@@ -94,6 +94,8 @@ class RoutingTests(unittest.TestCase):
         frappe.set_user("Administrator")
         for name in frappe.get_all(ROUTING, pluck="name"):
             frappe.delete_doc(ROUTING, name)
+        for doctype in ("BillCraft Connection", "BillCraft Change"):
+            frappe.db.delete(doctype)
         self.commit()
 
     def route(self, company=None, **values):
@@ -484,9 +486,10 @@ class RoutingTests(unittest.TestCase):
                 self.route(**values)
             self.reset()
         settings = self.route()
-        self.assertEqual(settings.check_connection(), {"upload": None, "notify": None})
+        live = {"live": {"active": False, "seen": None, "uploads": False}}
+        self.assertEqual(settings.check_connection(), {**live, "upload": None, "notify": None})
         self.billcraft.credentials.clear()
-        self.assertEqual(settings.check_connection(), {"upload": "credential", "notify": "credential"})
+        self.assertEqual(settings.check_connection(), {**live, "upload": "credential", "notify": "credential"})
         self.assertEqual(self.billcraft.files, [])
 
     def test_email_accounts_cannot_create_invoices_as_well(self):

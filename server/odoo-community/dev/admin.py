@@ -6,6 +6,8 @@ Usage: admin.py <base_url> <password> post <invoice>
        admin.py <base_url> <password> cancel <invoice>
        admin.py <base_url> <password> delete <invoice>
        admin.py <base_url> <password> rename_vendor <vendor> <name>
+       admin.py <base_url> <password> upload <company> <file name> <base64>
+       admin.py <base_url> <password> upload_state <upload>
 """
 import json
 import sys
@@ -60,5 +62,18 @@ elif action == "delete":
     call("billcraft", user, password, "account.move", "unlink", [[int(record)]])
 elif action == "rename_vendor":
     call("billcraft", user, password, "res.partner", "write", [[int(record)], {"name": values[0]}])
+elif action == "upload":
+    # Without an address, BillCraft fetches the file.
+    company = int(record)
+    if not rpc("billcraft.routing", "search", [("company_id", "=", company)]):
+        rpc("billcraft.routing", "create", {"company_id": company, "enabled": True})
+    file = rpc("ir.attachment", "create", {
+        "name": values[0], "raw": values[1]})
+    opened = call("billcraft", user, password, "account.journal", "create_document_from_attachment", [[], [file]],
+                  {"context": {"default_move_type": "in_invoice", "allowed_company_ids": [company]}})
+    print(json.dumps({"upload": str(opened["res_id"])}))
+elif action == "upload_state":
+    [upload] = rpc("billcraft.upload", "read", [int(record)], ["state", "document"])
+    print(json.dumps({"accepted": upload["state"] == "accepted", "document": upload["document"] or None}))
 else:
     sys.exit(f"Unknown action {action}")

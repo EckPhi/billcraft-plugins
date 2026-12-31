@@ -38,19 +38,16 @@
 				// One request for each file, so that a slow one does not stop the others.
 				for (const file of files) {
 					const line = $("<p>").text(`${file.name}: ${__("Sending…")}`).appendTo(results);
-					const { ok, status, text, name } = await send(company, file);
-					line.empty().append(
-						$("<span>").addClass(`indicator ${ok ? "green" : "red"}`),
-						name
-							? $("<a>").attr("href", frappe.utils.get_form_link("BillCraft Upload", name)).text(file.name)
-							: $("<b>").text(file.name),
-						document.createTextNode(` – ${status}. ${text}`)
-					);
+					const result = await send(company, file);
+					show(line, file, result);
+					if (result.waiting) follow(dialog, line, file, result.name);
 				}
-				$("<a target='_blank' rel='noopener'>")
-					.attr("href", inboxes[company])
-					.text(__("Open BillCraft"))
-					.appendTo(results);
+				if (inboxes[company]) {
+					$("<a target='_blank' rel='noopener'>")
+						.attr("href", inboxes[company])
+						.text(__("Open BillCraft"))
+						.appendTo(results);
+				}
 				dialog.get_primary_btn().prop("disabled", false);
 			},
 		});
@@ -61,8 +58,38 @@
 		dialog.show();
 	}
 
+	function show(line, file, { color, status, text, name }) {
+		line.empty().append(
+			$("<span>").addClass(`indicator ${color}`),
+			name
+				? $("<a>").attr("href", frappe.utils.get_form_link("BillCraft Upload", name)).text(file.name)
+				: $("<b>").text(file.name),
+			document.createTextNode(` – ${status}. ${text}`)
+		);
+	}
+
+	const outcome = ({ name, status, reason }) => ({
+		name,
+		text: reason,
+		status: __(status),
+		waiting: status === "Not Sent",
+		color: { Failed: "red", "Not Sent": "orange" }[status] || "green",
+	});
+
+	// BillCraft fetches the file itself, so its answer comes later. The list of uploads also shows it.
+	async function follow(dialog, line, file, name) {
+		for (let tries = 0; tries < 30; tries++) {
+			await new Promise((done) => setTimeout(done, 2000));
+			if (!dialog.display || !line[0].isConnected) return;
+			const { message } = await frappe.call("billcraft_connector.uploads.status", { name });
+			const result = outcome(message);
+			show(line, file, result);
+			if (!result.waiting) return;
+		}
+	}
+
 	async function send(company, file) {
-		const failed = (text) => ({ ok: false, status: __("Not sent"), text });
+		const failed = (text) => ({ color: "red", status: __("Not sent"), text });
 		if (file.size > 20 * 1024 * 1024) return failed(__("The file is larger than 20 MiB."));
 		const form = new FormData();
 		form.append("company", company);
@@ -78,8 +105,7 @@
 				const messages = JSON.parse(reply._server_messages || "[]").map((text) => JSON.parse(text).message);
 				return failed(messages.join(" ") || __("ERPNext refused the file."));
 			}
-			const { name, status, reason } = reply.message;
-			return { ok: status !== "Failed", status: __(status), text: reason, name };
+			return outcome(reply.message);
 		} catch {
 			return failed(__("The connection was interrupted. Look at the list of BillCraft Uploads before you try again."));
 		}
