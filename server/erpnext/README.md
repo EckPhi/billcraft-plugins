@@ -167,7 +167,16 @@ classified, settlement is omitted.
 A posted credit note reports what is still open and what is assigned to
 invoices in the same way. If **Update Outstanding for Self** is off, ERPNext
 takes the whole amount off the invoice on submission. The credit note then has
-no open amount of its own and counts as assigned. Refunds need version 0.7.0 of
+no open amount of its own and counts as assigned.
+
+With version 0.8.0 of the plugin, BillCraft also shows which invoice a credit
+note is assigned to, and with which amount. The app reports what **Payment
+Reconciliation** has assigned and what ERPNext has taken off on submission.
+**Return Against** alone is no assignment. A credit note in a Payment Entry only
+counts in the assigned amount, without the name of the invoice. The service
+account needs read access to **Payment Ledger Entry**, as for the settlement.
+
+Refunds need version 0.7.0 of
 the plugin. Update the app before the plugin. BillCraft asks to approve the
 changed requests once.
 

@@ -255,6 +255,26 @@ def settlement(bill):
     return {"open": _money(bill.amount_residual, currency), "credited": _money(credited, currency)}
 
 
+def assignments(bill):
+    """The other side of each partial reconciliation between a posted bill and credit note."""
+    if bill.state != "posted" or bill.move_type not in OPPOSITE:
+        return None
+    amounts = defaultdict(Decimal)
+    for term in bill.sudo().line_ids.filtered(payable):
+        for partial, other in matches(term):
+            move = other.move_id
+            if (move.move_type == OPPOSITE[bill.move_type] and payable(other) and move.state == "posted"
+                    and move.company_id == bill.company_id):
+                amounts[move] += side_amount(partial, term, bill.currency_id) or 0
+    result = []
+    for move, value in amounts.items():
+        other = bill.env["account.move"].browse(move.id)
+        if value and other.has_access("read"):
+            result.append({"id": str(other.id), "invoice_number": other.ref or None,
+                           "amount": _money(value, bill.currency_id), "url": records.url(other)})
+    return result
+
+
 def read_position(cursor, start, end, allocations):
     if not cursor:
         return None

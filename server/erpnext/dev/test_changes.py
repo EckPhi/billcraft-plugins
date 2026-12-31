@@ -196,6 +196,41 @@ class ChangeTests(unittest.TestCase):
         for action in (entry.submit, entry.cancel):
             self.assertEqual(self.changed(action), (set(), {invoice.billcraft_id}))
 
+    def test_an_undone_assignment_is_reported_for_both_sides(self):
+        self.notify()
+        for side in ("invoice", "note"):
+            with self.subTest(side=side):
+                invoice = self.posted("100.00")
+                note = NativeTests.credit(self, invoice, 30, update_outstanding_for_self=1)
+                both = {invoice.billcraft_id, note.billcraft_id}
+                self.assertEqual(self.changed(lambda: NativeTests.reconcile(self, invoice, note))[1], both)
+                target = invoice if side == "invoice" else note
+                undo = NativeTests.unreconcile(self, NativeTests.journal(self, note), target)
+                self.assertEqual(self.changed(undo.submit)[1], both)
+                self.assertEqual((NativeTests.assigned(self, invoice), NativeTests.assigned(self, note)), ([], []))
+
+    def test_a_cancelled_credit_note_is_reported_for_its_invoice(self):
+        self.notify()
+        invoice = self.posted("100.00")
+        note = NativeTests.credit(self, invoice, 30, update_outstanding_for_self=0)
+        note.reload()
+        self.assertEqual(self.changed(note.cancel)[1], {invoice.billcraft_id, note.billcraft_id})
+
+    def test_a_cancelled_invoice_is_reported_for_its_credit_note(self):
+        self.notify()
+        setting = "unlink_payment_on_cancellation_of_invoice"
+        previous = frappe.db.get_single_value("Accounts Settings", setting)
+        frappe.db.set_single_value("Accounts Settings", setting, 1)
+        self.addCleanup(frappe.db.set_single_value, "Accounts Settings", setting, previous)
+        # The credit note must not name the invoice, or ERPNext refuses to cancel it.
+        invoice, other = self.posted("100.00"), self.posted("100.00")
+        note = NativeTests.credit(self, other, 30, update_outstanding_for_self=1)
+        NativeTests.reconcile(self, invoice, note)
+        invoice.reload()
+        _, found = self.changed(invoice.cancel)
+        self.assertLessEqual({invoice.billcraft_id, note.billcraft_id}, found)
+        self.assertEqual(NativeTests.assigned(self, note), [])
+
     def test_changes_of_invoices_are_reported_but_not_those_of_billcraft(self):
         self.notify()
         draft, sent = self.create()

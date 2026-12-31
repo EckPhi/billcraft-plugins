@@ -147,7 +147,14 @@ credits. A discount or write-off is not reported as a credit. Settlement is
 omitted if a journal entry or an early payment discount reduces the bill.
 
 A posted credit note reports what is still open and what is assigned to bills
-in the same way. Refunds need version 0.7.0 of the plugin. Update the module
+in the same way.
+
+With version 0.8.0 of the plugin, BillCraft also shows which bill a credit note is
+assigned to, and with which amount. The module reports each reconciliation between
+the two. If one booking or payment settles both together, only the assigned amount
+is known, not the bill.
+
+Refunds need version 0.7.0 of the plugin. Update the module
 before the plugin. BillCraft asks to approve the changed requests once.
 
 ### Matching in Odoo Community

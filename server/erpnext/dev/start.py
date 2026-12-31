@@ -41,6 +41,8 @@ def main():
         "invoice_delete_command": [*ADMIN, "delete"],
         "bank_payment_command": [*ADMIN, "bank_payment"],
         "bank_undo_command": [*ADMIN, "bank_undo"],
+        "assign_command": [*ADMIN, "assign"],
+        "unassign_command": [*ADMIN, "unassign"],
         "rename_vendor_command": [*ADMIN, "rename_vendor"],
         "upload_command": [*ADMIN, "upload"],
         "upload_state_command": [*ADMIN, "upload_state"],

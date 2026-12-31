@@ -613,6 +613,66 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
                          ([(bill.id, "2026-12-13", "-70.00", "-70.00")], []))
         self.assertEqual((self.settled(bill), self.settled(note)), (("0.00", "30.00"), ("0.00", "30.00")))
 
+    def assigned(self, bill):
+        """What is assigned to a bill or credit note: the ID, number and amount of each other side."""
+        found = self.read(bill).get("assignments")
+        return found and sorted((int(row["id"]), row["invoice_number"], row["amount"]["amount"]) for row in found)
+
+    def side(self, bill, amount):
+        return bill.id, bill.ref, amount
+
+    def test_assignments_name_both_sides_until_they_are_undone(self):
+        first, second = self.posted_bill("100.00"), self.posted_bill("50.00")
+        note, other = self.credit(first, 130), self.credit(second, 15)
+        self.assertEqual((self.assigned(note), self.assigned(first)), ([], []))
+        self.payable(first | note).reconcile()
+        self.payable(second | note).reconcile()
+        self.assertEqual(self.assigned(note), [self.side(first, "100.00"), self.side(second, "30.00")])
+        self.assertEqual((self.assigned(first), self.assigned(second)),
+                         ([self.side(note, "100.00")], [self.side(note, "30.00")]))
+        self.payable(second | other).reconcile()
+        self.assertEqual(self.assigned(second), [self.side(note, "30.00"), self.side(other, "15.00")])
+        [row] = self.read(other)["assignments"]
+        self.assertEqual((row["url"], row["amount"]), (self.read(second)["url"], self.money("15.00")))
+
+        partials = self.payable(note).matched_debit_ids | self.payable(note).matched_credit_ids
+        partials.filtered(lambda partial: self.payable(first) in (partial.debit_move_id | partial.credit_move_id)).unlink()
+        self.assertEqual((self.assigned(note), self.assigned(first)), ([self.side(second, "30.00")], []))
+        # A draft does not count.
+        note.button_draft()
+        self.assertNotIn("assignments", self.read(note))
+        self.assertEqual(self.assigned(second), [self.side(other, "15.00")])
+
+    def test_a_linked_bill_or_a_booking_for_both_is_no_assignment(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        note = self.credit(bill, 30)
+        note.reversed_entry_id = bill
+        self.book_each(journal, -70, bill | note)
+        self.assertEqual((self.assigned(bill), self.assigned(note)), ([], []))
+
+    def test_assignments_in_two_currencies_use_the_currency_of_each_record(self):
+        eur = self.env.ref("base.EUR")
+        eur.active = True
+        self.env["res.currency.rate"].create({
+            "currency_id": eur.id, "company_id": self.company.id, "name": "2026-11-01", "rate": 0.8})
+        bill, note = self.posted_bill("80.00", "EUR"), self.credit(self.posted_bill("100.00"), 50)
+        self.payable(bill | note).reconcile()
+        [on_bill], [on_note] = self.read(bill)["assignments"], self.read(note)["assignments"]
+        self.assertEqual((on_bill["amount"], on_note["amount"]), (self.money("40.00", "EUR"), self.money("50.00")))
+
+    def test_an_assignment_in_another_company_is_not_reported(self):
+        bill = self.posted_bill("100.00")
+        note = self.credit(bill, 30)
+        self.payable(bill | note).reconcile()
+        self.call("GET", "invoice", status=403, params={
+            "company": str(self.other_company.id), "id": str(note.id), "credit_notes": "1"})
+        # Branches of a company can settle each other's bills.
+        self.env.cr.execute("UPDATE account_move_line SET company_id = %s WHERE move_id = %s",
+                            [self.other_company.id, bill.id])
+        self.env.cr.execute("UPDATE account_move SET company_id = %s WHERE id = %s", [self.other_company.id, bill.id])
+        self.env.invalidate_all()
+        self.assertEqual(self.assigned(note), [])
+
     def test_one_booking_for_a_bill_minus_a_credit_note(self):
         journal, bill = self.bank_journal(), self.posted_bill("100.00")
         note = self.credit(bill, 30)

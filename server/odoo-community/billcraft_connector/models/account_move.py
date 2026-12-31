@@ -195,11 +195,13 @@ class AccountMove(models.Model):
 
         # An adapter that doesn't know refunds would show a credit note with an open amount as never refunded.
         settlement = bank.settlement(self) if credit_notes or self.move_type != bank.CREDIT_NOTE else None
+        assignments = bank.assignments(self)
         files = self.env["ir.attachment"].search([
             ("res_model", "=", self._name), ("res_id", "=", self.id), ("billcraft_sha256", "!=", False)], order="id")
         return {
             **self._billcraft_content(),
             **({"settlement": settlement} if settlement is not None else {}),
+            **({"assignments": assignments} if assignments is not None else {}),
             "url": records.url(self),
             "attachments": [{"id": str(file.id), "sha256": file.billcraft_sha256} for file in files],
         }

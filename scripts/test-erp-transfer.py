@@ -191,6 +191,18 @@ class Transfer:
             raise packages.CheckFailed(f"ERP operator command {command} exited with status {result.returncode}")
         return result.stdout
 
+    def assign_credit(self, credit, note, document, record, amount):
+        """Both documents show the assignment until somebody undoes it."""
+        for command, values, assigned in [("assign_command", [note, record], amount), ("unassign_command", [note], None)]:
+            self.accountant(command, *values)
+            for own, other in [(credit, document), (document, credit)]:
+                version = self.call("GET", f"/api/erp-links/{own}")["version"]
+                self.call("POST", f"/api/erp-links/{own}", {"action": "check", "version": version})
+                view = self.wait(f"/api/credit-links/{own}", lambda view: [
+                    row["assigned"] for row in view["items"]] == [assigned])
+                # The credit note also names this invoice.
+                check("assigned document", [(row["document"], row["named"]) for row in view["items"]], [(other, True)])
+
     def bank_payment(self, document, record, settled="paid"):
         date = "2026-12-11"
         output = self.accountant("bank_payment_command", record, date, capture=True)
@@ -355,6 +367,9 @@ def run(transfer):
     transfer.accountant("invoice_post_command", found["id"])
     check("posted credit note", transfer.check_link(credit, "posted", "edited")["state"], "posted")
     print("credit note: passed", flush=True)
+
+    transfer.assign_credit(credit, found["id"], other, posted_record, {**total, "amount": "30.00"})
+    print("assignment of the credit note and its undoing: passed", flush=True)
 
     if "booked_transactions" in paths:
         transfer.bank_payment(credit, found["id"], "refunded")
