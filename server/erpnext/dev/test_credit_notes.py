@@ -293,6 +293,24 @@ class CreditNoteTests(unittest.TestCase):
         self.refused(self.undo(gone.name), "no longer there")
         self.assertEqual(frappe.db.get_value(JOURNAL, gone.name, "docstatus"), 1)
 
+    def test_a_reversed_entry_assigns_nothing(self):
+        from erpnext.accounts.doctype.journal_entry.journal_entry import make_reverse_journal_entry
+
+        invoice, note = self.posted(100), self.credit(30)
+        self.assertEqual(self.assign(note, (invoice, "30"))[0], 200)
+        [(_name, _value, journal)] = self.assigned(note)
+        reversal = make_reverse_journal_entry(journal)
+        reversal.posting_date = frappe.utils.nowdate()
+        reversal.insert().submit()
+        frappe.db.commit()
+        self.assertEqual((self.outstanding(note), self.outstanding(invoice), self.assigned(note)), (-30, 100, []))
+        self.refused(self.undo(journal), "no longer there")
+        # Without the reversal, the entry counts again.
+        reversal.cancel()
+        frappe.db.commit()
+        self.assertEqual(self.undo(journal), (200, {}))
+        self.assertEqual((self.outstanding(note), self.outstanding(invoice)), (-30, 100))
+
     def test_a_changed_invoice_has_to_be_checked_again(self):
         invoice = self.posted(100)
         note, other = self.credit(30), self.credit(30)

@@ -295,6 +295,9 @@ def journal_shares(company, journals):
 
     The payment ledger tells it, because an entry can still name records after somebody has unreconciled it.
     """
+    # A reversal has taken the assignment back.
+    taken_back = frappe.get_all(JOURNAL, {"reversal_of": ["in", journals], "docstatus": 1}, pluck="reversal_of") if journals else []
+    journals = [name for name in journals if name not in taken_back]
     entries = defaultdict(list)
     for row in frappe.get_all(LEDGER, {
         "company": company, "voucher_type": JOURNAL, "voucher_no": ["in", journals], "delinked": 0,
