@@ -13,11 +13,11 @@ spec.loader.exec_module(suggestions)
 
 def invoice(id, number, amount="100", vendor="energy", **values):
     return {"id": id, "vendor": vendor, "vendor_name": f"{vendor} GmbH", "numbers": [number], "references": [], "ibans": [],
-            "currency": "EUR", "open": Decimal(amount), "due": "2026-12-15", **values}
+            "currency": "EUR", "open": Decimal(amount), "date": "2026-12-01", "due": "2026-12-15", **values}
 
 
 def booking(text="", amount="100", **values):
-    return {"text": text, "vendor": None, "counterparty": None, "iban": None, "currency": "EUR", "open": Decimal(amount), **values}
+    return {"text": text, "date": "2026-12-11", "vendor": None, "counterparty": None, "iban": None, "currency": "EUR", "open": Decimal(amount), **values}
 
 
 class SuggestionTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class SuggestionTests(unittest.TestCase):
         rows = [invoice("1", "RE-2026/0815", "7")]
         for text in ("RE-2026/0815", "Invoice re 2026 0815, thanks", "RE20260815", "x;RE-2026/0815;y"):
             self.assertEqual(self.suggest(rows, booking(text)), ({"1": ["number"]}, []), text)
-        for text in ("RE-2026/08157", "ARE-2026/0815", "RE-2026", "0815"):
+        for text in ("RE-2026/08157", "ARE-2026/0815", "RE-2026", "0815", "RE-2026/0815-2"):
             self.assertEqual(self.suggest(rows, booking(text)), ({}, []), text)
         # These appear in many texts by chance.
         for number in ("12", "2026", "Rent", "", None):
@@ -44,6 +44,29 @@ class SuggestionTests(unittest.TestCase):
         self.assertEqual(self.suggest([invoice("1", "R-1000", "7")], energy), ({"1": ["vendor"]}, []))
         self.assertEqual(self.suggest([invoice("1", "R-1000")], energy), ({"1": ["vendor", "amount"]}, ["1"]))
         self.assertEqual(self.suggest([invoice("1", "R-1000", "7")], {**energy, "text": "R-1000"}), ({"1": ["number", "vendor"]}, ["1"]))
+
+    def test_a_date_in_the_text_is_no_number(self):
+        for text in ("SEPA 2026-12-01", "SEPA 1.12.2026", "SEPA 01.12.26"):
+            self.assertEqual(self.suggest([invoice("1", number, "7") for number in ("2026-12", "0112", "1.12")], booking(text)), ({}, []), text)
+
+    def test_an_invoice_after_the_booking_is_only_chosen_by_its_number(self):
+        later = invoice("2", "R-2000", date="2026-12-12")
+        energy = booking(counterparty="energy")
+        self.assertEqual(self.suggest([later], energy), ({"2": ["vendor", "amount"]}, []))
+        self.assertEqual(self.suggest([invoice("1", "R-1000"), later], energy)[1], ["1"])
+        self.assertEqual(self.suggest([later], {**energy, "text": "R-2000"})[1], ["2"])
+
+    def test_nothing_is_chosen_if_the_named_invoice_cannot_be_matched(self):
+        rows = [invoice("1", "R-1000", currency="USD"), invoice("2", "R-2000")]
+        named = booking("R-1000", counterparty="energy")
+        self.assertEqual(self.suggest(rows, named)[1], [])
+        rows[0] = invoice("1", "R-1000", held=True)
+        self.assertEqual(self.suggest(rows, named), ({"2": ["vendor", "amount"], "1": ["number", "vendor", "amount"]}, []))
+
+    def test_more_named_invoices_than_the_page_shows(self):
+        rows = [invoice(str(number), f"R-{number}", "10") for number in range(1000, 1024)]
+        text = " ".join(f"R-{number}" for number in range(1000, 1024))
+        self.assertEqual(self.suggest(rows, booking(text, "240", counterparty="energy"))[1], [])
 
     def test_nothing_is_chosen_if_several_fit_equally(self):
         rows = [invoice("1", "R-1000"), invoice("2", "R-2000")]

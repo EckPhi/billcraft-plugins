@@ -34,11 +34,11 @@ STATE = {
 }
 
 EUROS = {"amount": "100.0", "currency": "EUR"}
-INVOICE = {"id": "i1", "reasons": ["number", "amount"], "payable": True, "vendor": "<b>Energy</b>", "number": "R-1",
+INVOICE = {"id": "i1", "reasons": ["number", "amount"], "payable": True, "held": False, "vendor": "<b>Energy</b>", "number": "R-1",
            "date": "2026-12-01", "due": "2026-12-15", "open": EUROS}
 BOOKING = {"id": "b1", "date": "2026-12-11", "account": "Bank", "title": "Energy", "text": "R-1", "amount": EUROS, "open": EUROS,
            "candidates": [INVOICE, {**INVOICE, "id": "i2", "number": "R-2"}, {**INVOICE, "id": "i3", "payable": False}],
-           "chosen": ["i1"], "hidden": 0}
+           "chosen": ["i1"], "hidden": 0, "payments": []}
 BANK = {"state": "on", "allowed": True, "undo": True, "more": False, "incomplete": False,
         "bookings": [BOOKING, {**BOOKING, "id": "b2", "title": "Salary", "candidates": [], "chosen": []}],
         "matched": [{"id": "m1", "date": "2026-12-10", "at": None, "title": "Water", "amount": EUROS, "invoices": ["W-1"]}]}
@@ -296,6 +296,24 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
         self.assertEqual(self.run_page(script, bank={**BANK, "allowed": False}), [True, 0, False, [], 2])
         self.assertEqual(self.run_page(script, bank={**BANK, "screen": True}), [False, 0, False, [["a", "b1"]], 2])
         self.assertEqual(self.run_page(script, bank={"state": "hidden"}), [False, 0, False, [], 0])
+
+    def test_a_booking_with_a_waiting_payment_and_an_invoice_that_somebody_else_pays(self):
+        bank = {**BANK, "bookings": [{**BOOKING, "payments": ["<b>PAY-1</b>"], "chosen": [], "candidates": [
+            INVOICE, {**INVOICE, "id": "i2"}, {**INVOICE, "id": "i3", "payable": False, "held": True}]}]}
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            const text = $(".bc-bank").textContent;
+            $('[data-key="booking/b1"]').click();
+            for (const id of ["i1", "i2"]) $(`[data-key="invoice/b1/${id}"]`).click();
+            const held = $(".bc-choice").textContent.includes("On hold in");
+            bank.bookings[0].candidates.shift();
+            await page.refresh(); await wait();
+            $('[data-key="booking/b1/check"]').click(); await wait();
+            page.close();
+            return [text.includes("<b>PAY-1</b> has the same amount"), text.includes("Payment exists"), held, calls.filter(([name]) => name === "prepare")];
+        """, bank=bank)
+        self.assertEqual(found, [True, True, True, [["prepare", "b1", ["i2"]]]])
 
 
 if __name__ == "__main__":

@@ -100,6 +100,40 @@ class MatchingTests(unittest.TestCase):
         return sorted((row["invoice"], row["bank_amount"]["amount"], row["invoice_amount"]["amount"])
                       for row in reply["items"] if row["status"] == status)  # fmt: skip
 
+    def test_a_payment_that_waits_for_its_booking(self):
+        """Somebody paid another invoice of the same amount in ERPNext before the bank booking arrived."""
+        from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+        paid, invoice = self.posted(100), self.posted(100)
+        payment = get_payment_entry("Purchase Invoice", paid.name, bank_account=self.account.account)
+        payment.update({"posting_date": DATE, "reference_no": "X", "reference_date": DATE})
+        payment.insert().submit()
+        self.commit()
+        booking = self.book(100, bank_party_name=self.supplier)
+        found = self.shown(booking)
+        self.assertEqual((found["payments"], found["chosen"]), ([payment.name], []))
+        self.assertEqual(found["candidates"][0]["id"], invoice.name)
+        payment.cancel()
+        self.commit()
+        # Now two invoices of the supplier are open and fit equally well.
+        found = self.shown(booking)
+        self.assertEqual((found["payments"], found["chosen"]), ([], []))
+        self.assertLessEqual({paid.name, invoice.name}, {row["id"] for row in found["candidates"]})
+
+    def test_an_invoice_on_hold(self):
+        invoice = self.posted(100)
+        booking = self.book(100, invoice.bill_no)
+        invoice.db_set("on_hold", 1)
+        self.commit()
+        found = self.shown(booking)
+        [held] = [row for row in found["candidates"] if row["id"] == invoice.name]
+        self.assertEqual((found["chosen"], held["payable"], held["held"]), ([], False, True))
+        self.refused(self.prepare(booking, invoice), "on hold")
+        invoice.db_set("release_date", "2026-12-01")
+        self.commit()
+        self.assertEqual(self.shown(booking)["chosen"], [invoice.name])
+        self.assertEqual(self.match(booking, invoice)[0], 200)
+
     def test_an_exact_match_and_its_undoing_reach_billcraft(self):
         invoice = self.posted(120.10)
         booking = self.book(120.10, f"SEPA {invoice.bill_no} thank you", bank_party_name=self.supplier)

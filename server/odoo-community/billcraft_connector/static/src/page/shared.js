@@ -301,7 +301,8 @@
 			const chosen = choice?.id === id;
 			const payable = candidates.filter((invoice) => invoice.payable).length;
 			const partly = Number(booking.open.amount) !== Number(booking.amount.amount) || booking.open.currency !== booking.amount.currency;
-			const state = booking.chosen.length ? [_t("Suggestion"), "good"]
+			const { payments } = booking;
+			const state = payments.length ? [_t("Payment exists"), "warn"] : booking.chosen.length ? [_t("Suggestion"), "good"]
 				: payable ? [_t("Please choose"), "warn"] : [_t("No open invoice fits"), "plain"];
 			const title = booking.title || booking.text || _t("Without a name");
 			return element("li", { class: "bc-row" },
@@ -312,6 +313,7 @@
 					element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(booking.amount)),
 						partly && element("span", { class: "bc-detail" }, _t("%s open", money(booking.open)))),
 					chip(state)),
+				payments.length > 0 && note(_t("%s has the same amount and no bank booking yet. If it is this payment, match both in %e.", payments.join(", ")).replace("%e", () => erp)),
 				candidates.length > 0 && element("button", {
 					type: "button", class: "bc-link", "data-key": `booking/${id}`, "aria-expanded": String(chosen), "aria-label": `${_t("Show invoices")}: ${title}`,
 					onclick: () => { if (choice?.busy) return; choice = chosen ? null : { id, picked: [...booking.chosen], plan: null, error: null, busy: false }; bankSaid = null; draw(); },
@@ -327,7 +329,7 @@
 					const content = [
 						element("span", { class: "bc-main" }, element("span", { class: "bc-title" }, `${invoice.vendor} · ${invoice.number}`),
 							element("span", { class: "bc-detail" }, [date(invoice.date), invoice.due && _t("Due %s", date(invoice.due))].filter(Boolean).join(" · ")),
-							element("span", { class: "bc-detail" }, invoice.payable ? _t("Fits: %s", invoice.reasons.map(reasonText).join(", ")) : _t("Another currency. Match it in %s.", erp))),
+							element("span", { class: "bc-detail" }, invoice.payable ? _t("Fits: %s", invoice.reasons.map(reasonText).join(", ")) : invoice.held ? _t("On hold in %s", erp) : _t("Another currency. Match it in %s.", erp))),
 						element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, _t("%s open", money(invoice.open)))),
 					];
 					const key = `invoice/${booking.id}/${invoice.id}`;
@@ -413,6 +415,11 @@
 			if (found) {
 				bookings = found;
 				if (choice && !choice.busy && !found.bookings?.some(({ id }) => id === choice.id)) choice = null;
+				if (choice && !choice.busy && !choice.plan) {
+					// Somebody else can have paid one of them.
+					const { candidates } = found.bookings.find(({ id }) => id === choice.id);
+					choice.picked = choice.picked.filter((picked) => candidates.some(({ id, payable }) => payable && id === picked));
+				}
 				if (undoing && !undoing.busy && !found.matched?.some(({ id }) => id === undoing.id)) undoing = null;
 			}
 			draw();

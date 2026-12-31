@@ -64,6 +64,32 @@ class TestMatching(AccountTestInvoicingCommon, HttpCase):
     def undo(self, booking, **options):
         return self.ask("bank/undo", match=str(booking.id), **options)
 
+    def test_a_payment_that_waits_for_its_booking(self):
+        """Somebody paid another bill of the same amount in Odoo before the bank booking arrived."""
+        paid, bill = self.posted_bill("100.00"), self.posted_bill("100.00")
+        method = self.journal.outbound_payment_method_line_ids[:1]
+        method.payment_account_id = self.env["account.account"].create({
+            "name": "Outstanding", "code": "199999", "account_type": "asset_current", "reconcile": True})
+        payment = self.env["account.payment.register"].with_context(active_model="account.move", active_ids=paid.ids).create({
+            "journal_id": self.journal.id, "payment_method_line_id": method.id, "payment_date": DATE})._create_payments()
+        self.assertTrue(payment.move_id)
+        booking = self.book(100, partner_name=self.vendor.name)
+        found = self.shown(booking)
+        self.assertEqual((found["payments"], found["chosen"]), ([payment.name], []))
+        self.assertEqual([row["id"] for row in found["candidates"]], [str(bill.id)])
+        payment.action_draft()
+        payment.action_cancel()
+        self.assertEqual(self.shown(booking)["payments"], [])
+
+    def test_a_reviewed_booking_needs_more_rights(self):
+        self.company.set_to_review_documents = True
+        self._user("basic", "base.group_user", "account.group_account_basic")
+        bill = self.posted_bill("100.00")
+        booking = self.book(100, bill.ref)
+        booking.move_id.review_state = "supervised"
+        self.assertIn("supervised", self.match(booking, bill, login="basic"))
+        self.assertFalse(booking.is_reconciled)
+
     def test_an_exact_match_and_its_undoing_reach_billcraft(self):
         bill = self.posted_bill("120.10")
         booking = self.book(120.10, f"SEPA {bill.ref} thank you", partner_name="Mueller")

@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html
+from frappe.utils import add_days, escape_html, getdate, nowdate
 
 from billcraft_connector import page, suggestions
 from billcraft_connector.bank import ACCOUNT, BOOKING, INVOICE, PAYMENT, amount
@@ -15,13 +15,15 @@ from billcraft_connector.purchase_invoices import kept
 BOOKINGS, MAX_BOOKINGS = 50, 500
 MAX_INVOICES = 2000
 RECENT = 10
+# A payment and its booking are rarely further apart.
+PAYMENT_DAYS = 45
 BOOKING_FIELDS = (
     "name", "company", "docstatus", "date", "bank_account", "currency", "deposit", "withdrawal", "unallocated_amount", "description",
     "reference_number", "party_type", "party", "bank_party_name", "bank_party_iban",
 )  # fmt: skip
 INVOICE_FIELDS = (
     "name", "company", "docstatus", "is_return", "supplier", "supplier_name", "bill_no", "bill_date", "posting_date", "due_date",
-    "currency", "party_account_currency", "credit_to", "outstanding_amount", "billcraft_reviewed",
+    "currency", "party_account_currency", "credit_to", "outstanding_amount", "on_hold", "release_date", "billcraft_reviewed",
 )  # fmt: skip
 LINK = "Bank Transaction Payments"
 
@@ -36,7 +38,11 @@ def text_date(value):
 
 def may_match():
     return all(frappe.has_permission(doctype, right) for doctype, right in (
-        (BOOKING, "write"), (PAYMENT, "create"), (PAYMENT, "submit")))  # fmt: skip
+        (BOOKING, "write"), (PAYMENT, "create"), (PAYMENT, "write"), (PAYMENT, "submit")))  # fmt: skip
+
+
+def may_undo():
+    return bool(frappe.has_permission(BOOKING, "write") and frappe.has_permission(PAYMENT, "cancel"))
 
 
 @frappe.whitelist()
@@ -58,9 +64,10 @@ def state(company, limit=BOOKINGS):
     ibans = supplier_ibans({invoice.supplier for invoice in invoices})
     known = {invoice.name: describe_invoice(invoice, ibans) for invoice in invoices[:MAX_INVOICES]}
     prepared = suggestions.Invoices(known.values())
+    waiting = open_payments(company, bookings[:limit])
     return {
-        "state": "on", "allowed": may_match(), "undo": bool(frappe.has_permission(PAYMENT, "cancel")),
-        "bookings": [describe_booking(booking, prepared, known) for booking in bookings[:limit]],
+        "state": "on", "allowed": may_match(), "undo": may_undo(),
+        "bookings": [describe_booking(booking, prepared, known, waiting) for booking in bookings[:limit]],
         "more": len(bookings) > limit and limit < MAX_BOOKINGS, "incomplete": len(invoices) > MAX_INVOICES,
         "matched": matched(company),
     }  # fmt: skip
@@ -77,6 +84,28 @@ def supplier_ibans(suppliers):
     return found
 
 
+def open_payments(company, bookings):
+    """Payments that somebody already entered, but that have no bank booking yet, by the ledger account and the amount."""
+    if not bookings or not frappe.has_permission(PAYMENT, "read"):
+        return {}
+    accounts = dict(frappe.get_all(ACCOUNT, {"name": ["in", list({booking.bank_account for booking in bookings})]},
+                                   ["account", "name"], as_list=True))  # fmt: skip
+    dates = [booking.date for booking in bookings]
+    found = {}
+    for payment in frappe.get_list(
+        PAYMENT, [["company", "=", company], ["docstatus", "=", 1], ["payment_type", "=", "Pay"], ["clearance_date", "is", "not set"],
+                  ["paid_from", "in", list(accounts)],
+                  ["posting_date", "between", [add_days(min(dates), -PAYMENT_DAYS), add_days(max(dates), PAYMENT_DAYS)]]],
+        ["name", "paid_from", "paid_amount", "posting_date"], order_by="posting_date, name", limit_page_length=MAX_INVOICES,
+    ):  # fmt: skip
+        found.setdefault((accounts[payment.paid_from], amount(payment.paid_amount)), []).append(payment)
+    return found
+
+
+def on_hold(invoice):
+    return bool(invoice.on_hold and (not invoice.release_date or getdate(invoice.release_date) > getdate(nowdate())))
+
+
 def describe_invoice(invoice, ibans):
     """What a suggestion needs, and what the page shows of it."""
     payment = kept(invoice).get("payment") or {}
@@ -87,13 +116,14 @@ def describe_invoice(invoice, ibans):
         # With another currency in the payable account, BillCraft could not tell what the payment covers.
         "currency": invoice.currency if invoice.currency == invoice.party_account_currency else None,
         "shown_currency": invoice.party_account_currency, "open": amount(invoice.outstanding_amount),
-        "due": text_date(invoice.due_date), "number": invoice.bill_no or invoice.name,
+        "held": on_hold(invoice), "due": text_date(invoice.due_date), "number": invoice.bill_no or invoice.name,
         "date": text_date(invoice.bill_date or invoice.posting_date),
     }  # fmt: skip
 
 
-def describe_booking(booking, prepared, known):
+def describe_booking(booking, prepared, known, waiting):
     found = prepared.suggest({
+        "date": text_date(booking.date),
         "text": " ".join(filter(None, (booking.description, booking.reference_number))),
         "vendor": booking.party if booking.party_type == "Supplier" else None,
         "counterparty": booking.bank_party_name, "iban": booking.bank_party_iban, "currency": booking.currency,
@@ -103,8 +133,13 @@ def describe_booking(booking, prepared, known):
         invoice = known[row["id"]]
         row.update(vendor=invoice["vendor_name"], number=invoice["number"], date=invoice["date"], due=invoice["due"],
                    open=money(invoice["open"], invoice["shown_currency"]))  # fmt: skip
+    payments = [payment.name for payment in waiting.get((booking.bank_account, amount(booking.unallocated_amount)), [])
+                if abs((payment.posting_date - booking.date).days) <= PAYMENT_DAYS]  # fmt: skip
+    if payments:
+        # The booking probably belongs to it, and another payment would count the money twice.
+        found["chosen"] = []
     return {
-        **found, "id": booking.name, "date": text_date(booking.date), "account": booking.bank_account,
+        **found, "payments": payments[:3], "id": booking.name, "date": text_date(booking.date), "account": booking.bank_account,
         "title": booking.bank_party_name or booking.party, "text": booking.description or booking.reference_number,
         "amount": money(amount(booking.withdrawal), booking.currency),
         "open": money(amount(booking.unallocated_amount), booking.currency),
@@ -131,6 +166,8 @@ def plan(company, booking, invoices):
         frappe.get_doc(INVOICE, name).check_permission("read")
         if invoice.docstatus != 1 or amount(invoice.outstanding_amount) <= 0:
             frappe.throw(_("Invoice {0} is no longer open.").format(escape_html(invoice.bill_no or name)))
+        if on_hold(invoice):
+            frappe.throw(_("Invoice {0} is on hold.").format(escape_html(invoice.bill_no or name)))
         rows.append((invoice, describe_invoice(invoice, {})))
     if any(row["currency"] != found.currency for _invoice, row in rows):
         frappe.throw(_("The booking and the invoice have different currencies. Match them in ERPNext."))

@@ -261,8 +261,9 @@ the company menu.
 
 The page lists the outgoing bookings of the company's bank journals that are not reconciled. For each one it suggests
 open vendor bills, and says why: the bill's number is in the text, the IBAN or the name is the vendor's, or the amount is
-the same. It only chooses a bill in advance if at least two of these fit, and no other bill fits equally well. Nothing is
-booked until a person has checked the amounts and selected **Match**.
+the same. It only chooses a bill in advance if at least two of these fit, and no other bill fits equally well. If a payment
+in Odoo has the same amount and no bank booking yet, the page names it and chooses nothing, because the booking probably
+belongs to it. Nothing is booked until a person has checked the amounts and selected **Match**.
 
 - **What Odoo books:** the booking's journal entry moves from the suspense account to the payable account, and Odoo
   reconciles it with the bill. There is no separate payment, and a failure changes nothing. BillCraft reads the new

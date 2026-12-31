@@ -1,4 +1,5 @@
 """Bank bookings on the BillCraft page. A person confirms each match, and Odoo books it with this person's rights."""
+from datetime import timedelta
 from decimal import Decimal
 
 from odoo import Command, api, fields, models
@@ -12,6 +13,8 @@ from .account_move import _exact
 BOOKINGS, MAX_BOOKINGS = 50, 500
 MAX_INVOICES = 2000
 RECENT = 10
+# A payment and its booking are rarely further apart.
+PAYMENT_DAYS = timedelta(days=45)
 
 
 def money(value, currency):
@@ -67,12 +70,31 @@ class BillcraftBankMatching(models.AbstractModel):
         known = {str(bill.id): self._billcraft_bill(bill) for bill in bills[:MAX_INVOICES]}
         prepared = suggestions.Invoices(known.values())
         allowed = Statement.has_access("write")
+        waiting = self._billcraft_payments(company, lines)
         return {
             "state": "on", "allowed": allowed, "undo": allowed, "screen": self._billcraft_screen(),
-            "bookings": [self._billcraft_booking(line, prepared, known) for line in lines],
+            "bookings": [self._billcraft_booking(line, prepared, known, waiting) for line in lines],
             "more": len(found) > limit and limit < MAX_BOOKINGS, "incomplete": len(bills) > MAX_INVOICES,
             "matched": self._billcraft_matches(company),
         }
+
+    @api.model
+    def _billcraft_payments(self, company, lines):
+        """Payments that somebody already entered, but that have no bank booking yet, by the journal and the amount.
+
+        Without an outstanding account, Odoo keeps the bill of a payment open until the booking arrives.
+        """
+        if not lines or not self.env["account.payment"].has_access("read"):
+            return {}
+        found = {}
+        for payment in self.env["account.payment"].search([
+            ("company_id", "=", company.id), ("journal_id", "in", lines.journal_id.ids), ("payment_type", "=", "outbound"),
+            ("state", "not in", ("draft", "canceled", "rejected")), ("is_matched", "=", False), ("move_id", "!=", False),
+            ("date", ">=", min(lines.mapped("date")) - PAYMENT_DAYS), ("date", "<=", max(lines.mapped("date")) + PAYMENT_DAYS),
+        ], order="date, id", limit=MAX_INVOICES):
+            key = payment.journal_id, payment.currency_id, _exact(payment.amount, payment.currency_id)
+            found.setdefault(key, []).append(payment)
+        return found
 
     @api.model
     def _billcraft_bill(self, bill):
@@ -88,19 +110,24 @@ class BillcraftBankMatching(models.AbstractModel):
         }
 
     @api.model
-    def _billcraft_booking(self, line, prepared, known):
+    def _billcraft_booking(self, line, prepared, known, waiting):
         suspense = line._billcraft_open()
         currency = suspense.currency_id
         rest = _exact(suspense.amount_currency, currency)
         found = prepared.suggest({
-            "text": line.payment_ref or "", "vendor": line.partner_id.commercial_partner_id.id or None,
+            "text": line.payment_ref or "", "date": text_date(line.date), "vendor": line.partner_id.commercial_partner_id.id or None,
             "counterparty": line.partner_name, "iban": line.account_number, "currency": currency.name, "open": rest})
         for row in found["candidates"]:
             bill = known[row["id"]]
             row.update(vendor=bill["vendor_name"], number=bill["number"], date=bill["date"], due=bill["due"],
                        open={"amount": str(bill["open"]), "currency": bill["currency"]})
+        payments = [payment.name or payment.display_name for payment in waiting.get((line.journal_id, currency, rest), [])
+                    if abs(payment.date - line.date) <= PAYMENT_DAYS]
+        if payments:
+            # The booking probably belongs to it, and another match would count the money twice.
+            found["chosen"] = []
         return {
-            **found, "id": str(line.id), "entry": line.move_id.id, "date": text_date(line.date), "account": line.journal_id.name,
+            **found, "payments": payments[:3], "id": str(line.id), "entry": line.move_id.id, "date": text_date(line.date), "account": line.journal_id.name,
             "title": line.partner_name or line.partner_id.name or None, "text": line.payment_ref or None,
             "amount": money(-_exact(line.amount, line.currency_id), line.currency_id), "open": money(rest, currency),
         }
@@ -159,6 +186,8 @@ class BillcraftBankMatching(models.AbstractModel):
     def _billcraft_check_rights(self, line):
         if not line.has_access("write"):
             raise AccessError(self.env._("You need accounting rights to match bank bookings."))
+        if line.review_state in ("reviewed", "supervised"):
+            line.move_id._check_review_state_access(line.review_state)
 
     @api.model
     def _billcraft_lock(self, line, bills):
