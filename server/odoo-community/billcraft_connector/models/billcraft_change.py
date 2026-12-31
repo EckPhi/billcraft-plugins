@@ -7,12 +7,13 @@ from odoo import api, fields, models
 
 from .. import client
 from ..routing import is_billcraft
+from . import billcraft_connection
 
 _logger = logging.getLogger(__name__)
 
 KEY = "billcraft.change"
 # After this many failures, BillCraft's own scheduled read finds the change.
-ATTEMPTS = 5
+ATTEMPTS = billcraft_connection.ATTEMPTS
 PAUSE = timedelta(minutes=5)
 ROWS = 1000
 
@@ -153,7 +154,8 @@ class BillcraftChange(models.Model):
             if not kept:
                 rows.filtered(lambda row: row.attempts >= ATTEMPTS).unlink()
             cron._trigger(at=now + PAUSE)
-        elif reason and kept:
+        elif kept:
+            # Sent, but maybe to another BillCraft than the one that reads the list.
             rows.attempts = ATTEMPTS
         else:
             # Another attempt cannot help until an administrator changes the settings.

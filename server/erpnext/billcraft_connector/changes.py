@@ -12,7 +12,7 @@ from billcraft_connector.routing import FROM_BILLCRAFT, ROUTING
 
 CHANGE = live.CHANGE
 # After this many failures, BillCraft's own scheduled read finds the change.
-ATTEMPTS = 5
+ATTEMPTS = live.ATTEMPTS
 # The scheduler tries again every five minutes. Until then, a new change does not cause another attempt.
 PAUSE = 4
 ROWS = 1000
@@ -118,7 +118,8 @@ def deliver(company):
                 live.update([name], attempts=attempts[name])
             if not kept:
                 live.remove({"company": company, "attempts": [">=", ATTEMPTS]})
-        elif reason and kept:
+        elif kept:
+            # Sent, but maybe to another BillCraft than the one that reads the list.
             live.update(covered, attempts=ATTEMPTS)
         else:
             # Another attempt cannot help until an administrator changes the settings.

@@ -238,20 +238,22 @@ BillCraft's ERP preview. This changes nothing in Odoo.
 
 BillCraft keeps a request open to Odoo for each connected company, and Odoo answers it as soon as an invoice, a bank
 transaction or a payment changed. BillCraft then reads the change right away instead of with its next scheduled read.
-This needs no settings in Odoo, and also works with BillCraft's desktop app, because Odoo never calls BillCraft.
+This needs no settings in Odoo beyond the **BillCraft Connector** group of the service account, and also works with BillCraft's desktop app, because Odoo never calls BillCraft.
 
 It needs version 0.4.0 of the plugin in BillCraft. BillCraft asks to approve its new requests once after the update.
 The plugin's page in BillCraft shows whether the connection works. **Accounting → Configuration → BillCraft Routing** shows the same in Odoo.
 
 - **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example
   `proxy_read_timeout 60s;` in nginx, which is also its default. Odoo's own `limit_time_real` must also be longer. The default is 120 seconds.
-- **Workers:** with `workers = 0`, each request has a thread, and up to five requests wait at the same time. Otherwise a
-  waiting request occupies one worker process, so only a third of them wait. With one or two workers, none does, and
-  BillCraft asks every ten seconds instead. To change the number, set the system parameter
+- **Workers:** a waiting request occupies one worker process, so only a third of them wait at the same time. With
+  `workers = 0`, it is a third of the threads, whose number is `ODOO_MAX_HTTP_THREADS`, by default twice the processor
+  cores plus one. The others ask every ten seconds instead, and so do all with one or two workers. The limit applies to
+  one database, so set a smaller number if several databases with BillCraft share the workers. To change the number, set the system parameter
   `billcraft.waiting_requests`. `0` turns waiting off for all. No database transaction stays open meanwhile.
 - **Stored changes:** Odoo keeps the IDs of changed records until BillCraft has confirmed them. If BillCraft does not
   ask for a week, or more than 10,000 changes are waiting, Odoo drops them. BillCraft reads everything again when it
   returns.
+- **First connection:** BillCraft reads everything once more after five minutes, to find what was still being saved.
 - **Several BillCrafts:** only one can use the live connection of a company. Another one, for example a copy, shows this
   and continues with its scheduled reads.
 

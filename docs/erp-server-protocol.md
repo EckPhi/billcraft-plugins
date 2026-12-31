@@ -177,7 +177,8 @@ out for a credit note.
 
 BillCraft keeps one request to `changes` open for each company. The module answers it as soon as something changed.
 BillCraft opens it, so it also works where the ERP cannot reach BillCraft. All three endpoints need the same rights as
-creating and reading a draft.
+creating and reading a draft, and a right that only the service account has. Otherwise, somebody who enters invoices
+could take changes away from BillCraft or answer for it.
 
 | Operation | Method | Request | Reply |
 | --- | --- | --- | --- |
@@ -197,13 +198,15 @@ for [change notifications](#change-notifications) say what a change contains.
   accept a position from before.
 - Store changes from the first request on. Stop after a week without contact or with more than 10,000 changes, and
   answer the next request with `reset`.
-- Send at most 500 changes and requests at once.
+- A transaction that began before the first request can still commit a change that is not stored. So answer with `reset`
+  once more some minutes after a list began.
+- Send at most 500 changes and 100 requests at once. BillCraft accepts 512 KiB.
 
 **Waiting.** Answer after `wait` seconds at the latest, and after no more than 25, with the same position if nothing
 changed.
 
 - Keep no transaction, lock or snapshot open in between.
-- Limit how many requests wait on the whole server, so that people always find a free worker or thread. If all places
+- Limit how many requests wait, for example to a third of the workers or threads, so that people always find a free worker or thread. If all places
   are taken, answer at once. BillCraft then asks again after some seconds.
 - `reader` is a random ID of the BillCraft process. A new request of the same reader ends its older one, for example
   after the connection broke. Refuse another reader with 409 until the first one has been silent for a minute.

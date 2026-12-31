@@ -1,7 +1,7 @@
 """The live connection, and uploads that BillCraft fetches itself. dev/test_concurrency.py has the simultaneous part."""
 import json
 import time
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import HttpCase, tagged
@@ -48,8 +48,8 @@ class TestLive(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
-    def poll(self, position, wait=0, accepts=()):
-        return self.post("changes", {"company": str(self.company.id), "reader": "test", "position": position,
+    def poll(self, position, wait=0, accepts=(), reader="test"):
+        return self.post("changes", {"company": str(self.company.id), "reader": reader, "position": position,
                                      "wait": wait, "accepts": list(accepts)})
 
     def answer(self, request, outcome="done", document=None, reason=None):
@@ -110,7 +110,71 @@ class TestLive(AccountTestInvoicingCommon, HttpCase):
         self.note("2026-10-01")
         self.connection.seen = time.time() - live.ACTIVE - 1
         self.env["billcraft.change"]._cron_notify()
+        self.env["billcraft.change"]._cron_notify()
         self.assertEqual([change["bank_periods"][0]["from"] for change in self.billcraft.changes], ["2026-10-01"])
+        # The notification can have reached another BillCraft than this one.
+        position = f"{self.connection.epoch}:{self.connection.handed}"
+        self.assertEqual(self.poll(position)["bank_periods"][0]["from"], "2026-10-01")
+        # A full list still becomes notifications.
+        self.note("2026-10-02")
+        self.connection.seen = time.time() - live.ACTIVE - 1
+        with patch.object(live, "MAX_ROWS", 0):
+            self.env["billcraft.change"]._cron_notify()
+        self.assertEqual(self.billcraft.changes[-1]["bank_periods"][0]["from"], "2026-10-02")
+        self.assertFalse(self.rows)
+
+    def test_everything_is_read_once_more_after_the_first_connection(self):
+        """A long import can have begun before it."""
+        position = self.poll(None)["position"]
+        self.assertFalse(self.poll(position)["reset"])
+        self.connection.again_at = time.time() - 1
+        found = self.poll(position)
+        self.assertTrue(found["reset"])
+        self.assertFalse(self.poll(found["position"])["reset"])
+        self.assertFalse(self.connection.again_at)
+
+    def test_a_copy_of_billcraft_takes_over_after_a_minute(self):
+        position = self.poll(None)["position"]
+        self.note()
+        first = self.poll(position)
+        self.connection.seen = time.time() - live.RESERVED - 1
+        # The copy has not saved the last batch, so it gets it again.
+        self.assertEqual(self.poll(position, reader="copy")["bank_periods"], first["bank_periods"])
+        self.poll(f"{self.connection.epoch}:2", reader="copy")
+        # The first one returns with a position that the copy has already passed.
+        self.connection.seen = time.time() - live.RESERVED - 1
+        self.assertTrue(self.poll(first["position"])["reset"])
+
+    def test_a_large_reconciliation_arrives_in_parts(self):
+        position = self.poll(None)["position"]
+        self.rows.create([{"company_id": self.company.id, "bill_number": number + 1} for number in range(live.ROWS + 20)])
+        found = []
+        while (part := self.poll(position))["position"] != position:
+            self.assertLessEqual(len(part["invoices"]), live.ROWS)
+            position = part["position"]
+            found += part["invoices"]
+        self.assertCountEqual(found, [str(number + 1) for number in range(live.ROWS + 20)])
+
+    def test_only_the_service_account_can_use_the_list(self):
+        self.key = self._key(self.person)
+        for name in ("changes", "results"):
+            response = self.url_open(f"/billcraft/v1/{name}", data=json.dumps({
+                "company": str(self.company.id), "reader": "x", "position": None, "wait": 0, "accepts": [],
+                "results": []}), headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"})
+            self.assertEqual(response.status_code, 403)
+
+    def test_files_wait_for_billcraft_after_the_address_is_gone(self):
+        self.billcraft.credentials.clear()
+        routing = self.route()
+        self.upload(test_routing.PDF)
+        upload = self.uploads()
+        upload.sudo().write({"state": "failed", "reason": client.UNREACHABLE})
+        routing.write({"address": False, "credential": False})
+        self.env["billcraft.upload"]._cron_send()
+        self.assertEqual((upload.state, upload.reason, len(self.rows)), ("waiting", "offline", 1))
+        sent = upload.sent_at
+        self.env["billcraft.upload"]._cron_send()
+        self.assertEqual((upload.sent_at, len(self.rows)), (sent, 1))
 
     def test_only_a_few_requests_wait(self):
         position = self.poll(None)["position"]
@@ -121,9 +185,11 @@ class TestLive(AccountTestInvoicingCommon, HttpCase):
             started = time.monotonic()
             self.poll(position, 2)
             self.assertEqual(time.monotonic() - started > 1.8, waits)
-        with patch.dict(live.config.options, {"workers": 0}):
-            self.env["ir.config_parameter"].sudo().set_str("billcraft.waiting_requests", "")
-            self.assertEqual(self.env["billcraft.connection"]._billcraft_limit(), 5)
+        self.env["ir.config_parameter"].sudo().set_str("billcraft.waiting_requests", "")
+        for workers, threads, limit in ((0, 5, 1), (0, 9, 3), (2, 9, 0), (6, 9, 2)):
+            with patch.object(live, "config", MagicMock(max_http_threads=threads)) as config:
+                config.__getitem__.side_effect = {"workers": workers}.get
+                self.assertEqual(self.env["billcraft.connection"]._billcraft_limit(), limit)
 
     # Uploads
 

@@ -4,7 +4,7 @@ import hashlib
 
 import frappe
 from frappe import _
-from frappe.utils import now
+from frappe.utils import now, time_diff_in_seconds
 
 from billcraft_connector import client, live, purchase_invoices, routing
 from billcraft_connector.errors import Refused
@@ -80,6 +80,9 @@ def retry(name):
     doc = frappe.get_doc(UPLOAD, name)
     doc.check_permission("read")
     check_access(doc.company)
+    # The lock comes first in a new transaction, because BillCraft can be sending its result right now.
+    frappe.db.rollback()
+    doc = frappe.get_doc(UPLOAD, name, for_update=True)
     if doc.status not in ("Not Sent", "Failed"):
         return summary(doc)
     content = stored_content(doc)
@@ -134,7 +137,19 @@ def fetched(name, answer):
     """BillCraft's result for a waiting upload."""
     doc = frappe.db.exists(UPLOAD, name) and frappe.get_doc(UPLOAD, name, for_update=True)
     if doc and doc.status in ("Not Sent", "Failed"):
+        # The dialog shows results for a minute. Later, the person has closed it.
+        late = time_diff_in_seconds(now(), doc.sent_at) > 50
         store_result(doc, *client.result(answer))
+        if late:
+            tell(doc)
+
+
+def tell(doc):
+    """A notification for the person who uploaded the file."""
+    frappe.get_doc({
+        "doctype": "Notification Log", "for_user": doc.owner, "type": "Alert", "document_type": UPLOAD,
+        "document_name": doc.name, "subject": frappe.utils.escape_html(f"{doc.file_name}: {doc.reason}"),
+    }).insert(ignore_permissions=True)  # fmt: skip
 
 
 def send(doc, content):

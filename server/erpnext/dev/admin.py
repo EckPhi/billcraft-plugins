@@ -26,6 +26,7 @@ PERMISSIONS = {
     "Bank Transaction": ["read"],
     "Payment Entry": ["read"],
     "Payment Ledger Entry": ["read"],
+    "BillCraft Connection": ["read", "write"],
 }
 
 

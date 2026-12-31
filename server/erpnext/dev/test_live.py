@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -188,13 +189,73 @@ class LiveTests(unittest.TestCase):
         frappe.db.set_value(CONNECTION, {"company": SETTINGS["company"]}, "seen", time.time() - live.ACTIVE - 1)
         self.commit()
         changes.deliver(SETTINGS["company"])
+        changes.deliver(SETTINGS["company"])
         self.assertEqual([change["invoices"] for change in self.billcraft.changes], [["b"]])
+        # The notification can have reached another BillCraft than this one.
+        self.assertEqual(self.poll(None)["invoices"], [])
+        position = self.connect()
+        self.note("c")
+        self.away()
+        changes.deliver(SETTINGS["company"])
+        self.assertEqual(self.poll(position)["invoices"], ["c"])
+
+    def away(self, seconds=live.ACTIVE + 1):
+        """BillCraft has not asked for some time."""
+        frappe.db.set_value(CONNECTION, {"company": SETTINGS["company"]}, "seen", time.time() - seconds)
+        self.commit()
+
+    def test_a_full_list_still_becomes_notifications(self):
+        self.notify()
+        self.connect()
+        self.note("a")
+        self.away()
+        with patch.object(live, "MAX_ROWS", 0):
+            live.tidy()
+        changes.deliver(SETTINGS["company"])
+        self.assertEqual([change["invoices"] for change in self.billcraft.changes], [["a"]])
+        self.assertEqual(frappe.db.count(CHANGE), 0)
+
+    def test_everything_is_read_once_more_after_the_first_connection(self):
+        """A long import can have begun before it."""
+        position = self.connect()
+        self.assertFalse(self.poll(position)["reset"])
+        frappe.db.set_value(CONNECTION, {"company": SETTINGS["company"]}, "again_at", time.time() - 1)
+        self.commit()
+        found = self.poll(position)
+        self.assertTrue(found["reset"])
+        self.assertFalse(self.poll(found["position"])["reset"])
+        # An ordinary reset does not cause it again.
+        self.assertEqual(frappe.db.get_value(CONNECTION, {"company": SETTINGS["company"]}, "again_at"), 0)
+
+    def test_a_copy_of_billcraft_takes_over_after_a_minute(self):
+        position = self.connect()
+        self.note("a")
+        self.commit()
+        first = self.poll(position)
+        copy = {"company": SETTINGS["company"], "reader": "copy", "position": position, "wait": 0, "accepts": []}
+        self.refused(409, send("changes", body=copy))
+        self.away(live.RESERVED + 1)
+        # The copy has not saved the last batch, so it gets it again.
+        self.assertEqual(self.poll(position, reader="copy")["invoices"], ["a"])
+        self.poll(first["position"].replace(":1", ":2"), reader="copy")
+        self.refused(409, send("changes", body={**copy, "reader": "test"}))
+        # The first one returns with a position that the copy has already passed.
+        self.away(live.RESERVED + 1)
+        self.assertTrue(self.poll(first["position"])["reset"])
+
+    def test_only_the_service_account_can_use_the_list(self):
+        person = admin.account(new("person") + "@example.com", "Accounts Manager")
+        self.commit()
+        body = {"company": SETTINGS["company"], "reader": "x", "position": None, "wait": 0, "accepts": []}
+        self.refused(403, send("changes", body=body, authorization=person))
+        body = {"company": SETTINGS["company"], "results": []}
+        self.refused(403, send("results", body=body, authorization=person))
 
     # Waiting
 
     def test_waiting_requests_leave_room_for_people(self):
         """With 2 workers of 4 threads, as in the Runtipi app."""
-        other = admin.account(new("other") + "@example.com", "Accounts User")
+        other = admin.account(new("other") + "@example.com", admin.ROLE)
         permission = frappe.get_all("User Permission", {"allow": "Company"}, pluck="name", order_by="creation desc")[0]
         frappe.db.set_value("User Permission", permission, "for_value", SETTINGS["other_company"])
         self.commit()
@@ -220,12 +281,14 @@ class LiveTests(unittest.TestCase):
             # No transaction stays open meanwhile.
             frappe.db.rollback()
             root = admin.root()
-            for _ in range(5):
-                [[longest]] = root.sql(
-                    "select coalesce(max(timestampdiff(second, trx_started, now())), 0) from information_schema.innodb_trx"
-                    " where trx_mysql_thread_id != connection_id()")  # fmt: skip
-                self.assertLess(longest, 2)
-                time.sleep(0.2)
+            opened = 0
+            for _ in range(40):
+                [[count]] = root.sql(
+                    "select count(*) from information_schema.innodb_trx where trx_mysql_thread_id != connection_id()")
+                opened += count > 0
+                time.sleep(0.05)
+            # Only the short looks once a second.
+            self.assertLess(opened, 10)
             times = list(pool.map(ping, range(60)))
             for found in waiting:
                 self.assertEqual(found.result()[0], 200)
@@ -283,6 +346,35 @@ class LiveTests(unittest.TestCase):
         status, reply = self.request("method/billcraft_connector.uploads.status", {"name": first["name"]})
         self.assertEqual(reply["message"]["status"], "Accepted")
         self.assertEqual(self.billcraft.requests, [])
+        self.assertFalse(frappe.db.exists("Notification Log", {"document_name": first["name"]}))
+
+    def test_the_person_hears_about_a_late_result(self):
+        self.route(address="", credential="")
+        _, sent = self.upload(self.content())
+        frappe.db.set_value(UPLOAD, sent["name"], "sent_at", frappe.utils.add_to_date(frappe.utils.now(), hours=-1))
+        self.commit()
+        [request] = self.poll(self.connect(["upload"]), accepts=["upload"])["requests"]
+        self.answer(request, "refused", None, "rejected")
+        told = frappe.get_doc("Notification Log", {"document_name": sent["name"]})
+        self.assertEqual(told.for_user, frappe.db.get_value(UPLOAD, sent["name"], "owner"))
+        self.assertIn("Only PDFs", told.subject)
+
+    def test_another_attempt_does_not_overwrite_a_result(self):
+        self.route(address="", credential="")
+        _, sent = self.upload(self.content())
+        locked = threading.Event()
+
+        def finish():
+            doc = frappe.get_doc(UPLOAD, sent["name"], for_update=True)
+            locked.set()
+            time.sleep(2)
+            doc.db_set("status", "Accepted")
+            frappe.db.commit()
+
+        thread = self.elsewhere(finish)
+        self.assertTrue(locked.wait(30))
+        self.assertEqual(self.retry(sent["name"])["status"], "Accepted")
+        thread.join()
 
     def test_the_person_sees_why_billcraft_took_no_file(self):
         self.route(address="", credential="")

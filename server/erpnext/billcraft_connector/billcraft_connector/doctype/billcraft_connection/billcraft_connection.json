@@ -13,7 +13,8 @@
   "accepts",
   "turn",
   "waiting_until",
-  "seen"
+  "seen",
+  "again_at"
  ],
  "fields": [
   {
@@ -76,6 +77,13 @@
    "fieldname": "seen",
    "fieldtype": "Float",
    "label": "Last Contact (Unix Time)",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "again_at",
+   "fieldtype": "Float",
+   "label": "Read Everything Again At (Unix Time)",
    "read_only": 1,
    "default": "0"
   }

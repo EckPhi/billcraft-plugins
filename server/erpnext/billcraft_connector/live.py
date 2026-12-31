@@ -23,14 +23,20 @@ RESERVED = 60
 # As long as BillCraft asks, ERPNext does not also send notifications.
 ACTIVE = 300
 ROWS = 500
+# A file name can be long, and BillCraft limits the size of an answer.
+REQUESTS = 100
+# Transactions that began before the list store nothing in it. After this time, BillCraft reads everything once more.
+OVERLAP = 300
 # BillCraft reads everything again if it was away for longer, or if more has changed.
 MAX_AGE = 7 * 24 * 3600
 MAX_ROWS = 10_000
+# After this many failures, a change is no longer sent as a notification.
+ATTEMPTS = 5
 
 
 def state(company):
     return frappe.db.get_value(
-        CONNECTION, {"company": company}, ["epoch", "handed", "confirmed", "reader", "accepts", "turn", "waiting_until", "seen"],
+        CONNECTION, {"company": company}, ["epoch", "handed", "confirmed", "reader", "accepts", "turn", "waiting_until", "seen", "again_at"],
         as_dict=True,
     )  # fmt: skip
 
@@ -99,7 +105,7 @@ def lock(company):
 
 
 def waiting_limit():
-    """How many requests may wait at the same time, on the whole site. The others need free threads."""
+    """How many requests may wait at the same time on this site. The others need free threads."""
     if (limit := frappe.conf.get("billcraft_waiting_requests")) is not None:
         return int(limit)
     # A worker without threads can serve nobody else meanwhile.
@@ -119,6 +125,7 @@ def read(company, reader, position, wait, accepted, describe):
             frappe.db.rollback()
             if batch := take(company, position, turn, accepted, describe):
                 return batch
+            frappe.db.rollback()
             left = end - time.monotonic()
             if left <= 0:
                 return batch_of(position, [], [], [])
@@ -145,7 +152,8 @@ def start(company, reader, position, accepted, turn):
         raise Refused(409, "Another BillCraft reads the changes of this company.")
     epoch, _, number = (position or "").rpartition(":")
     number = int(number) if number.isascii() and number.isdigit() and len(number) < 10 else -1
-    known = bool(epoch) and epoch == found.epoch and found.confirmed <= number <= found.handed
+    again = bool(found.again_at) and found.again_at <= time.time()
+    known = bool(epoch) and epoch == found.epoch and found.confirmed <= number <= found.handed and not again
     values = {"reader": reader, "accepts": " ".join(accepted), "turn": turn, "waiting_until": 0, "seen": time.time()}
     if known:
         values["confirmed"] = number
@@ -155,6 +163,10 @@ def start(company, reader, position, accepted, turn):
     else:
         # BillCraft reads everything after this answer, so the changes until now are no longer needed.
         values.update(epoch=frappe.generate_hash(length=12), handed=0, confirmed=0, turn=None)
+        if not found.epoch:
+            values["again_at"] = time.time() + OVERLAP
+        elif again:
+            values["again_at"] = 0
         remove({"company": company, "kind": ["is", "not set"]})
         lost = {"company": company, "position": [">", 0]}
     update(frappe.get_all(CHANGE, lost, pluck="name"), position=0)
@@ -206,6 +218,7 @@ def take(company, position, turn, accepted, describe):
     if not rows:
         return None
     changes = [row for row in rows if not row.kind]
+    rows = changes + [row for row in rows if row.kind][:REQUESTS]
     requests, obsolete = [], []
     for row in rows:
         if row.kind:
@@ -249,6 +262,9 @@ def tidy():
         found = state(company)
         changes = {"company": company, "kind": ["is", "not set"]}
         if time.time() - found.seen > MAX_AGE or frappe.db.count(CHANGE, changes) > MAX_ROWS:
+            if frappe.db.exists("BillCraft Routing", {"company": company, "notify": 1}):
+                # The others are still sent as notifications.
+                changes["attempts"] = [">=", ATTEMPTS]
             remove(changes)
             frappe.db.set_value(CONNECTION, {"company": company}, "epoch", None, update_modified=False)
         frappe.db.commit()

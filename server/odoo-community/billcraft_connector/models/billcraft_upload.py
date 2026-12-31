@@ -165,7 +165,8 @@ class BillcraftUpload(models.Model):
         if self.state not in ("waiting", "failed"):
             return
         state, reason, document = client.result(answer)
-        self.write({"state": state, "reason": reason, "document": document, "sent_at": fields.Datetime.now()})
+        self.write({"state": state, "reason": reason, "document": document, "attempts": self.attempts + 1,
+                    "sent_at": fields.Datetime.now()})
         if self.create_uid.active and not self.source_email:
             self.create_uid._bus_send("simple_notification", {
                 "type": "warning" if state == client.FAILED else "success", "title": self.name,
@@ -189,10 +190,12 @@ class BillcraftUpload(models.Model):
     @api.model
     def _cron_send(self):
         """Sends new files, and repeats what failed for a reason that can pass."""
+        routings = self.env["billcraft.routing"].sudo().search([("enabled", "=", True)])
         domain = [
-            ("company_id", "in", self.env["billcraft.routing"].sudo().search(
-                # Without an address, BillCraft fetches the files.
-                [("enabled", "=", True), ("address", "!=", False)]).company_id.ids),
+            ("company_id", "in", routings.company_id.ids),
+            # Without an address, BillCraft fetches the files. Then this only queues those that were not yet.
+            "|", ("company_id", "in", routings.filtered("address").company_id.ids),
+            ("reason", "not in", [OFFLINE, NOT_YET, ASKED]),
             "|", ("state", "=", "waiting"),
             "&", "&", ("state", "=", "failed"), ("reason", "in", client.TEMPORARY), ("attempts", "<", ATTEMPTS),
         ]

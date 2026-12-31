@@ -42,6 +42,7 @@ Create a role in **Role List**, and give it only these permissions in **Role Per
 | Cost Center | Read |
 | Account | Select |
 | Purchase Invoice | Read, Write, Create |
+| BillCraft Connection | Read, Write |
 
 Do not add **Submit**. Create a user with only this role, and add a **User Permission** for each company
 that BillCraft may use. Without one, the account can use every company. Further User Permissions, for
@@ -230,7 +231,9 @@ BillCraft's ERP preview. This changes nothing in ERPNext.
 
 BillCraft keeps a request open to ERPNext for each connected company, and ERPNext answers it as soon as an invoice, a bank
 transaction or a payment changed. BillCraft then reads the change right away instead of with its next scheduled read.
-This needs no settings in ERPNext, and also works with BillCraft's desktop app, because ERPNext never calls BillCraft.
+This also works with BillCraft's desktop app, because ERPNext never calls BillCraft. The role of the
+[service account](#service-account) needs **Read** and **Write** for **BillCraft Connection**. Add them if you created the
+role before this version. Do not give them to people, because they could then take changes away from BillCraft.
 
 It needs version 0.4.0 of the plugin in BillCraft. BillCraft asks to approve its new requests once after the update.
 The plugin's page in BillCraft shows whether the connection works. **Check Connection** in **BillCraft Routing** shows the same in ERPNext.
@@ -238,12 +241,14 @@ The plugin's page in BillCraft shows whether the connection works. **Check Conne
 - **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example
   `proxy_read_timeout 60s;` in nginx, which is also its default. The timeout of Gunicorn must also be longer than 40 seconds. The default is 120.
 - **Threads:** a waiting request occupies one thread of the web server, but no database transaction. At most two wait at
-  the same time on the whole site, or one if the workers have no threads. With the usual 2 workers of 4 threads, 6 stay
-  free. Change the number with `bench --site <site> set-config -p billcraft_waiting_requests 1`. With more companies than places,
+  the same time on a site, or one if the workers have no threads. With the usual 2 workers of 4 threads, 6 stay
+  free. ERPNext does not know how many threads there are, so set a smaller number if there are fewer than four, or if
+  several sites with BillCraft share the workers. Change the number with `bench --site <site> set-config -p billcraft_waiting_requests 1`. With more companies than places,
   the others ask every ten seconds. `0` turns waiting off for all.
 - **Stored changes:** ERPNext keeps the IDs of changed records until BillCraft has confirmed them. If BillCraft does not
   ask for a week, or more than 10,000 changes are waiting, ERPNext drops them. BillCraft reads everything again when it
   returns.
+- **First connection:** BillCraft reads everything once more after five minutes, to find what was still being saved.
 - **Several BillCrafts:** only one can use the live connection of a company. Another one, for example a copy, shows this
   and continues with its scheduled reads.
 

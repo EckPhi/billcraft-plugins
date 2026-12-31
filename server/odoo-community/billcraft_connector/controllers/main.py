@@ -245,6 +245,9 @@ class BillcraftController(http.Controller):
 
     def _live_env(self, company):
         env = env_for(company)
+        # People with rights for bills could otherwise take changes away from BillCraft, or answer for it.
+        if not env.user.has_group("billcraft_connector.group_connector"):
+            raise Forbidden("This account is not the one of BillCraft.")
         # The same rights as for the drafts, because the list also contains uploaded bills.
         for right in ("read", "create"):
             env["account.move"].check_access(right)

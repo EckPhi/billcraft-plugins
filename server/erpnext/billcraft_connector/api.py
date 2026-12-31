@@ -265,6 +265,8 @@ def live_company(name):
     # The same rights as for the drafts, because the list also contains uploaded invoices.
     for right in ("read", "create"):
         frappe.has_permission(purchase_invoices.INVOICE, right, throw=True)
+    # People with these rights could otherwise take changes away from BillCraft, or answer for it.
+    frappe.has_permission(live.CONNECTION, "write", throw=True)
     return company
 
 

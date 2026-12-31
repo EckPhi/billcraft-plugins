@@ -21,9 +21,15 @@ RESERVED = 60
 # As long as BillCraft asks, Odoo does not also send notifications.
 ACTIVE = 300
 ROWS = 500
+# A file name can be long, and BillCraft limits the size of an answer.
+REQUESTS = 100
+# Transactions that began before the list store nothing in it. After this time, BillCraft reads everything once more.
+OVERLAP = 300
 # BillCraft reads everything again if it was away for longer, or if more has changed.
 MAX_AGE = 7 * 24 * 3600
 MAX_ROWS = 10_000
+# After this many failures, a change is no longer sent as a notification.
+ATTEMPTS = 5
 
 
 def batch(position, periods=(), bills=(), requests=(), reset=False):
@@ -49,6 +55,7 @@ class BillcraftConnection(models.Model):
     # Unix time, because these are compared with a precision that a person does not need.
     waiting_until = fields.Float(readonly=True, digits=(16, 3))
     seen = fields.Float("Last Contact", readonly=True, digits=(16, 3))
+    again_at = fields.Float("Read Everything Again At", readonly=True, digits=(16, 3))
 
     _company_unique = models.Constraint("UNIQUE(company_id)", "The company already has a connection.")
 
@@ -64,12 +71,12 @@ class BillcraftConnection(models.Model):
 
     @api.model
     def _billcraft_limit(self):
-        """How many requests may wait at the same time, in the whole database. The others need free workers."""
+        """How many requests may wait at the same time, in this database. The others need free workers."""
         limit = self.env["ir.config_parameter"].sudo().get_str("billcraft.waiting_requests")
         if limit and limit.isdigit():
             return int(limit)
-        # A worker process serves nobody else meanwhile. Without them, each request has a thread.
-        return config["workers"] // 3 if config["workers"] else 5
+        # A worker process or thread serves nobody else meanwhile.
+        return (config["workers"] or config.max_http_threads) // 3
 
     def _billcraft_restart(self):
         """Start a new transaction, to see what others have saved."""
@@ -111,7 +118,15 @@ class BillcraftConnection(models.Model):
         self._billcraft_restart()
 
     def _billcraft_lock(self):
-        # Fails if somebody else changed the row since the transaction began. Odoo then repeats the request.
+        """Locks the row. This can start a new transaction, so read the other records afterwards.
+
+        Fails if somebody else changed the row since the transaction began. Odoo then repeats the request.
+        """
+        for _attempt in range(20):
+            if self.try_lock_for_update():
+                return
+            self._billcraft_restart()
+            time.sleep(0.1)
         self.lock_for_update()
 
     @api.model
@@ -123,7 +138,9 @@ class BillcraftConnection(models.Model):
             raise Conflict("Another BillCraft reads the changes of this company.")
         epoch, _, number = (position or "").rpartition(":")
         number = int(number) if number.isascii() and number.isdigit() and len(number) < 10 else -1
-        known = bool(epoch) and epoch == connection.epoch and connection.confirmed <= number <= connection.handed
+        again = bool(connection.again_at) and connection.again_at <= time.time()
+        known = (bool(epoch) and epoch == connection.epoch and not again
+                 and connection.confirmed <= number <= connection.handed)
         rows = self.env["billcraft.change"].sudo().search([("company_id", "=", connection.company_id.id)])
         values = {"reader": reader, "accepts": " ".join(accepts), "waiting_until": 0, "seen": time.time()}
         if known:
@@ -136,7 +153,10 @@ class BillcraftConnection(models.Model):
             values.update(turn=False, epoch=uuid.uuid4().hex[:12], handed=0, confirmed=0)
             done = rows.filtered(lambda row: not row.kind)
             lost = rows.filtered("position") - done
+            if again:
+                values["again_at"] = 0
             if not connection.epoch:
+                values["again_at"] = time.time() + OVERLAP
                 self.env.transaction.invalidate_ormcache()
         done.unlink()
         lost.position = 0
@@ -160,10 +180,16 @@ class BillcraftConnection(models.Model):
             return batch(position)
         domain = [("company_id", "=", self.company_id.id), ("position", "=", 0),
                   ("kind", "in", [False, *accepts])]
-        rows = self.env["billcraft.change"].sudo().search(domain, limit=ROWS)
-        if not rows:
+        changes = self.env["billcraft.change"].sudo()
+        if not changes.search_count(domain, limit=1):
             return None
         self._billcraft_lock()
+        if self.turn != turn:
+            return batch(position)
+        rows = changes.search(domain, limit=ROWS)
+        rows -= rows.filtered("kind")[REQUESTS:]
+        if not rows:
+            return None
         requests = []
         for row in rows.filtered("kind"):
             upload = row.upload_id
@@ -196,6 +222,10 @@ class BillcraftConnection(models.Model):
             rows = self.env["billcraft.change"].sudo().search(
                 [("company_id", "=", connection.company_id.id), ("kind", "=", False)])
             if time.time() - connection.seen > MAX_AGE or len(rows) > MAX_ROWS:
+                if self.env["billcraft.routing"].sudo().search_count(
+                        [("notify", "=", True), ("company_id", "=", connection.company_id.id)], limit=1):
+                    # The others are still sent as notifications.
+                    rows = rows.filtered(lambda row: row.attempts >= ATTEMPTS)
                 rows.unlink()
                 connection.epoch = False
                 self.env.transaction.invalidate_ormcache()
