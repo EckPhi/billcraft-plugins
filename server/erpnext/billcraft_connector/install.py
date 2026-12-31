@@ -8,6 +8,54 @@ IDENTIFIED = ("Supplier", "Cost Center", "Purchase Invoice", "Bank Account", "Ba
 COMMON = {"module": "BillCraft Connector", "read_only": 1, "no_copy": 1, "print_hide": 1}
 
 
+PAGE = "billcraft"
+
+
+def add_to_menu():
+    """Offer the BillCraft page beside the purchase invoices. Repeating this changes nothing."""
+    try:
+        from frappe.desk.doctype.custom_sidebar.custom_sidebar import add_site_sidebar_item
+    except ImportError:
+        add_to_workspace()
+    else:
+        # ERPNext 16. The item belongs to the site, so an update of ERPNext keeps it.
+        item = {"type": "Link", "link_type": "Page", "link_to": PAGE, "label": "BillCraft", "icon": "receipt-text"}
+        add_site_sidebar_item("Accounts", {**item, "collapsible": 1})
+
+
+def add_to_workspace():
+    """ERPNext 15 has the links of the accounting pages in workspaces. An update of ERPNext can replace them."""
+    parent = {"parenttype": "Workspace", "parentfield": "links", "parent": "Payables"}
+    if frappe.db.exists("Workspace Link", {**parent, "link_type": "Page", "link_to": PAGE}):
+        return
+    invoices = frappe.db.get_value("Workspace Link", {**parent, "type": "Link", "link_to": "Purchase Invoice"}, "idx")
+    if not invoices:
+        return
+    # Only this row. Saving the workspace would stop ERPNext from updating it.
+    frappe.db.sql(
+        "update `tabWorkspace Link` set idx = idx + 1 where parenttype = 'Workspace' and parentfield = 'links' "
+        "and parent = 'Payables' and idx > %s", invoices)  # fmt: skip
+    # A card that knows the number of its links stands above them.
+    card = frappe.get_all(
+        "Workspace Link", {**parent, "type": "Card Break", "idx": ["<", invoices]}, ["name", "link_count"],
+        order_by="idx desc", limit_page_length=1,
+    )  # fmt: skip
+    if card and card[0].link_count:
+        frappe.db.set_value("Workspace Link", card[0].name, "link_count", card[0].link_count + 1, update_modified=False)
+    frappe.get_doc({
+        "doctype": "Workspace Link", **parent, "idx": invoices + 1, "type": "Link", "label": "BillCraft",
+        "link_type": "Page", "link_to": PAGE,
+    }).db_insert()  # fmt: skip
+    frappe.clear_cache()
+
+
+def remove_from_menu():
+    for doctype in ("Workspace Link", "Sidebar Item"):
+        if frappe.db.exists("DocType", doctype):
+            frappe.db.delete(doctype, {"link_to": PAGE})
+    frappe.clear_cache()
+
+
 def prepare():
     """Add the fields and the role, and give existing records an ID. Repeating this changes nothing."""
     if not frappe.db.exists("Role", ROLE):
@@ -41,6 +89,7 @@ def prepare():
             "insert_after": "billcraft_document",
         },
     ]
+    add_to_menu()
     create_custom_fields(
         {doctype: [{**COMMON, **field} for field in added] for doctype, added in fields.items()}
     )

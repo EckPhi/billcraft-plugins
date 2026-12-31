@@ -234,13 +234,32 @@ exceptions. Code of other modules that runs with all rights is not restricted ei
 To connect one, upload its PDF to BillCraft and accept it there. Then select **Link to** next to the bill in
 BillCraft's ERP preview. This changes nothing in Odoo.
 
+## BillCraft page
+
+**Accounting → Vendors → BillCraft** (**Invoicing** in some installations) shows for one company:
+
+- **What is open in BillCraft:** invoices to review, ERP records that need a decision, and open issues, with links. An
+  administrator of BillCraft turns this on with **Show open work in the ERP** on the page of the Odoo plugin. It is off
+  by default, because everybody who can read the company's vendor bills then sees these vendors, numbers, dates and amounts.
+- **Uploads:** people who can create vendor bills send PDFs to BillCraft's inbox, and see the results of the last ten. This
+  needs [routing](#route-vendor-bills-through-billcraft) or, without it, the [live connection](#live-connection) with
+  **Accept PDFs uploaded in the ERP** in BillCraft.
+- **The connection:** whether BillCraft is connected, its last contact, and what is not set up yet.
+
+BillCraft sends the open work over the live connection, and Odoo stores the last one. The browser only asks Odoo, so
+it never gets a credential, and the page also opens while BillCraft is off. It then says how old the open work is.
+Odoo deletes it after a week without contact, or if BillCraft turns it off.
+
+The page is for people with the invoicing or read-only rights of accounting. It follows the companies that are active in
+the company menu.
+
 ## Live connection
 
 BillCraft keeps a request open to Odoo for each connected company, and Odoo answers it as soon as an invoice, a bank
 transaction or a payment changed. BillCraft then reads the change right away instead of with its next scheduled read.
 This needs no settings in Odoo beyond the **BillCraft Connector** group of the service account, and also works with BillCraft's desktop app, because Odoo never calls BillCraft.
 
-It needs version 0.4.0 of the plugin in BillCraft. BillCraft asks to approve its new requests once after the update.
+It needs version 0.5.0 of the plugin for the open work on the [BillCraft page](#billcraft-page), and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
 The plugin's page in BillCraft shows whether the connection works. **Accounting → Configuration → BillCraft Routing** shows the same in Odoo.
 
 - **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example

@@ -1,0 +1,210 @@
+"""The BillCraft page, as the browser asks for it. test.py runs this in the container of start.py."""
+
+import json
+import sys
+import time
+import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+import admin
+import frappe
+from frappe.permissions import add_user_permission
+from test_live import LiveTests
+from test_native import SETTINGS, NativeTests, new, send
+from test_routing import API, RoutingTests
+
+from billcraft_connector import install, live, overview, page
+
+URL = "https://billcraft.example.com/#/open/home/inbox"
+ENTRY = {"id": "doc-1", "kind": "review", "title": "Example & <Energy>", "invoice_number": "R-1",
+         "invoice_date": "2026-12-01", "month": None, "amount": {"amount": "120.10", "currency": "EUR", "scale": 2},
+         "due": None, "url": URL + "/doc-1", "secret": "x"}  # fmt: skip
+OPEN = {"version": 1, "made_at": "2026-12-31T10:00:00Z", "later": True,
+        "sections": [{"id": "inbox", "count": 63, "url": URL, "entries": [ENTRY]}]}  # fmt: skip
+
+
+class PageTests(unittest.TestCase):
+    commit, content = NativeTests.commit, RoutingTests.content
+    route, reset, request = RoutingTests.route, RoutingTests.reset, RoutingTests.request
+    upload, retry, answer = RoutingTests.upload, RoutingTests.retry, LiveTests.answer
+    poll = LiveTests.poll
+    setUpClass = classmethod(RoutingTests.setUpClass.__func__)
+
+    def setUp(self):
+        RoutingTests.setUp(self)
+        self.reset()
+
+    def state(self, company=None, authorization=None):
+        """What the browser gets, or None if it is refused."""
+        self.commit()
+        url = API + "method/billcraft_connector.page.state" + (f"?{urlencode({'company': company})}" if company else "")
+        try:
+            with urlopen(Request(url, headers={"Authorization": authorization or self.person}), timeout=100) as reply:
+                return json.loads(reply.read())["message"]
+        except HTTPError as error:
+            self.assertEqual(error.code, 403)
+            return None
+        finally:
+            frappe.db.rollback()
+
+    def share(self, found, reader="test", status=200):
+        code, reply = send("overview", body={"company": SETTINGS["company"], "reader": reader, "overview": found})
+        self.assertEqual(code, status, reply)
+        frappe.db.rollback()
+
+    def seen(self, ago):
+        frappe.db.set_value(live.CONNECTION, {"company": SETTINGS["company"]}, "seen", time.time() - ago)
+        self.commit()
+
+    def user(self, *roles):
+        email = new("user") + "@example.com"
+        authorization = admin.account(email, roles[0])
+        frappe.get_doc("User", email).add_roles(*roles)
+        self.commit()
+        return email, authorization
+
+    def test_nothing_is_set_up(self):
+        found = self.state()
+        self.assertEqual((found["company"], found["companies"]),
+                         (SETTINGS["company"], [{"id": SETTINGS["company"], "name": SETTINGS["company"]}]))  # fmt: skip
+        self.assertEqual(found["connection"], {"state": "never", "seen": None, "uploads": False, "problem": None})
+        self.assertEqual(found["overview"], {"state": "unknown", "received": None, "sections": []})
+        self.assertEqual((found["uploads"]["allowed"], found["uploads"]["possible"]), (True, False))
+        self.assertIsNone(found["inbox"])
+        status, reply = self.upload(self.content())
+        self.assertEqual(status, 417)
+        self.assertIn("does not accept uploads", str(reply))
+
+    def test_open_work_is_shown_until_billcraft_turns_it_off(self):
+        self.poll(None)
+        # An older BillCraft never sends anything about it.
+        self.assertEqual(self.state()["overview"]["state"], "unknown")
+        self.share(OPEN)
+        found = self.state()
+        self.assertEqual(found["connection"]["state"], "active")
+        entry = {**ENTRY, "amount": {"amount": "120.10", "currency": "EUR"}}
+        entry.pop("secret")
+        self.assertEqual(found["overview"]["sections"], [{**OPEN["sections"][0], "entries": [entry]}])
+        self.share(None)
+        self.assertEqual(self.state()["overview"]["state"], "off")
+
+    def test_an_absent_billcraft_leaves_its_last_open_work_for_a_week(self):
+        self.poll(None)
+        self.share(OPEN)
+        self.seen(live.ACTIVE + 1)
+        found = self.state()
+        self.assertEqual((found["connection"]["state"], found["overview"]["state"]), ("away", "on"))
+        self.seen(live.MAX_AGE + 1)
+        live.tidy()
+        found = self.state()
+        self.assertEqual((found["connection"]["state"], found["overview"]["state"]), ("away", "unknown"))
+
+    def test_only_the_connected_billcraft_sends_open_work(self):
+        position = self.poll(None)["position"]
+        self.share(OPEN)
+        self.share(OPEN, "other", 409)
+        for invalid in ({"version": 2}, "x", {**OPEN, "sections": [{**OPEN["sections"][0], "url": "javascript:alert(1)"}]}):
+            self.share(invalid, status=400)
+        person = {"company": SETTINGS["company"], "reader": "test", "overview": None}
+        self.assertEqual(send("overview", body=person, authorization=self.person)[0], 403)
+        # The same BillCraft after a restart, and then another one.
+        self.seen(live.RESERVED + 1)
+        self.poll(position, reader="restarted")
+        self.assertEqual(self.state()["overview"]["state"], "on")
+        self.seen(live.RESERVED + 1)
+        self.poll(None, reader="other")
+        self.assertEqual(self.state()["overview"]["state"], "unknown")
+
+    def test_each_company_is_separate(self):
+        self.poll(None)
+        self.share(OPEN)
+        other = SETTINGS["other_company"]
+        self.assertIsNone(self.state(other))
+        self.assertEqual(self.upload(self.content(), company=other)[0], 403)
+        email, both = self.user("Accounts User")
+        add_user_permission("Company", other, email)
+        self.assertEqual({entry["id"] for entry in self.state(authorization=both)["companies"]}, {SETTINGS["company"], other})
+        self.assertEqual(self.state(SETTINGS["company"], both)["overview"]["state"], "on")
+        found = self.state(other, both)
+        self.assertEqual((found["connection"]["state"], found["overview"]["state"]), ("never", "unknown"))
+
+    def test_people_see_only_what_they_may_read(self):
+        self.poll(None, accepts=["upload"])
+        self.share(OPEN)
+        self.assertIsNone(self.state(authorization=self.user("Stock User")[1]))
+        _, auditor = self.user("Auditor")
+        found = self.state(authorization=auditor)
+        self.assertEqual((found["overview"]["state"], found["uploads"]),
+                         ("on", {"allowed": False, "possible": True, "recent": []}))  # fmt: skip
+        self.assertEqual(self.upload(self.content(), authorization=auditor)[0], 403)
+        # BillCraft's list has the invoices of all suppliers.
+        email, limited = self.user("Accounts User")
+        add_user_permission("Supplier", self.supplier, email)
+        self.assertEqual(self.state(authorization=limited)["overview"], {
+            "state": "limited", "sections": [], "received": self.state()["overview"]["received"]})  # fmt: skip
+        # The service account only reaches its own company, like in the other endpoints.
+        service = SETTINGS["authorization"]
+        self.assertEqual([entry["id"] for entry in self.state(authorization=service)["companies"]], [SETTINGS["company"]])
+        self.assertIsNone(self.state(SETTINGS["other_company"], service))
+
+    def test_billcraft_fetches_uploads_without_routing(self):
+        position = self.poll(None, accepts=["upload"])["position"]
+        self.assertTrue(self.state()["uploads"]["possible"])
+        self.assertEqual(self.upload(b"text")[0], 417)
+        for outcome, reason, state in (("done", None, "accepted"), ("known", "pending", "duplicate"),
+                                       ("refused", "rejected", "failed")):  # fmt: skip
+            _, sent = self.upload(self.content())
+            self.assertEqual(sent["status"], "Not Sent")
+            found = self.poll(position, accepts=["upload"])
+            position = found["position"]
+            self.answer(found["requests"][0], outcome, "doc", reason)
+            first = self.state()["uploads"]["recent"][0]
+            self.assertEqual((first["id"], first["state"]), (sent["name"], state))
+            self.assertLess(abs(frappe.utils.get_datetime(first["at"][:-1]).timestamp() - time.time()), 86400)
+        self.assertEqual(self.retry(sent["name"])["status"], "Not Sent")
+        # Invoices can still be entered by hand, because the company is not routed.
+        RoutingTests.invoice(self).insert()
+
+    def test_a_revoked_credential_is_shown_without_its_value(self):
+        settings = self.route(notify=1)
+        settings.db_set("notify_result", "credential")
+        self.commit()
+        self.billcraft.credentials.clear()
+        _, sent = self.upload(self.content())
+        self.assertEqual(sent["status"], "Failed")
+        found = self.state()
+        self.assertEqual((found["connection"]["problem"], found["inbox"]), ("credential", self.billcraft.address + "/#/inbox"))
+        self.assertNotIn("bc_test", json.dumps(found))
+
+    def test_the_menu_offers_the_page_once(self):
+        links = "Sidebar Item" if frappe.db.exists("DocType", "Sidebar Item") else "Workspace Link"
+        for _ in range(2):
+            install.add_to_menu()
+            self.assertEqual(frappe.db.count(links, {"link_to": install.PAGE}), 1)
+        install.remove_from_menu()
+        self.assertEqual(frappe.db.count(links, {"link_to": install.PAGE}), 0)
+        install.add_to_menu()
+        self.commit()
+        with RoutingTests.as_person(self):
+            shown = frappe.get_doc("Page", install.PAGE)
+            self.assertTrue(shown.is_permitted())
+            shown.load_assets()
+        self.assertIn("window.billcraftPage = ", shown.script)
+        self.assertNotIn("{% include", shown.script)
+
+    def test_times_are_utc(self):
+        with patch.object(page, "get_system_timezone", return_value="Europe/Vienna"):
+            self.assertEqual(page.moment("2026-12-31 11:00:00"), "2026-12-31T10:00:00Z")
+        self.assertIsNone(overview.moment(0))
+
+
+if __name__ == "__main__":
+    SETTINGS.update(json.loads(sys.argv.pop(1)))
+    admin.connect()
+    names = sys.argv[1:] or ["PageTests"]
+    # The imported classes have their own scripts.
+    suite = unittest.defaultTestLoader.loadTestsFromNames(names, sys.modules["__main__"])
+    sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())

@@ -75,12 +75,18 @@ class BillcraftUpload(models.Model):
             client.TOO_LARGE: _("The file is larger than 20 MiB, or too large for BillCraft's web server."),
             client.REJECTED: _("BillCraft did not accept this file. Only PDFs are possible."),
             "no_pdf": _("The email has no PDF. Check it, and add the invoice in BillCraft."),
-            "off": _("The company no longer sends its vendor bills to BillCraft."),
+            "off": _("BillCraft does not accept uploads for this company. An administrator can allow them on the page of the "
+                     "Odoo plugin in BillCraft."),
             client.MISSING: _("The file is missing."),
             client.NOT_ALLOWED: _("BillCraft does not accept uploads from Odoo. Ask an administrator to allow them on "
                                   "the page of the Odoo plugin in BillCraft, and try again."),
             client.UNSUPPORTED: _("This version of BillCraft cannot fetch uploads. Update it, and try again."),
         }.get(reason, "")
+
+    def _billcraft_summary(self):
+        """For the BillCraft page."""
+        return {"id": str(self.id), "file_name": self.name, "state": self.state, "text": self.result,
+                "at": f"{(self.sent_at or self.create_date).isoformat(timespec='seconds')}Z"}
 
     @api.model
     def _billcraft_receive(self, company, attachments):
@@ -128,7 +134,8 @@ class BillcraftUpload(models.Model):
         self.ensure_one()
         routing = self.env["billcraft.routing"]._billcraft_for(self.company_id)
         content = self.attachment_id.raw
-        if not routing:
+        fetched = self.env["billcraft.connection"]._billcraft_of(self.company_id)._billcraft_takes_uploads()
+        if not routing and not fetched:
             result = client.FAILED, "off", None
         elif not content:
             result = client.FAILED, "no_pdf" if self.reason == "no_pdf" else client.MISSING, None
@@ -181,8 +188,6 @@ class BillcraftUpload(models.Model):
         self.ensure_one()
         self.check_access("read")
         routing = self.env["billcraft.routing"]._billcraft_for(self.company_id)
-        if not routing:
-            raise UserError(self._billcraft_text(client.FAILED, "off"))
         if not routing.address:
             raise UserError(self.env._("Odoo does not know the address of BillCraft. Open BillCraft yourself."))
         return routing._billcraft_open()

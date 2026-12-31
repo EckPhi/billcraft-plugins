@@ -43,8 +43,13 @@ def check_access(company):
     frappe.has_permission(routing.INVOICE, "create", throw=True)
     if not isinstance(company, str) or company not in frappe.get_list("Company", {"name": company}, pluck="name"):
         frappe.throw(_("You cannot use this company."), frappe.PermissionError)
-    if not routing.is_routed(company):
-        frappe.throw(_("This company does not send its supplier invoices to BillCraft."))
+    if not is_possible(company):
+        frappe.throw(_("BillCraft does not accept uploads for this company. An administrator can allow them on the page of the ERPNext plugin in BillCraft."))
+
+
+def is_possible(company):
+    """Whether files reach BillCraft: over the live connection, or because all supplier invoices go through it."""
+    return routing.is_routed(company) or live.takes_uploads(company)
 
 
 @frappe.whitelist(methods=["POST"])

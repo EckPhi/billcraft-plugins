@@ -302,6 +302,17 @@ def results():
     return {}
 
 
+@endpoint("POST")
+def overview():
+    data = body()
+    company = live_company(data.get("company"))
+    reader, found = data.get("reader"), data.get("overview")
+    if not isinstance(reader, str) or "overview" not in data or not (found is None or isinstance(found, dict)):
+        raise Refused(400, "reader or overview is invalid.")
+    live.store_overview(company, reader, found)
+    return {}
+
+
 @endpoint("GET")
 def upload():
     company = live_company(frappe.request.args.get("company"))

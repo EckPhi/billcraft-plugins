@@ -176,7 +176,7 @@ out for a credit note.
 ## Live connection
 
 BillCraft keeps one request to `changes` open for each company. The module answers it as soon as something changed.
-BillCraft opens it, so it also works where the ERP cannot reach BillCraft. All three endpoints need the same rights as
+BillCraft opens it, so it also works where the ERP cannot reach BillCraft. All four endpoints need the same rights as
 creating and reading a draft, and a right that only the service account has. Otherwise, somebody who enters invoices
 could take changes away from BillCraft or answer for it.
 
@@ -185,6 +185,7 @@ could take changes away from BillCraft or answer for it.
 | `read_changes` | POST | `{"company", "reader", "position", "wait", "accepts"}` | `{"position", "reset", "bank_periods": [{"bank_account", "from", "through"}], "invoices": [<ID>], "requests": [{"id", "kind", "input"}]}` |
 | `read_upload` | GET | query `company`, `request` | the PDF as `application/pdf` |
 | `answer_requests` | POST | `{"company", "results": [{"request", "outcome", "document", "reason"}]}` | `{}` |
+| `send_overview` | POST | `{"company", "reader", "overview"}` | `{}` |
 
 **The list.** Store a change in the transaction that makes it, so a change that is rolled back is never sent. The rules
 for [change notifications](#change-notifications) say what a change contains.
@@ -222,6 +223,18 @@ changed.
 - `outcome` is `done`, `known`, `refused`, `not_allowed` or `unsupported`. For `known`, `reason` says where the invoice
   is: `pending`, `accepted`, `ignored` or `deleted`. For `refused`, it is `rejected`, `missing` or `unavailable`. Show the
   result to the person who asked. Ignore results of unknown requests, because BillCraft can repeat them.
+
+**Open work** is what `send_overview` brings after each change, for the BillCraft page in the ERP. BillCraft's
+[financial contract](https://github.com/EckPhi/billcraft/blob/main/docs/financial-integrations.md) describes `overview`.
+`server/erpnext/billcraft_connector/overview.py` checks it, and both modules contain the same copy.
+
+- Each overview replaces the previous one of the company. It is null while an administrator of BillCraft has not turned
+  this on. Then delete the previous one.
+- Refuse any reader but the current one with 409. Delete the overview if another BillCraft starts a new list, and after
+  a week without contact.
+- Keep only the known fields, and accept unknown kinds and sections. Links must start with `http://` or `https://`.
+  Refuse another `version` with 400.
+- Show it only to people who can read the supplier invoices of the company, and say when it can be out of date.
 
 ## Change notifications
 

@@ -129,7 +129,8 @@ for the accounts, costs and limits.
 
 The ERPNext and Odoo Community adapters create draft supplier invoices from BillCraft and attach the
 original PDF. They never post an invoice or pay it. Optionally, the ERP sends uploaded supplier invoices to
-BillCraft's inbox, refuses new ones that did not come from BillCraft, and tells BillCraft what changed. Each one consists of two parts:
+BillCraft's inbox, refuses new ones that did not come from BillCraft, and tells BillCraft what changed. A BillCraft page
+in the ERP has the uploads and what is open in BillCraft. Each one consists of two parts:
 
 - the package that you install in BillCraft 2.14.0 or later, from `src/erpnext` or `src/odoo-community`
 - a module for the ERP, which accepts nothing but drafts from the service account. See the instructions

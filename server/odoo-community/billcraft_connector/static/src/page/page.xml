@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="billcraft_connector.Page">
+        <Layout display="{ controlPanel: {} }">
+            <div class="o_billcraft_page h-100 overflow-auto" t-ref="this.root" style="--bc-accent: var(--primary, #71639e)"/>
+        </Layout>
+    </t>
+</templates>
