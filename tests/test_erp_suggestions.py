@@ -52,6 +52,8 @@ class SuggestionTests(unittest.TestCase):
         for number in ("2026-11-17", "RE-2026-11-17-003"):
             self.assertEqual(self.suggest([invoice("1", number)], booking(f"Invoice {number}")), ({"1": ["number", "amount"]}, ["1"]))
 
+        self.assertEqual(self.suggest([invoice("1", "2026-14", "7")], booking("Card 01.12.2026 14:05")), ({}, []))
+
     def test_two_numbers_with_a_separator(self):
         rows = [invoice("1", "10001"), invoice("2", "10002", "200")]
         for text in ("RE 10001/10002", "10001-10002", "10001, 10002"):

@@ -37,9 +37,9 @@ def plain_text(value):
 
 
 def named_in(text, plain, dates, patterns):
-    """Whether one of the numbers is in the text, and not only as a part of a date."""
+    """Whether one of the numbers is in the text, and does not only overlap a date."""
     return any(
-        not any(start <= match.start() and match.end() <= end and match.end() - match.start() < end - start for start, end in dates)
+        not any(match.start() < end and start < match.end() and not (match.start() <= start and end <= match.end()) for start, end in dates)
         for joined, found in patterns if joined in plain for match in found.finditer(text)
     )  # fmt: skip
 
