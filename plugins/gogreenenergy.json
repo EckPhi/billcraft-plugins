@@ -2,11 +2,11 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "gogreenenergy",
   "name": "go green energy",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "minBillCraftVersion": "2.8.0",
   "description": "Collects original invoice PDFs for all accounts in Mein go! Austria. Experimental; authenticated validation pending.",
   "homepage": "https://www.gogreenenergy.at",
-  "autofill": true,
+  "autofill": false,
   "configSchema": {},
   "checkAuth": [
     {
@@ -32,6 +32,49 @@
       "action": "waitForCondition",
       "script": "async () => {\n  const uc = window.UC_UI;\n  if (!uc || !await uc.isInitialized()) return false;\n  const root = document.getElementById('usercentrics-root')?.shadowRoot;\n  const dismiss = root?.querySelector('[data-testid=\"uc-deny-all-button\"]');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(dismiss)) {\n    if (!dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return await uc.isConsentRequired() === false;\n}",
       "timeout": 30000
+    },
+    {
+      "action": "waitForElement",
+      "selector": "#passwordInput, a[href=\"/rechnungen\"]",
+      "timeout": 30000
+    },
+    {
+      "action": "if",
+      "script": "() => !!document.querySelector('#emailInput') && !!document.querySelector('#passwordInput')",
+      "then": [
+        {
+          "action": "waitForCondition",
+          "script": "async () => {\n  const uc = window.UC_UI;\n  if (!uc || !await uc.isInitialized()) return false;\n  const root = document.getElementById('usercentrics-root')?.shadowRoot;\n  const dismiss = root?.querySelector('[data-testid=\"uc-deny-all-button\"]');\n  const visible = el => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';\n  if (visible(dismiss)) {\n    if (!dismiss.disabled) dismiss.click();\n    return false;\n  }\n  return await uc.isConsentRequired() === false;\n}",
+          "timeout": 30000
+        },
+        {
+          "action": "type",
+          "selector": "#emailInput",
+          "value": "{{credentials.username}}"
+        },
+        {
+          "action": "type",
+          "selector": "#passwordInput",
+          "value": "{{credentials.password}}"
+        },
+        {
+          "action": "if",
+          "script": "() => !!document.querySelector('#emailInput')?.value.trim() && !!document.querySelector('#passwordInput')?.value",
+          "then": [
+            {
+              "action": "waitForCondition",
+              "script": "() => {\n  const solution = document.querySelector('.frc-captcha-solution')?.value || '';\n  if (solution === '.UNSTARTED') document.querySelector('.frc-captcha .frc-button')?.click();\n  if (!solution || solution.startsWith('.')) return false;\n  const button = document.querySelector('form button.cta-button[type=\"submit\"]');\n  return !!button && !button.disabled;\n}",
+              "timeout": 120000
+            },
+            {
+              "action": "click",
+              "selector": "form button.cta-button[type=\"submit\"]",
+              "optional": false,
+              "timeout": 10000
+            }
+          ]
+        }
+      ]
     },
     {
       "action": "waitForElement",
