@@ -184,6 +184,36 @@ class TestLinks(AccountTestInvoicingCommon, HttpCase):
         self.assertIsInstance(self.link(entry, login="stranger"), str)
         self.assertFalse(self.rows)
 
+    def test_a_link_does_not_wait_for_ever(self):
+        def ask(login="person"):
+            self.share(self.entry("doc", self.bill()))
+            self.assertEqual(self.link(self.state()["entries"][0], login=login), {"changed": False})
+
+        def failed():
+            self.assertEqual(self.requests(), [])
+            self.assertFalse(self.env["billcraft.change"].sudo().search([("kind", "=", "link_invoice")]))
+            return self.rows[0].reason
+
+        ask()
+        self.poll(self.position, accepts=["upload", "find_unlinked"])
+        self.assertEqual(failed(), "not_allowed")
+        # The person has lost the right, or is no longer there.
+        first = self._user("first", "base.group_user", "account.group_account_invoice")
+        ask("first")
+        first.group_ids = [Command.set([self.env.ref("base.group_user").id])]
+        self.assertEqual(failed(), "no_right")
+        second = self._user("second", "base.group_user", "account.group_account_invoice")
+        ask("second")
+        second.active = False
+        self.assertEqual(failed(), "no_right")
+        # BillCraft stays away.
+        ask()
+        self.connection.seen = 1
+        with patch.object(self.env.cr, "commit", self.env.cr.flush):
+            self.env["billcraft.connection"]._billcraft_tidy()
+        self.assertEqual(self.rows[0].reason, "unavailable")
+        self.assertFalse(self.rows.filtered(lambda row: row.state == "waiting"))
+
     def test_a_bill_that_the_person_cannot_see_is_only_counted(self):
         bill, secret = self.bill(), self.bill()
         self.share(self.entry("doc", bill, secret))

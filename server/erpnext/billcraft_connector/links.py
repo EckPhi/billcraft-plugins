@@ -149,7 +149,8 @@ def describe_search(request):
 
 
 def searched(company, _reference, result):
-    save(company, unlinked.received(result))
+    if live.accepts(company, unlinked.FIND):
+        save(company, unlinked.received(result))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -183,7 +184,24 @@ def describe(request):
         LINK, request.reference, ["document", "version", "record", "revision", "person", "status"], as_dict=True)  # fmt: skip
     if not row or row.pop("status") != STATUS[unlinked.WAITING]:
         return None
+    # The request can have waited for long.
+    name = frappe.db.get_value(INVOICE, {"billcraft_id": row.record, "company": request.company})
+    if not frappe.db.get_value("User", row.person, "enabled") or name and not all(
+            frappe.has_permission(INVOICE, right, name, user=row.person) for right in ("read", "write")):  # fmt: skip
+        fail(request.reference, unlinked.NO_RIGHT)
+        return None
     return {**row, "person": get_fullname(row.person)}
+
+
+def fail(name, reason):
+    frappe.db.set_value(LINK, name, {"status": STATUS[unlinked.FAILED], "reason": reason, "changed_at": time.time()})
+
+
+def give_up(company, reason):
+    """Ends the links that still wait, so that nobody is surprised by them later."""
+    for name in frappe.get_all(LINK, {"company": company, "status": STATUS[unlinked.WAITING]}, pluck="name"):
+        fail(name, reason)
+    live.remove({"company": company, "kind": unlinked.LINK})
 
 
 def answered(name, result):

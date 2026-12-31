@@ -517,6 +517,7 @@
 			not_accepted: _t("The invoice is no longer accepted in BillCraft."),
 			transfer_open: _t("BillCraft is transferring this invoice right now."),
 			not_allowed: _t("BillCraft no longer allows links from %s.", erp),
+			no_right: _t("Whoever asked for it may no longer change this invoice."),
 			unsupported: _t("This version of BillCraft cannot link invoices from %s.", erp),
 		})[reason] || _t("BillCraft could not link the invoice. Try again later.");
 		const problemOfList = (reason) => ({
@@ -548,14 +549,14 @@
 				!links.active && inside(_t("BillCraft is not connected right now. This list can have changed."), "warn"),
 				note([_t("BillCraft has these invoices, but does not know them in %s.", erp), links.checked && _t("Checked %s.", time(links.checked)),
 					links.skip > 0 && _t("The first %s are left out.", number(links.skip))].filter(Boolean).join(" ")),
-				links.checked && !all.length && note(_t("No invoice is without a link.")),
+				links.checked && !all.length && note(links.count ? _t("All invoices of this part are linked.") : _t("No invoice is without a link.")),
 				all.length > 0 && element("ul", { class: "bc-list" }, shown.map(linkRow)),
 				all.length > FIRST && element("button", {
 					type: "button", class: "bc-link bc-more", "aria-expanded": String(allLinks), "data-key": "links/more",
 					onclick: () => { allLinks = !allLinks; draw(); },
 				}, allLinks ? _t("Show fewer") : _t("Show %s more", number(all.length - FIRST))),
-				(allLinks || all.length <= FIRST) && (links.next || links.skip > 0) && element("div", { class: "bc-inside bc-actions" },
-					links.next && button(_t("Check the next invoices"), "links/next", () => search(links.next), { "aria-disabled": (links.waiting || searching) && "true" }),
+				(allLinks || all.length <= FIRST) && (links.next !== null || links.skip > 0) && element("div", { class: "bc-inside bc-actions" },
+					links.next !== null && button(_t("Check the next invoices"), "links/next", () => search(links.next), { "aria-disabled": (links.waiting || searching) && "true" }),
 					links.skip > 0 && button(_t("Back to the first ones"), "links/first", () => search(0), { "aria-disabled": (links.waiting || searching) && "true" })),
 				links.links.length > 0 && element("div", { class: "bc-link-recent" }, element("h3", {}, _t("Linked on this page")),
 					element("ul", { class: "bc-list" }, links.links.map(recentLink))));
@@ -585,6 +586,7 @@
 						element("span", { class: "bc-detail" }, [found.kind === "credit_note" && kindText(found.kind), found.vendor && found.invoice_number, date(found.invoice_date)].filter(Boolean).join(" · "))),
 					found.total && element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(found.total))),
 					chip(state)),
+				found.asked?.state === "failed" && note(`${_t("Not linked")}. ${refusedText(found.asked.reason)}`, "bad"),
 				!waits && element("button", {
 					type: "button", class: "bc-link", "data-key": key, "aria-expanded": String(opened), "aria-label": `${found.matches.length ? _t("Compare") : _t("Details")}: ${title} ${found.invoice_number || ""}`,
 					onclick: () => { if (comparing?.busy) return; comparing = opened ? null : { id: found.id, version: found.version, confirm: null, error: null, busy: false }; linksSaid = null; draw(); },
@@ -631,7 +633,7 @@
 									button(_t("Back"), `${key}/no`, () => { if (comparing.busy) return; comparing = { ...comparing, confirm: null }; draw(); focus(`${key}/link`); }, { "aria-disabled": comparing.busy && "true" })))
 								: element("div", { class: "bc-actions" }, button(_t("Link"), `${key}/link`, () => {
 									if (comparing.busy) return;
-									comparing = { ...comparing, confirm: match.record, error: null };
+									comparing = { ...comparing, confirm: match.record, revision: match.revision, error: null };
 									draw();
 									focus(`${key}/no`);
 								}, { class: "bc-button bc-primary", "aria-label": `${_t("Link")}: ${match.name}` })));
@@ -644,7 +646,7 @@
 			const more = found.invoices.length - FIRST, rest = found.count - found.invoices.length;
 			return [element("section", { class: "bc-card", "aria-label": _t("Invoices without a PDF in BillCraft") },
 				element("header", {}, element("h2", {}, _t("Invoices without a PDF in BillCraft"), " ", element("span", { class: "bc-count" }, number(found.count) + (found.more ? "+" : "")))),
-				note(_t("BillCraft does not know these invoices of %s. Upload the PDF and accept it in BillCraft, and the invoice then appears above to link it.", erp)),
+				note(_t("BillCraft has no link to these invoices of %s. If it does not have the PDF yet, upload it here and accept it in BillCraft. The invoice then appears above to link it.", erp)),
 				element("ul", { class: "bc-list" }, shown.map((invoice) => {
 					const input = data.uploads.allowed && data.uploads.possible && element("input", {
 						type: "file", accept: ".pdf,application/pdf", "data-key": `missing/${invoice.record}/file`, "aria-label": `${_t("Upload PDF")}: ${invoice.name}`,
@@ -690,7 +692,13 @@
 					// Another version is not the one that the person has compared.
 					comparing = current ? { ...comparing, version: current.version, confirm: null, error: _t("The invoice in BillCraft has changed. Compare it again.") } : null;
 				}
-				if (comparing?.confirm && !comparing.busy && !current.matches.some(({ record }) => record === comparing.confirm)) comparing = { ...comparing, confirm: null };
+				if (comparing?.confirm && !comparing.busy) {
+					const match = current.matches.find(({ record }) => record === comparing.confirm);
+					if (!match || match.linked || match.revision !== comparing.revision) {
+						comparing = { ...comparing, confirm: null, error: _t("Something has changed in the meantime. These are the present values. Compare them again.") };
+						live.textContent = comparing.error;
+					}
+				}
 			}
 			draw();
 			plan();

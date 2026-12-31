@@ -246,7 +246,9 @@ changed.
   `cancelled`, `other_kind`, `not_accepted`, `transfer_open`, `rejected` or `unavailable`. `known` means that this link
   exists already, for example because the first result was lost.
 - Without `find_unlinked` in `accepts`, an administrator of BillCraft does not allow links. Then delete the last list.
-- Show the list only to people who can read all supplier invoices of the company. Compare each match with the current
+- Without `link_invoice` in `accepts`, or after a week without contact, give up the links that still wait. Check the rights
+  of the person again before you send one.
+- Show the list only to people who can read the supplier invoices of the company. Compare each match with the current
   values of the ERP invoice, and only count the matches that the person cannot read. Linking also needs the right to
   change supplier invoices.
 

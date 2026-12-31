@@ -111,6 +111,12 @@ def withdraw(kind, reference):
     remove({"kind": kind, "reference": reference})
 
 
+def give_up_links(company, reason):
+    from billcraft_connector import links
+
+    links.give_up(company, reason)
+
+
 def remove(filters):
     delete(frappe.get_all(CHANGE, filters, pluck="name"))
 
@@ -190,6 +196,8 @@ def start(company, reader, position, accepted, turn):
     if unlinked.FIND not in accepted:
         # An administrator of BillCraft does not allow it, or no longer.
         values.update(unlinked.NOTHING)
+    if unlinked.LINK not in accepted:
+        give_up_links(company, "not_allowed")
     if known:
         values["confirmed"] = number
         remove([["company", "=", company], ["kind", "is", "not set"], ["position", ">", 0], ["position", "<=", number]])
@@ -283,6 +291,8 @@ def batch_of(position, periods, invoices, requests):
 
 def finish(company, results, handlers):
     """Store the results of requests. A repeated result, or one of a request that is gone, changes nothing."""
+    # First, like everywhere else, because a result can change what is stored with the connection.
+    lock(company)
     for result in results:
         row = frappe.db.get_value(
             CHANGE, {"name": result["request"], "company": company, "kind": ["is", "set"]}, ["name", "kind", "reference"],
@@ -299,6 +309,8 @@ def tidy():
         lock(company)
         found = state(company)
         changes = {"company": company, "kind": ["is", "not set"]}
+        if time.time() - found.seen > MAX_AGE:
+            give_up_links(company, "unavailable")
         if time.time() - found.seen > MAX_AGE or frappe.db.count(CHANGE, changes) > MAX_ROWS:
             if frappe.db.exists("BillCraft Routing", {"company": company, "notify": 1}):
                 # The others are still sent as notifications.

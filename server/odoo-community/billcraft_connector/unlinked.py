@@ -21,6 +21,8 @@ NOTHING = {"unlinked": None, "unlinked_at": 0, "unlinked_problem": None}
 
 TEXTS = ("id", "version", "vendor", "vendor_record", "kind", "invoice_number", "invoice_date", "due_date", "obstacle")
 WAITING, LINKED, FAILED = "waiting", "linked", "failed"
+# The person who asked for the link may no longer do so.
+NO_RIGHT = "no_right"
 
 
 def clean(found):
@@ -135,8 +137,7 @@ def describe(stored, problem, answered, waiting, active, links, read):
         return result
     found = json.loads(stored)
     records, hidden = read({item["record"] for one in found["entries"] for item in one["matches"]})
-    # What happened after BillCraft had made the list.
-    taken = set(found["linked"]) | {link["record"] for link in links if link["state"] == LINKED and link["at"] >= found["at"]}
+    taken = set(found["linked"]) | linked_since(found, links)
     asked = {}
     for link in links:
         asked.setdefault(link["document"], link)
@@ -160,10 +161,16 @@ def describe(stored, problem, answered, waiting, active, links, read):
     return result
 
 
+def linked_since(found, links):
+    """The ERP invoices that were linked after BillCraft had made the list. It says itself what is left of the older links."""
+    return {link["record"] for link in links if link["state"] == LINKED and link["at"] >= found["at"]}
+
+
 def unlinked_records(stored, links, ids):
-    """Which of these ERP invoices BillCraft does not know, as far as its list says."""
+    """Which of these ERP invoices have no link and no possible match, as far as BillCraft's list says."""
     found = json.loads(stored)
-    known = set(found["linked"]) | {link["record"] for link in links if link["state"] != FAILED}
+    known = set(found["linked"]) | linked_since(found, links) | {link["record"] for link in links if link["state"] == WAITING}
+    known |= {item["record"] for one in found["entries"] for item in one["matches"]}
     return [id for id in ids if id not in known]
 
 

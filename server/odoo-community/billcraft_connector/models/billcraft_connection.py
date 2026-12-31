@@ -61,7 +61,7 @@ class BillcraftConnection(models.Model):
     # What is open in BillCraft, for the page. Loaded only when needed, because waiting requests read the others often.
     overview = fields.Text("Open Work", readonly=True, prefetch=False)
     overview_at = fields.Float("Open Work Received", readonly=True, digits=(16, 3))
-    # BillCraft's invoices without a record, see billcraft_links.py.
+    # BillCraft's invoices without a record, see billcraft_link.py.
     unlinked = fields.Text("Bills to Link", readonly=True, prefetch=False)
     unlinked_at = fields.Float("Bills to Link Received", readonly=True, digits=(16, 3))
     unlinked_problem = fields.Char("Problem with the Bills to Link", readonly=True)
@@ -168,6 +168,8 @@ class BillcraftConnection(models.Model):
         again = bool(connection.again_at) and connection.again_at <= time.time()
         known = (bool(epoch) and epoch == connection.epoch and not again
                  and connection.confirmed <= number <= connection.handed)
+        if unlinked.LINK not in accepts:
+            self.env["billcraft.link"]._billcraft_give_up(connection.company_id, "not_allowed")
         rows = self.env["billcraft.change"].sudo().search([("company_id", "=", connection.company_id.id)])
         values = {"reader": reader, "accepts": " ".join(accepts), "waiting_until": 0, "seen": time.time()}
         if unlinked.FIND not in accepts:
@@ -253,6 +255,8 @@ class BillcraftConnection(models.Model):
         for connection in self.sudo().search([("epoch", "!=", False)]):
             rows = self.env["billcraft.change"].sudo().search(
                 [("company_id", "=", connection.company_id.id), ("kind", "=", False)])
+            if time.time() - connection.seen > MAX_AGE:
+                self.env["billcraft.link"]._billcraft_give_up(connection.company_id, "unavailable")
             if time.time() - connection.seen > MAX_AGE or len(rows) > MAX_ROWS:
                 if self.env["billcraft.routing"].sudo().search_count(
                         [("notify", "=", True), ("company_id", "=", connection.company_id.id)], limit=1):

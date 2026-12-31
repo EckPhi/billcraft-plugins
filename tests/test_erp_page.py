@@ -139,7 +139,11 @@ class UnlinkedTests(unittest.TestCase):
         # BillCraft can have removed an older link, for example with a restored backup. Its list counts.
         [first, _second] = self.describe(stored, [self.link("linked", now - 100, document="d3")])["entries"]
         self.assertFalse(first["matches"][0]["linked"])
-        self.assertEqual(unlinked.unlinked_records(stored, [self.link("linked", 0), self.link("failed", 0, record="e3")], ["e1", "e3", "e9"]), ["e3"])
+        self.assertEqual(unlinked.unlinked_records(stored, [self.link("failed", now, record="e3")], ["e1", "e3", "e9"]), ["e3"])
+        # The page already shows e1 as a possible match, and e9 is linked.
+        for link, left in ((self.link("waiting", 0, record="e3"), []), (self.link("linked", now, record="e3"), []),
+                           (self.link("linked", now - 100, record="e3"), ["e3"])):
+            self.assertEqual(unlinked.unlinked_records(stored, [link], ["e3"]), left)
         self.assertIsNone(unlinked.chosen(stored, "d1", "v2", "e1"))
         self.assertIsNone(unlinked.chosen(stored, "d2", "v1", "e1"))
         self.assertEqual(unlinked.chosen(stored, "d1", "v1", "e1")["id"], "d1")
@@ -277,11 +281,32 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
             $('[data-key="links/d1/e1/link"]').click();
             links.entries[0].version = "v2";
             await second.refresh();
+            changed.push($(".bc-links .bc-choice .bc-bad").textContent, !!$('[data-key="links/d1/e1/yes"]'));
+            // The ERP invoice changes while the person is asked to confirm.
+            $('[data-key="links/d1/e1/link"]').click();
+            links.entries[0].matches[0].revision = "r3";
+            await second.refresh();
             return [...changed, $(".bc-links .bc-choice .bc-bad").textContent, !!$('[data-key="links/d1/e1/yes"]')];
         """, links=self.links())
         self.assertEqual(found, [
             "r2", "Something has changed in the meantime. These are the present values. Compare them again.", "TotalDifferent€120.10€99.00",
-            False, "The invoice in BillCraft has changed. Compare it again.", False])
+            False, "The invoice in BillCraft has changed. Compare it again.", False,
+            "Something has changed in the meantime. These are the present values. Compare them again.", False])
+
+    def test_the_end_of_a_part_is_not_the_end_of_the_list(self):
+        script = """
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh();
+            const text = $(".bc-links").textContent;
+            $('[data-key="links/next"]')?.click(); await wait();
+            return [text, calls.filter(([name]) => name === "search")];
+        """
+        text, searches = self.run_page(script, links=self.links(entries=[], count=13, next=0))
+        self.assertIn("All invoices of this part are linked.", text)
+        self.assertEqual(searches, [["search", "a", 0]])
+        text, searches = self.run_page(script, links=self.links(entries=[], count=0, next=None))
+        self.assertIn("No invoice is without a link.", text)
+        self.assertEqual(searches, [])
 
     def test_a_refused_link_and_the_rest_of_the_list(self):
         found = self.run_page("""

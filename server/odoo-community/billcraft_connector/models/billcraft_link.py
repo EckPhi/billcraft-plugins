@@ -178,8 +178,29 @@ class BillcraftLink(models.Model):
         """What BillCraft needs to know about a link, or None if it is no longer wanted."""
         if self.state != "waiting":
             return None
+        # The request can have waited for long.
+        if not self._billcraft_person_may():
+            self._billcraft_fail(unlinked.NO_RIGHT)
+            return None
         return {"document": self.document, "version": self.version, "record": str(self.bill_number), "revision": self.revision,
                 "person": self.person_id.name or None}
+
+    def _billcraft_person_may(self):
+        person, company = self.person_id, self.company_id
+        if not person.active or company not in person.company_ids:
+            return False
+        bill = self.env["account.move"].browse(self.bill_number).exists().with_user(person).with_context(allowed_company_ids=company.ids)
+        return not bill or bill.has_access("read") and bill.has_access("write")
+
+    def _billcraft_fail(self, reason):
+        self.write({"state": "failed", "reason": reason, "changed_at": time.time()})
+
+    @api.model
+    def _billcraft_give_up(self, company, reason):
+        """Ends the links that still wait, so that nobody is surprised by them later."""
+        if rows := self.sudo().search([("company_id", "=", company.id), ("state", "=", "waiting")]):
+            rows._billcraft_fail(reason)
+        self.env["billcraft.change"].sudo().search([("company_id", "=", company.id), ("kind", "=", unlinked.LINK)]).unlink()
 
     def _billcraft_answered(self, result):
         """BillCraft's result for a link."""

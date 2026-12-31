@@ -119,7 +119,9 @@ class BillcraftChange(models.Model):
         if self.kind == client.UPLOAD_REQUEST:
             self.upload_id._billcraft_fetched(result)
         elif self.kind == unlinked.FIND:
-            self.env["billcraft.connection"]._billcraft_of(self.company_id).write(unlinked.received(result))
+            connection = self.env["billcraft.connection"]._billcraft_of(self.company_id)
+            if connection._billcraft_accepts(unlinked.FIND):
+                connection.write(unlinked.received(result))
         elif self.kind == unlinked.LINK:
             self.link_id._billcraft_answered(result)
 

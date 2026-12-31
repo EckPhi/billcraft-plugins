@@ -8,6 +8,9 @@ after_install = "billcraft_connector.install.prepare"
 after_migrate = "billcraft_connector.install.prepare"
 before_uninstall = "billcraft_connector.install.remove_from_menu"
 
+# The links of a user or company that is gone are only history.
+ignore_links_on_delete = ["BillCraft Link"]
+
 doc_events = {
     ("Supplier", "Cost Center", "Bank Account"): {
         "before_validate": "billcraft_connector.mapped_records.keep_id",

@@ -203,6 +203,43 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(self.link(entry, authorization=limited)[0], 403)
         self.assertFalse(frappe.db.count(links.LINK))
 
+    def test_a_link_does_not_wait_for_ever(self):
+        def ask(**options):
+            invoice = self.stored()
+            self.share(self.entry("doc", invoice))
+            self.assertEqual(self.link(self.state()["entries"][0], **options), (200, {"changed": False}))
+            return invoice
+
+        def failed():
+            self.assertEqual(self.requests(), [])
+            row = frappe.get_last_doc(links.LINK, {"status": "Failed"}, order_by="changed_at desc")
+            self.assertFalse(frappe.db.exists(live.CHANGE, {"kind": "link_invoice"}))
+            return row.reason
+
+        ask()
+        self.poll(self.position, accepts=["upload", "find_unlinked"])
+        self.assertEqual(failed(), "not_allowed")
+        # The person has lost the right, or is no longer there.
+        email, authorization = self.user("Accounts User")
+        ask(authorization=authorization)
+        frappe.get_doc("User", email).remove_roles("Accounts User")
+        self.commit()
+        self.assertEqual(failed(), "no_right")
+        email, authorization = self.user("Accounts User")
+        ask(authorization=authorization)
+        frappe.db.set_value("User", email, "enabled", 0)
+        frappe.clear_document_cache("User", email)
+        self.commit()
+        self.assertEqual(failed(), "no_right")
+        # The history does not keep anybody from being deleted.
+        frappe.delete_doc("User", email)
+        # BillCraft stays away.
+        ask()
+        frappe.db.set_value(live.CONNECTION, {"company": SETTINGS["company"]}, "seen", 1)
+        self.commit()
+        live.tidy()
+        self.assertEqual(frappe.get_all(links.LINK, {"status": "Waiting"}), [])
+
     def test_an_invoice_that_the_person_cannot_see_is_only_counted(self):
         invoice = self.stored()
         self.commit()
