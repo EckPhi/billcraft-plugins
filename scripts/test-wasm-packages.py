@@ -311,11 +311,18 @@ def test_paperless(session):
     session.expect_untested("connection test without a token", {**fields, "apiToken": ""})
 
     headers = {"Authorization": f"Token {KEY}", "Accept": "application/json; version=9"}
-    probe = {"request": "GET /paperless/api/", "headers": headers}
+    probe = {"request": "GET /paperless/api/statistics/", "headers": headers}
     session.test_connection("connection test", fields, (200, {"ok": True, "message": "Connected"}),
                             (200, {}), requests=[probe])
     session.test_connection("connection test with a rejected token", fields,
                             (400, {"error": "Invalid API token"}), (401, {}), requests=[probe])
+    redirected = ("Paperless answered with a redirect (status 301). Check the Paperless address: it may need "
+                  "https:// instead of http://, or contain an extra path such as /dashboard. A login page in "
+                  "front of Paperless can also cause this")
+    # BillCraft must not follow the redirect, so there is only one request.
+    redirect = (301, "", {"Location": f"{session.service.origin}/elsewhere"})
+    session.test_connection("connection test with a redirect", fields, (400, {"error": redirected}),
+                            redirect, requests=[probe])
     send = {"request": "POST /paperless/api/documents/post_document/", "headers": headers, "form": {
         "document": ("Example---Co-INV-1.pdf", "application/pdf", PDF),
         "title": "Example & Co - INV/1", "created": "2026-12-24"}}
@@ -324,6 +331,8 @@ def test_paperless(session):
     session.deliver("rejected token", fields, (401, "wrong token"), requests=[send],
                     status="failed", code="authentication_failed",
                     error="Paperless request failed with status 401: wrong token")
+    session.deliver("redirected upload", fields, redirect, requests=[send],
+                    status="failed", code="invalid_configuration", error=redirected)
     session.deliver("unclear upload", fields, (502, "down"), requests=[send],
                     status="failed", code="partial_delivery", existing=[],
                     error="Paperless request failed with status 502: down")
