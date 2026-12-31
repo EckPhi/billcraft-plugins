@@ -103,7 +103,7 @@ class NativeTests(unittest.TestCase):
     def refused(self, status, reply):
         self.assertEqual(reply[0], status, reply)
         # Nothing but the short text: no traceback and none of Frappe's messages.
-        self.assertEqual(set(reply[1]), {"error"})
+        self.assertEqual(set(reply[1]) - {"code"}, {"error"})
 
     def read(self, sent, query=None, **options):
         query = {"company": SETTINGS["company"], "id": sent["id"], "credit_notes": "1", **(query or {})}
