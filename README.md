@@ -128,7 +128,8 @@ in the invoice details says which and why.
   invoices arrive without tags. Without the second one, they only get tags that Paperless already has. The connection test
   tells you if the user may not view tags. New tags belong to that user, and Paperless does not assign them to other
   documents by itself.
-- **sevdesk:** the voucher gets the tags after it is saved. BillCraft sends their names, and sevdesk finds or adds them.
+- **sevdesk:** the voucher gets the tags after it is saved. BillCraft only sends their names and does not look up
+  existing tags in sevdesk first.
 - **Lexware Office** has no tags for vouchers in its API.
 - An export sends 32 tags at most.
 - These versions of the exporters use additional addresses of the service. After the update, open each Paperless-ngx and
