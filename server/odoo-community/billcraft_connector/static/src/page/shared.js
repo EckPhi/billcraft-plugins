@@ -105,6 +105,8 @@
 			overpaid: [_t("Overpaid"), "warn"],
 			payment_unknown: [_t("Payment unknown"), "warn"],
 			type_question: [_t("Invoice or credit note?"), "warn"],
+			same_invoice: [_t("Same invoice twice?"), "warn"],
+			higher_price: [_t("Higher than usual"), "warn"],
 			missing_tag: [_t("Missing tag"), "warn"],
 			missing_pdf: [_t("Missing PDF"), "bad"],
 			missing_invoice: [_t("Missing invoice"), "warn"],
