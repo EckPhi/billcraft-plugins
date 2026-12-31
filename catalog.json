@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generation": 23,
+  "generation": 24,
   "plugins": [
     {
       "id": "billcraft-azure-ocr",
@@ -305,6 +305,15 @@
       "kind": "financial-integration",
       "releases": [
         {
+          "version": "0.9.0",
+          "minBillCraftVersion": "2.14.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/erpnext-v0.9.0/erpnext.zip",
+          "sha256": "57d86c6d6a05d57f2efed2e32d3940f1fd17c79dadfe3b2c4b2d7de4f0409dc2",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "0.8.0",
           "minBillCraftVersion": "2.14.0",
           "packageSchemaVersion": 1,
@@ -503,6 +512,15 @@
       "id": "odoo-community",
       "kind": "financial-integration",
       "releases": [
+        {
+          "version": "0.9.0",
+          "minBillCraftVersion": "2.14.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/odoo-community-v0.9.0/odoo-community.zip",
+          "sha256": "a152ba051eb622cd035f1d015cf7d770c509899fd971ba5fa552477885e3bb66",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "0.8.0",
           "minBillCraftVersion": "2.14.0",
