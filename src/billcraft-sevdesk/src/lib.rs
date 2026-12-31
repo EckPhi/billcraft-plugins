@@ -2,6 +2,10 @@ use billcraft_guest::exporter::{
     attachment, document, http, response_json, shortened, status, text, Failure, Reply,
 };
 use serde_json::{json, Value};
+use vendor_credit::vendor_credit;
+
+#[path = "../../../shared/vendor_credit.rs"]
+mod vendor_credit;
 
 billcraft_guest::exporter!(test_connection, deliver);
 
@@ -54,6 +58,10 @@ fn deliver(input: &Value) -> Reply {
     if let Some(currency) = doc["currency"].as_str().filter(|c| *c != "EUR") {
         body["voucher"]["currency"] = json!(currency);
         body["voucher"]["propertyForeignCurrencyDeadline"] = json!(date);
+    }
+    // `description` is the voucher number, so the position has the only free text.
+    if let Some(credit) = vendor_credit(doc) {
+        body["voucherPosSave"][0]["comment"] = json!(credit);
     }
     let saved = http("save", body, Value::Null)?;
     if !matches!(status(&saved), 200 | 201) {
@@ -143,6 +151,31 @@ mod tests {
         assert_eq!(body["voucher"]["currency"], "USD");
         assert_eq!(body["voucherPosSave"][0]["sumGross"], 119.0);
         assert_eq!(body["voucherPosSave"][0]["taxRate"], 19.0);
+    }
+
+    #[test]
+    fn a_name_from_a_register_has_its_source_in_the_comment() {
+        let saved = |input: Value| {
+            let replies = [
+                json!({"status": 200, "text": r#"{"objects":{"filename":"stored.pdf"}}"#}),
+                json!({"status": 201, "text": "{}"}),
+            ];
+            with_host(replies, || deliver(&input)).1[1]["json"].clone()
+        };
+        let plain = saved(input());
+        assert!(plain["voucherPosSave"][0].get("comment").is_none());
+        let mut input = input();
+        input["documents"][0]["vendorSource"] = json!({"source": "Register", "jurisdiction": "AT",
+            "namespace": "firmenbuch", "id": "123a", "retrievedAt": "2026-12-30T09:15:00Z",
+            "nameChanged": false});
+        let mut credited = saved(input);
+        let position = credited["voucherPosSave"][0].as_object_mut().unwrap();
+        assert_eq!(
+            position.remove("comment").unwrap(),
+            "Source of the name \"Example\": Register (firmenbuch 123a, looked up on 2026-12-30)."
+        );
+        // Nothing else changes.
+        assert_eq!(credited, plain);
     }
 
     fn failure(replies: impl IntoIterator<Item = Value>) -> Failure {

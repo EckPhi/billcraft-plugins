@@ -2,6 +2,10 @@ use billcraft_guest::exporter::{
     attachment, document, http, response_json, shortened, status, text, Failure, Reply,
 };
 use serde_json::{json, Value};
+use vendor_credit::vendor_credit;
+
+#[path = "../../../shared/vendor_credit.rs"]
+mod vendor_credit;
 
 billcraft_guest::exporter!(test_connection, deliver);
 
@@ -23,6 +27,9 @@ fn deliver(input: &Value) -> Reply {
     });
     if let Some(amount) = doc["amount"].as_f64() {
         body["totalGrossAmount"] = json!(format!("{amount:.2}"));
+    }
+    if let Some(credit) = vendor_credit(doc) {
+        body["remark"] = json!(credit);
     }
     let created = http("create", body, Value::Null)?;
     if !matches!(status(&created), 200 | 201) {
@@ -89,6 +96,31 @@ mod tests {
             assert_eq!(requests[1]["endpoint"], "attach");
             assert_eq!(requests[1]["multipart"]["filename"], "invoice.pdf");
         }
+    }
+
+    #[test]
+    fn a_name_from_a_register_has_its_source_in_the_remark() {
+        let created = |input: Value| {
+            let replies = [
+                json!({"status": 201, "text": r#"{"id":"v1"}"#}),
+                json!({"status": 202, "text": "{}"}),
+            ];
+            with_host(replies, || deliver(&input)).1[0]["json"].clone()
+        };
+        let plain = created(input("invoice"));
+        assert!(plain.get("remark").is_none());
+        let mut input = input("invoice");
+        input["documents"][0]["vendorSource"] = json!({"source": "Register", "jurisdiction": "AT",
+            "namespace": "firmenbuch", "id": "123a", "retrievedAt": "2026-12-30T09:15:00Z",
+            "nameChanged": true});
+        let mut credited = created(input);
+        assert_eq!(
+            credited.as_object_mut().unwrap().remove("remark").unwrap(),
+            "Source of the name \"Example\": Register (firmenbuch 123a, looked up on 2026-12-30). \
+             The name was changed in BillCraft."
+        );
+        // Nothing else changes.
+        assert_eq!(credited, plain);
     }
 
     fn failure(replies: impl IntoIterator<Item = Value>) -> Failure {
