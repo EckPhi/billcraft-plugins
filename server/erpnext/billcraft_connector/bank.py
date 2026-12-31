@@ -410,8 +410,11 @@ def before_payment_unreconcile(doc, _method):
 
 
 def before_invoice_cancel(invoice, _method):
-    # ERPNext can undo the assignments of the invoice, too.
-    invoice.flags.billcraft_assigned = list(assigned_amounts(invoice))
+    # ERPNext can undo the assignments of the invoice, too. An entry can have several invoices.
+    journals = frappe.get_all("Journal Entry Account", {
+        "parenttype": "Journal Entry", "reference_type": INVOICE, "reference_name": invoice.name, "docstatus": 1,
+    }, pluck="parent")
+    invoice.flags.billcraft_assigned = {*assigned_amounts(invoice), *journal_invoices(journals)} - {invoice.name}
     if frappe.db.get_single_value("Accounts Settings", "unlink_payment_on_cancellation_of_invoice"):
         payments = frappe.get_all("Payment Entry Reference", filters={
             "parenttype": PAYMENT, "reference_doctype": INVOICE, "reference_name": invoice.name,
@@ -534,6 +537,12 @@ def settlement(invoice):
             "credited": purchase_invoices.money(invoice, credited)}
 
 
+def journal_invoices(journals):
+    return frappe.get_all("Journal Entry Account", {
+        "parenttype": "Journal Entry", "parent": ["in", journals], "reference_type": INVOICE,
+    }, pluck="reference_name") if journals else []
+
+
 def assigned_amounts(invoice, read=frappe.get_all):
     """What the ledger has assigned to this invoice or credit note, by the name of each other side."""
 
@@ -568,13 +577,15 @@ def journal_shares(journal, rows, invoice):
     for row in rows:
         totals[row.against_voucher_no] += amount(row.amount_in_account_currency)
     own = totals.pop(invoice.name)
-    others = {name: abs(value) for name, value in totals.items() if value * own < 0}
+    # An assignment reduces the invoice. A reversal has the opposite signs and takes it back.
+    side = -1 if invoice.is_return else 1
+    others = {name: side * value for name, value in totals.items() if value * own < 0}
     if own + sum(totals.values()):
         return {}
     if all(value * own <= 0 for value in totals.values()):
         return others
     # The entry has several records of this kind, so only a single counterpart certainly has each share.
-    return dict.fromkeys(others, abs(own)) if len(others) == 1 else {}
+    return dict.fromkeys(others, -side * own) if len(others) == 1 else {}
 
 
 def assignments(invoice):

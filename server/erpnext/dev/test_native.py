@@ -903,6 +903,7 @@ class NativeTests(unittest.TestCase):
         reversal.posting_date = frappe.utils.nowdate()
         reversal.insert().submit()
         self.assertEqual((self.settled(invoice), self.settled(note)), ((Decimal("120.10"), 0), (30, 0)))
+        self.assertEqual((self.assigned(invoice), self.assigned(note)), ([], []))
 
     def test_another_journal_entry_is_no_credit_note(self):
         invoice = self.posted("100.00")
