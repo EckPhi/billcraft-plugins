@@ -146,7 +146,8 @@ def fill(invoice, current, company, draft):
         if due_date:
             # Payment terms of the supplier would replace the reviewed date.
             invoice.payment_terms_template = ""
-    if current and current["tags"] == tags and all(current[name] == reviewed[name] for name in reviewed):
+    same_center = current and (current["tags"] == tags or (cost_center and cost_centers(invoice) == {cost_center}))
+    if same_center and all(current[name] == reviewed[name] for name in reviewed):
         # Keep what an accountant has already entered on the lines.
         return
     if len(invoice.items) > 1:
@@ -156,14 +157,19 @@ def fill(invoice, current, company, draft):
 
 def automatic_cost_center(invoice):
     """The cost center of an invoice without a tag. Empty if a person has to choose between several."""
-    if earlier := kept(invoice).get("automatic_cost_center"):
-        # Another cost center can have been added since the draft was created.
-        name = frappe.db.get_value("Cost Center", {"billcraft_id": earlier})
-        if cost_centers(invoice) == {name}:
-            return name
     # The account may see fewer cost centers than there are.
-    found = frappe.get_all("Cost Center", usable("Cost Center", invoice.company), pluck="name", limit=2)
+    found = frappe.get_all("Cost Center", usable("Cost Center", invoice.company), pluck="name")
+    # Another one can have been added since the draft was created.
+    earlier = earlier_cost_center(invoice)
+    if earlier in found and cost_centers(invoice) == {earlier}:
+        return earlier
     return found[0] if len(found) == 1 else ""
+
+
+def earlier_cost_center(invoice):
+    """The cost center that the last draft got without a tag, even if it cannot be used now."""
+    id = kept(invoice).get("automatic_cost_center")
+    return id and frappe.db.get_value("Cost Center", {"billcraft_id": id})
 
 
 def cost_centers(invoice):
@@ -356,8 +362,10 @@ def keep_reviewed(invoice, draft):
         # The reviewed subtotal and taxes hold for a draft with this vendor and these amounts.
         "applies_to": erp_amounts(invoice),
     }
-    if not draft["tags"] and (cost_center := automatic_cost_center(invoice)) and cost_centers(invoice) == {cost_center}:
-        values["automatic_cost_center"] = record_id("Cost Center", cost_center)
+    if not draft["tags"] and len(used := cost_centers(invoice)) == 1:
+        [cost_center] = used
+        if cost_center in (automatic_cost_center(invoice), earlier_cost_center(invoice)):
+            values["automatic_cost_center"] = record_id("Cost Center", cost_center)
     if invoice.is_return:
         # ERPNext itself can only refer to an invoice that it has.
         number = credited_number(draft)

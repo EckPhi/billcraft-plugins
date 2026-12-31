@@ -1522,7 +1522,9 @@ class NativeTests(unittest.TestCase):
 
     def only_center(self):
         """The one cost center of the other company, and requests to that company."""
-        company, both = SETTINGS["other_company"], self.account_with_both_companies()
+        # Frappe limits how many users can be created in an hour, so these tests share one.
+        both = SETTINGS.get("both_authorization") or self.account_with_both_companies()
+        company, SETTINGS["both_authorization"] = SETTINGS["other_company"], both
         centers = frappe.get_all("Cost Center", {"company": company, "is_group": 0, "disabled": 0}, pluck="name")
         self.assertEqual(len(centers), 1)
 
@@ -1608,6 +1610,22 @@ class NativeTests(unittest.TestCase):
         sent = save(draft, {"id": sent["id"], "revision": found["revision"]}, due_date="2026-12-20")
         self.assertEqual([row.cost_center for row in self.doc(sent).items], [center, center])
         self.assertEqual(read(sent)["tags"], [])
+        # A tag for the same cost center changes nothing on the lines, and neither does removing it.
+        tag = frappe.db.get_value("Cost Center", center, "billcraft_id")
+        for tags in ([tag], []):
+            sent = save(draft, sent, tags=tags, due_date="2026-12-20")
+            self.assertEqual([row.rate for row in self.doc(sent).items], [40, 60])
+            self.assertEqual(read(sent)["tags"], tags)
+
+    def test_an_automatic_cost_center_is_replaced_when_it_can_no_longer_be_used(self):
+        center, draft, save, read = self.only_center()
+        sent = save(draft)
+        with self.second_center() as second, self.changed("Cost Center", center, disabled=1):
+            # The lines stay, so this is still no edit of the tags.
+            sent = save(draft, sent, due_date="2026-12-20")
+            self.assertEqual((self.doc(sent).items[0].cost_center, read(sent)["tags"]), (center, []))
+            sent = save(draft, sent, total=money("60.00"), subtotal=None, taxes=[])
+            self.assertEqual((self.doc(sent).items[0].cost_center, read(sent)["tags"]), (second.name, []))
 
     def account_with_both_companies(self):
         email = f"{new('both')}@example.com"
