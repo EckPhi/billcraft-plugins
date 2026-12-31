@@ -83,7 +83,9 @@ as a password.
 | Subtotal, taxes, payment details | **Values Reviewed in BillCraft**, as text |
 
 - **Cost centers:** a line has only one, so a draft with several is refused. The app does not split
-  amounts. Without a tag, the cost center stays empty, and someone must choose it before submitting.
+  amounts. Without a tag, the app uses the company's cost center if there is only one that is enabled and not a
+  group. BillCraft does not show it as a tag. If there are several, the cost center stays empty, and someone must
+  choose it before submitting.
 - **Taxes:** the app adds a tax row for each tax if exactly one account fits. It looks in the company's
   default Purchase Taxes and Charges Template, or in all accounts of the type **Tax** if there is no
   default. An account with a tax rate only fits that rate. If an account or amount is missing, or the
