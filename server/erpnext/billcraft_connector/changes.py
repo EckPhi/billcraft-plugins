@@ -142,6 +142,9 @@ def invoice_changed(invoice, method=None):
         record(invoice.company, invoice=invoice.billcraft_id)
     # ERPNext can undo the payments of a cancelled invoice. bank.py has found their bookings before.
     record_bookings(invoice.company, invoice.flags.get("billcraft_before", {}))
+    if method == "on_cancel":
+        for name in invoice.flags.get("billcraft_assigned", ()):
+            invoice_settled(invoice.company, name)
 
 
 def booking_changed(booking, method=None):
@@ -174,9 +177,12 @@ def payment_changed(payment, method=None):
 
 def payment_unreconciled(doc, method=None):
     record_bookings(doc.company, doc.flags.get("billcraft_before", {}))
-    for row in doc.allocations:
-        if row.reference_doctype == bank.INVOICE:
-            invoice_settled(doc.company, row.reference_name)
+    names = {row.reference_name for row in doc.allocations if row.reference_doctype == bank.INVOICE}
+    if doc.voucher_type == "Journal Entry":
+        # The entry no longer assigns anything to the records that it still names.
+        names.update(bank.journal_invoices([doc.voucher_no]))
+    for name in names:
+        invoice_settled(doc.company, name)
 
 
 def invoice_settled(company, name):

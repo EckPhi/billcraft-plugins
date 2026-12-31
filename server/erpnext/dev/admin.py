@@ -208,6 +208,26 @@ def bank_undo(id):
     frappe.db.commit()
 
 
+def assign(note, invoice):
+    """Assign a credit note to an invoice with the Payment Reconciliation."""
+    note, invoice = (frappe.get_doc("Purchase Invoice", {"billcraft_id": id}) for id in (note, invoice))
+    tool = frappe.get_doc({"doctype": "Payment Reconciliation", "company": note.company, "party_type": "Supplier",
+                           "party": note.supplier, "receivable_payable_account": note.credit_to})
+    tool.get_unreconciled_entries()
+    tool.allocate_entries(frappe._dict(
+        invoices=[row.as_dict() for row in tool.invoices if row.invoice_number == invoice.name],
+        payments=[row.as_dict() for row in tool.payments if row.reference_name == note.name]))
+    tool.reconcile()
+    frappe.db.commit()
+
+
+def unassign(note):
+    name = frappe.db.get_value("Purchase Invoice", {"billcraft_id": note})
+    journal = frappe.db.get_value("Journal Entry Account", {"reference_name": name, "docstatus": 1}, "parent")
+    frappe.get_doc("Journal Entry", journal).cancel()
+    frappe.db.commit()
+
+
 def upload(company, file_name, content):
     """Without an address, BillCraft fetches the file."""
     from billcraft_connector import purchase_invoices, uploads
@@ -245,7 +265,8 @@ def connect():
 if __name__ == "__main__":
     connect()
     action, *values = sys.argv[1:]
-    actions = [seed, post, edit, cancel, delete, rename_vendor, bank_payment, bank_undo, upload, upload_state]
+    actions = [seed, post, edit, cancel, delete, rename_vendor, bank_payment, bank_undo, assign, unassign, upload,
+               upload_state]
     result = {function.__name__: function for function in actions}[action](*values)
     if result:
         # The last line, because ERPNext prints while it sets up.

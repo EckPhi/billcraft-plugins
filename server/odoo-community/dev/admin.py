@@ -5,6 +5,8 @@ Usage: admin.py <base_url> <password> post <invoice>
        admin.py <base_url> <password> edit <invoice> <due date>
        admin.py <base_url> <password> cancel <invoice>
        admin.py <base_url> <password> delete <invoice>
+       admin.py <base_url> <password> assign <credit note> <invoice>
+       admin.py <base_url> <password> unassign <credit note>
        admin.py <base_url> <password> rename_vendor <vendor> <name>
        admin.py <base_url> <password> upload <company> <file name> <base64>
        admin.py <base_url> <password> upload_state <upload>
@@ -78,6 +80,10 @@ elif action == "bank_undo":
         sys.exit()
     company = line["company_id"][0]
     browser()("/billcraft/page/bank/undo", company_ids=[company], company_id=company, match=record)
+elif action in ("assign", "unassign"):
+    lines = rpc("account.move.line", "search", [
+        ("move_id", "in", [int(id) for id in (record, *values)]), ("account_id.account_type", "=", "liability_payable")])
+    returns_nothing("account.move.line", "reconcile" if action == "assign" else "remove_move_reconcile", lines)
 elif action == "post":
     call("billcraft", user, password, "account.move", "action_post", [[int(record)]])
 elif action == "edit":

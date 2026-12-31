@@ -15,6 +15,7 @@ BOOKING = "Bank Transaction"
 PAYMENT = "Payment Entry"
 INVOICE = "Purchase Invoice"
 ACCOUNT = "Bank Account"
+LEDGER = "Payment Ledger Entry"
 RETRACTION = "BillCraft Bank Retraction"
 PAGE_SIZE = 50
 
@@ -409,6 +410,11 @@ def before_payment_unreconcile(doc, _method):
 
 
 def before_invoice_cancel(invoice, _method):
+    # ERPNext can undo the assignments of the invoice, too. An entry can have several invoices.
+    journals = frappe.get_all("Journal Entry Account", {
+        "parenttype": "Journal Entry", "reference_type": INVOICE, "reference_name": invoice.name, "docstatus": 1,
+    }, pluck="parent")
+    invoice.flags.billcraft_assigned = {*assigned_amounts(invoice), *journal_invoices(journals)} - {invoice.name}
     if frappe.db.get_single_value("Accounts Settings", "unlink_payment_on_cancellation_of_invoice"):
         payments = frappe.get_all("Payment Entry Reference", filters={
             "parenttype": PAYMENT, "reference_doctype": INVOICE, "reference_name": invoice.name,
@@ -529,3 +535,72 @@ def settlement(invoice):
         return None
     return {"open": purchase_invoices.money(invoice, open_amount),
             "credited": purchase_invoices.money(invoice, credited)}
+
+
+def journal_invoices(journals):
+    return frappe.get_all("Journal Entry Account", {
+        "parenttype": "Journal Entry", "parent": ["in", journals], "reference_type": INVOICE,
+    }, pluck="reference_name") if journals else []
+
+
+def assigned_amounts(invoice, read=frappe.get_all):
+    """What the ledger has assigned to this invoice or credit note, by the name of each other side."""
+
+    def ledger(**filters):
+        return read(LEDGER, filters={"company": invoice.company, "delinked": 0, **filters}, fields=[
+            "voucher_type", "voucher_no", "against_voucher_type", "against_voucher_no", "account_currency",
+            "amount_in_account_currency",
+        ], limit_page_length=0)
+
+    amounts = defaultdict(Decimal)
+    against = ledger(against_voucher_type=INVOICE, against_voucher_no=invoice.name)
+    for journal in {row.voucher_no for row in against if row.voucher_type == "Journal Entry"}:
+        rows = ledger(voucher_type="Journal Entry", voucher_no=journal)
+        for name, value in journal_shares(journal, rows, invoice).items():
+            amounts[name] += value
+    # ERPNext can also take a credit note off its invoice on posting.
+    for row in ledger(voucher_type=INVOICE, voucher_no=invoice.name) if invoice.is_return else against:
+        name = row.against_voucher_no if invoice.is_return else row.voucher_no
+        if INVOICE == row.voucher_type == row.against_voucher_type and name != invoice.name and (
+                row.account_currency == invoice.currency):
+            amounts[name] -= amount(row.amount_in_account_currency)
+    return amounts
+
+
+def journal_shares(journal, rows, invoice):
+    """What an entry of the Payment Reconciliation assigns to the invoice or credit note, or nothing if it is not certain."""
+    if any((row.against_voucher_type, row.account_currency) != (INVOICE, invoice.currency) for row in rows) or (
+            not frappe.db.exists("Journal Entry", {
+                "name": journal, "company": invoice.company, "docstatus": 1, "voucher_type": "Debit Note"})):
+        return {}
+    totals = defaultdict(Decimal)
+    for row in rows:
+        totals[row.against_voucher_no] += amount(row.amount_in_account_currency)
+    own = totals.pop(invoice.name)
+    # An assignment reduces the invoice. A reversal has the opposite signs and takes it back.
+    side = -1 if invoice.is_return else 1
+    others = {name: side * value for name, value in totals.items() if value * own < 0}
+    if own + sum(totals.values()):
+        return {}
+    if all(value * own <= 0 for value in totals.values()):
+        return others
+    # The entry has several records of this kind, so only a single counterpart certainly has each share.
+    return dict.fromkeys(others, -side * own) if len(others) == 1 else {}
+
+
+def assignments(invoice):
+    """The other side of each assignment of a posted record. None if the ledger can't be read."""
+    if invoice.docstatus != 1 or invoice.party_account_currency != invoice.currency:
+        return None
+    if not frappe.has_permission(LEDGER, "read"):
+        return None
+    result = []
+    for name, value in sorted(assigned_amounts(invoice, frappe.get_list).items()):
+        other = frappe.db.get_value(
+            INVOICE, {"name": name, "company": invoice.company, "docstatus": 1, "is_return": int(not invoice.is_return)},
+            "bill_no", as_dict=True)
+        if value > 0 and other and frappe.has_permission(INVOICE, "read", doc=name):
+            result.append({
+                "id": mapped_records.record_id(INVOICE, name), "invoice_number": other.bill_no or None,
+                "amount": purchase_invoices.money(invoice, value), "url": mapped_records.url(INVOICE, name)})
+    return result

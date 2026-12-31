@@ -176,6 +176,14 @@ A posted invoice snapshot may also carry `settlement: {open, credited}` as
 exact amounts in invoice currency. Count only evidenced non-payment settlement
 in `credited`, such as an assigned credit note. Exclude settlement from the invoice content revision.
 
+A posted snapshot may also carry `assignments`: what the ERP has assigned between this record and records of the other
+kind. A credit note lists its invoices, an invoice its credit notes. Each row has the `id` and `invoice_number` of the
+other record, the positive `amount` in the currency of this record, and the `url` of the other record. List each record
+once, and send an empty list if there are none. Leave the field out if the ERP cannot tell. Include only recorded shares:
+a reference to an invoice is no assignment, and a payment for several records does not say which invoice a credit note
+reduces. Leave out records of other companies and those that the account may not read. Exclude assignments from the
+content revision, and report a change of both records when one is made or undone.
+
 For a posted credit note, `open` is what the supplier still has to pay back or somebody still has to assign, and
 `credited` is what is assigned to invoices. Both are positive. Include it only in `read_invoice` with
 `credit_notes=1`, and only together with refunds in `confirmed_allocations`: otherwise a refunded credit note looks

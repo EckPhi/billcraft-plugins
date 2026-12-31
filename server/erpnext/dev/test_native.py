@@ -739,6 +739,81 @@ class NativeTests(unittest.TestCase):
         self.assertEqual((self.shares(account), self.refunds(account)), ([], []))
         self.assertEqual((self.settled(first), self.settled(second), self.settled(note)), (None, None, (0, 30)))
 
+    def assigned(self, invoice):
+        """What is assigned to an invoice or credit note: the ID, number and amount of each other side."""
+        self.commit()
+        found = self.read({"id": invoice.billcraft_id}).get("assignments")
+        return found and sorted((row["id"], row["invoice_number"], Decimal(row["amount"]["amount"])) for row in found)
+
+    def side(self, invoice, amount):
+        return invoice.billcraft_id, invoice.bill_no, amount
+
+    def unreconcile(self, voucher, *invoices):
+        undo = frappe.get_doc({"doctype": "Unreconcile Payment", "company": voucher.company,
+                               "voucher_type": voucher.doctype, "voucher_no": voucher.name})
+        undo.add_references()
+        undo.allocations = [row for row in undo.allocations if row.reference_name in [doc.name for doc in invoices]]
+        self.assertTrue(undo.allocations)
+        return undo.insert()
+
+    def journal(self, *notes):
+        rows = frappe.get_all("Journal Entry Account", {"reference_name": ["in", [note.name for note in notes]]},
+                              pluck="parent")
+        return frappe.get_doc("Journal Entry", rows[0])
+
+    def test_assignments_name_both_sides_until_they_are_undone(self):
+        note, first = self.credited(130)
+        # Return Against alone assigns nothing.
+        self.assertEqual((note.return_against, self.assigned(note), self.assigned(first)), (first.name, [], []))
+        second = self.posted("50.00")
+        for invoice in (first, second):
+            self.reconcile(invoice, note)
+        self.assertEqual(self.assigned(note), sorted([self.side(first, 100), self.side(second, 30)]))
+        self.assertEqual((self.assigned(first), self.assigned(second)),
+                         ([self.side(note, 100)], [self.side(note, 30)]))
+        # Several credit notes for one invoice.
+        other = self.credit(second, 15, update_outstanding_for_self=1)
+        self.reconcile(second, other)
+        self.assertEqual(self.assigned(second), sorted([self.side(note, 30), self.side(other, 15)]))
+        [row] = self.read({"id": other.billcraft_id})["assignments"]
+        self.assertEqual(row["url"], self.read({"id": second.billcraft_id})["url"])
+        self.assertEqual(row["amount"], money("15.00"))
+
+        self.journal(other).cancel()
+        self.assertEqual((self.assigned(second), self.assigned(other)), ([self.side(note, 30)], []))
+        # The account cannot read them through another company.
+        status, reply = send("invoice", {"company": SETTINGS["other_company"], "id": note.billcraft_id,
+                                         "credit_notes": "1"})
+        self.assertNotIn("assignments", json.dumps(reply), status)
+
+    def test_a_credit_note_without_its_own_open_amount_is_assigned_on_submission(self):
+        invoice = self.posted("100.00")
+        note = self.credit(invoice, 30, update_outstanding_for_self=0)
+        self.assertEqual((self.assigned(note), self.assigned(invoice)),
+                         ([self.side(invoice, 30)], [self.side(note, 30)]))
+        note.reload()
+        note.cancel()
+        self.assertEqual(self.assigned(invoice), [])
+
+    def test_only_a_recorded_share_is_an_assignment(self):
+        account, second, (note, first) = self.new_bank(), self.posted("50.00"), self.credited(30)
+        self.book(account, "2026-12-13", -120, self.pay(account, 120, [(first, 100), (second, 50), (note, -30)]))
+        self.assertEqual([self.assigned(doc) for doc in (first, second, note)], [[], [], []])
+        # One journal entry for two credit notes and two invoices does not say which belongs to which.
+        third, (one, fourth) = self.posted("50.00"), self.credited(30)
+        two = self.credit(third, 20, update_outstanding_for_self=1)
+        rows = [(fourth, "debit", 25), (third, "debit", 25), (one, "credit", 30), (two, "credit", 20)]
+        admin.insert(
+            "Journal Entry", voucher_type="Debit Note", company=note.company, posting_date="2026-12-12", accounts=[
+                {"account": doc.credit_to, "party_type": "Supplier", "party": doc.supplier, "reference_type": INVOICE,
+                 "reference_name": doc.name, f"{column}_in_account_currency": value} for doc, column, value in rows],
+        ).submit()  # fmt: skip
+        self.assertEqual([self.assigned(doc) for doc in (one, two, third, fourth)], [[], [], [], []])
+
+    def test_a_draft_has_no_assignments(self):
+        _, sent = self.create()
+        self.assertNotIn("assignments", self.read(sent))
+
     def test_a_refund_is_no_payment_of_the_invoice(self):
         account, invoice = self.new_bank(), self.posted("100.00")
         self.book(account, "2026-12-11", -100, self.pay(account, 100, [(invoice, 100)]))
@@ -828,6 +903,7 @@ class NativeTests(unittest.TestCase):
         reversal.posting_date = frappe.utils.nowdate()
         reversal.insert().submit()
         self.assertEqual((self.settled(invoice), self.settled(note)), ((Decimal("120.10"), 0), (30, 0)))
+        self.assertEqual((self.assigned(invoice), self.assigned(note)), ([], []))
 
     def test_another_journal_entry_is_no_credit_note(self):
         invoice = self.posted("100.00")

@@ -379,9 +379,11 @@ def snapshot(invoice, credit_notes=False):
 
     # An adapter that doesn't know refunds would show a credit note with an open amount as never refunded.
     settlement = bank.settlement(invoice) if credit_notes or not invoice.is_return else None
+    assignments = bank.assignments(invoice)
     return {
         **content(invoice),
         **({"settlement": settlement} if settlement is not None else {}),
+        **({"assignments": assignments} if assignments is not None else {}),
         "url": url(INVOICE, invoice.name),
         "attachments": attachments(invoice),
     }

@@ -1,7 +1,7 @@
 {
   "id": "erpnext",
   "name": "ERPNext",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Creates draft purchase invoices and credit notes in ERPNext 15 and 16. Needs the BillCraft app on the ERPNext site.",
   "homepage": "https://github.com/EckPhi/billcraft-plugins/tree/main/server/erpnext",
   "minBillCraftVersion": "2.14.0",

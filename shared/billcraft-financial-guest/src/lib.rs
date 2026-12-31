@@ -434,6 +434,18 @@ impl Records<'_> {
         if let Some(settlement) = found.get("settlement").filter(|value| !value.is_null()) {
             snapshot["settlement"] = settlement.clone();
         }
+        // An older server module reports none.
+        if let Some(rows) = found.get("assignments").filter(|value| !value.is_null()) {
+            snapshot["assignments"] = list(rows)?
+                .iter()
+                .map(|row| {
+                    let mut assignment = pick(row, &["amount", "url"]);
+                    assignment["number"] = plain(&row["invoice_number"]);
+                    assignment["record"] = self.id(&json!("invoice"), &row["id"])?;
+                    Ok(assignment)
+                })
+                .collect::<Result<_, _>>()?;
+        }
         Ok(snapshot)
     }
 }
@@ -666,6 +678,30 @@ mod tests {
             expected["content"]["credited_invoice"] = shown;
             let (reply, _) = ask(read.clone(), Value::Null, &[ok(json!({"invoice": found}))]);
             assert_eq!(reply, data("read_invoice", expected));
+        }
+    }
+
+    #[test]
+    fn assignments_name_their_record_and_older_modules_report_none() {
+        let read =
+            json!({"operation": "read_invoice", "input": {"invoice": record("invoice", "i1")}});
+        let amount = json!({"amount": "30.00", "currency": "EUR", "scale": 2});
+        let row = json!({"id": "i2", "invoice_number": "C\t1", "amount": amount,
+            "url": "https://erp.example/i2"});
+        let passed = json!({"record": record("invoice", "i2"), "number": "C 1", "amount": amount,
+            "url": "https://erp.example/i2"});
+        for (reported, expected) in [
+            (None, None),
+            (Some(Value::Null), None),
+            (Some(json!([])), Some(json!([]))),
+            (Some(json!([row])), Some(json!([passed]))),
+        ] {
+            let mut found = snapshot();
+            if let Some(rows) = reported {
+                found["assignments"] = rows;
+            }
+            let (reply, _) = ask(read.clone(), Value::Null, &[ok(json!({"invoice": found}))]);
+            assert_eq!(reply["data"]["data"].get("assignments"), expected.as_ref());
         }
     }
 
