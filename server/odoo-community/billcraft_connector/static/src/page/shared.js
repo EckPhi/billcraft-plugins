@@ -98,6 +98,7 @@
 		const kindTexts = (kind) => ({
 			review: [null],
 			erp_sync: [_t("Needs a decision"), "warn"],
+			vendor_sync: [_t("Vendor in the ERP"), "warn"],
 			overdue: [_t("Overdue"), "bad"],
 			partly_paid: [_t("Partly paid"), "warn"],
 			no_due_date: [_t("Unpaid without a due date"), "warn"],
@@ -106,6 +107,7 @@
 			type_question: [_t("Invoice or credit note?"), "warn"],
 			missing_tag: [_t("Missing tag"), "warn"],
 			missing_pdf: [_t("Missing PDF"), "bad"],
+			missing_invoice: [_t("Missing invoice"), "warn"],
 			export_failed: [_t("Export failed"), "bad"],
 			monthly_export: [_t("Monthly export"), "warn"],
 			bank_data: [_t("Bank data"), "warn"],
