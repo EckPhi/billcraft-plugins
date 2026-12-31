@@ -104,8 +104,9 @@ class NativeTests(unittest.TestCase):
         # Nothing but the short text: no traceback and none of Frappe's messages.
         self.assertEqual(set(reply[1]), {"error"})
 
-    def read(self, sent, **options):
-        status, reply = send("invoice", {"company": SETTINGS["company"], "id": sent["id"]}, **options)
+    def read(self, sent, query=None, **options):
+        query = {"company": SETTINGS["company"], "id": sent["id"], "credit_notes": "1", **(query or {})}
+        status, reply = send("invoice", query, **options)
         self.assertEqual(status, 200, reply)
         return reply["invoice"]
 
@@ -452,23 +453,27 @@ class NativeTests(unittest.TestCase):
         booking.append("payment_entries", {"payment_document": doctype, "payment_entry": name, "allocated_amount": 0})
         booking.save()
 
-    def bank(self, name, account):
+    def bank(self, name, account, **query):
         self.commit()
         status, reply = send(name, {"company": SETTINGS["company"], "account": account.billcraft_id,
-                                    "from": "2026-07-01", "through": "2026-12-31"})
+                                    "from": "2026-07-01", "through": "2026-12-31", "credit_notes": "1", **query})
         self.assertEqual(status, 200, reply)
         return reply["items"]
 
-    def shares(self, account, status="confirmed"):
+    def shares(self, account, status="confirmed", kind="invoice"):
         """The invoice, booking date, bank amount and invoice amount of each allocation."""
         return sorted((row["invoice"], row["booking_date"], *(Decimal(row[side]["amount"]) for side in
                        ("bank_amount", "invoice_amount")))
-                      for row in self.bank("confirmed_allocations", account) if row["status"] == status)
+                      for row in self.bank("confirmed_allocations", account)
+                      if row["status"] == status and row.get("kind", "invoice") == kind)
+
+    def refunds(self, account, status="confirmed"):
+        return self.shares(account, status, "credit_note")
 
     def settled(self, invoice):
         self.commit()
-        settlement = self.read({"id": invoice.billcraft_id})["settlement"]
-        return tuple(Decimal(settlement[name]["amount"]) for name in ("open", "credited"))
+        settlement = self.read({"id": invoice.billcraft_id}).get("settlement")
+        return settlement and tuple(Decimal(settlement[name]["amount"]) for name in ("open", "credited"))
 
     def new_bank(self):
         return admin.create_bank_account(SETTINGS["company"], new("Payments"))
@@ -590,17 +595,155 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(self.shares(account), [(invoice.billcraft_id, "2026-12-11", -70, -70)])
         self.assertEqual(self.settled(invoice), (0, 30))
 
+    def refund(self, account, amount, shares, received=None, deductions=()):
+        """Money back from the supplier. ERPNext has a negative amount for each credit note."""
+        first = shares[0][0]
+        rate = 1 if received is None else amount / received
+        payment = frappe.get_doc({
+            "doctype": "Payment Entry", "payment_type": "Receive", "company": first.company, "party_type": "Supplier",
+            "party": first.supplier, "posting_date": "2026-12-12", "paid_from": first.credit_to,
+            "paid_to": account.account, "paid_amount": amount,
+            "received_amount": amount if received is None else received,
+            "source_exchange_rate": 1, "target_exchange_rate": rate,
+            "reference_no": new("bank-ref"), "reference_date": "2026-12-12",
+            "references": [{"reference_doctype": INVOICE, "reference_name": invoice.name, "allocated_amount": share}
+                           for invoice, share in shares],
+            "deductions": [{"account": frappe.db.get_value("Company", first.company, "default_expense_account"),
+                            "cost_center": first.items[0].cost_center, "amount": value} for value in deductions],
+        })
+        return payment.insert().submit()
+
+    def credited(self, amount, invoiced="100.00", **values):
+        """A posted credit note that is still open, and the invoice that it names."""
+        invoice = self.posted(invoiced)
+        return self.credit(invoice, amount, update_outstanding_for_self=1, **values), invoice
+
+    def reconcile(self, invoice, note):
+        tool = frappe.get_doc({"doctype": "Payment Reconciliation", "company": invoice.company, "party_type": "Supplier",
+                               "party": invoice.supplier, "receivable_payable_account": invoice.credit_to,
+                               "payment_name": note.name, "invoice_name": invoice.name})  # fmt: skip
+        tool.get_unreconciled_entries()
+        tool.allocate_entries(frappe._dict(
+            invoices=[row.as_dict() for row in tool.invoices if row.invoice_number == invoice.name],
+            payments=[row.as_dict() for row in tool.payments if row.reference_name == note.name]))
+        self.assertTrue(tool.allocation)
+        tool.reconcile()
+
+    def test_a_refund_is_reported_for_the_credit_note_until_its_match_is_undone(self):
+        account, (note, invoice) = self.new_bank(), self.credited(30)
+        self.assertEqual(self.settled(note), (30, 0))
+        payment = self.refund(account, 30, [(note, -30)])
+        booking = self.book(account, "2026-12-13", 30, payment)
+        found = [(note.billcraft_id, "2026-12-13", 30, 30)]
+        self.assertEqual((self.refunds(account), self.shares(account)), (found, []))
+        self.assertEqual((self.settled(note), self.settled(invoice)), ((0, 0), (100, 0)))
+        [before] = self.bank("confirmed_allocations", account)
+        # An older adapter would take the credit note for an invoice.
+        self.assertEqual(self.bank("confirmed_allocations", account, credit_notes=""), [])
+        self.assertNotIn("settlement", self.read({"id": note.billcraft_id}, {"credit_notes": ""}))
+        self.assertIn("settlement", self.read({"id": invoice.billcraft_id}, {"credit_notes": ""}))
+
+        booking.reload()
+        booking.remove_payment_entries()
+        self.assertEqual((self.refunds(account), self.refunds(account, "retracted")), ([], found))
+        [removed] = self.bank("confirmed_allocations", account)
+        self.assertEqual((removed["id"], removed["kind"]), (before["id"], "credit_note"))
+        self.assertEqual(self.bank("confirmed_allocations", account, credit_notes=""), [])
+        self.link(booking, "Payment Entry", payment.name)
+        self.assertEqual((self.refunds(account), self.refunds(account, "retracted")), (found, []))
+        payment.reload()
+        payment.cancel()
+        self.assertEqual((self.refunds(account), self.refunds(account, "retracted")), ([], found))
+        self.assertEqual(self.settled(note), (30, 0))
+
+    def test_partial_and_split_refunds_count_with_their_amounts(self):
+        account, (note, _) = self.new_bank(), self.credited(30)
+        id = note.billcraft_id
+        self.book(account, "2026-12-13", 10, self.refund(account, 10, [(note, -10)]))
+        self.assertEqual((self.refunds(account), self.settled(note)), ([(id, "2026-12-13", 10, 10)], (20, 0)))
+        rest = self.refund(account, 20, [(note, -20)])
+        self.book(account, "2026-12-14", 15, rest)
+        self.book(account, "2026-12-15", 5, rest)
+        self.assertEqual(self.refunds(account), [
+            (id, "2026-12-13", 10, 10), (id, "2026-12-14", 15, 15), (id, "2026-12-15", 5, 5)])
+        self.assertEqual(self.settled(note), (0, 0))
+
+    def test_one_refund_can_cover_several_credit_notes(self):
+        account, (first, invoice) = self.new_bank(), self.credited(30)
+        second = self.credit(invoice, 20, update_outstanding_for_self=1)
+        payment = self.refund(account, 50, [(first, -30), (second, -20)])
+        booking = self.book(account, "2026-12-13", 50, payment)
+        self.assertEqual(self.refunds(account), sorted([
+            (first.billcraft_id, "2026-12-13", 30, 30), (second.billcraft_id, "2026-12-13", 20, 20)]))
+        booking.reload()
+        booking.remove_payment_entries()
+        self.book(account, "2026-12-14", 25, payment)
+        self.assertEqual(self.refunds(account), [])
+
+    def test_a_refund_in_another_currency_counts_in_the_currency_of_the_credit_note(self):
+        self.usd_rate()
+        note, _ = self.credited(30)
+        account = admin.create_bank_account(note.company, new("USD Refunds"), currency="USD")
+        payment = self.refund(account, 30, [(note, -30)], received=37.5)
+        booking = admin.insert("Bank Transaction", bank_account=account.name, date="2026-12-13", currency="USD",
+                               deposit=37.5)
+        booking.submit()
+        self.link(booking, "Payment Entry", payment.name)
+        [found] = self.bank("confirmed_allocations", account)
+        self.assertEqual((found["invoice"], found["kind"], found["bank_amount"], found["invoice_amount"]),
+                         (note.billcraft_id, "credit_note", money("37.50", "USD"), money("30.00")))
+        self.assertEqual(self.settled(note), (0, 0))
+
+    def test_a_refund_with_a_fee_has_no_known_open_amount(self):
+        account, (note, _) = self.new_bank(), self.credited(30)
+        self.book(account, "2026-12-13", 29, self.refund(account, 29, [(note, -30)], deductions=[1]))
+        self.assertEqual(self.refunds(account), [(note.billcraft_id, "2026-12-13", 29, 29)])
+        self.assertIsNone(self.settled(note))
+
+    def test_an_assigned_credit_note_is_not_refunded(self):
+        invoice = self.posted("100.00")
+        # Without its own open amount, ERPNext takes the credit note off the invoice at once.
+        note = self.credit(invoice, 30, update_outstanding_for_self=0)
+        self.assertEqual((note.outstanding_amount, self.settled(note), self.settled(invoice)), (0, (0, 30), (70, 30)))
+        account, (later, other) = self.new_bank(), self.credited(30)
+        self.reconcile(other, later)
+        self.assertEqual((self.settled(later), self.settled(other)), ((0, 30), (70, 30)))
+        other.reload()
+        self.book(account, "2026-12-13", -70, self.pay(account, 70, [(other, 70)]))
+        self.assertEqual((self.shares(account), self.refunds(account)),
+                         ([(other.billcraft_id, "2026-12-13", -70, -70)], []))
+        self.assertEqual((self.settled(later), self.settled(other)), ((0, 30), (0, 30)))
+
+    def test_one_payment_for_an_invoice_minus_a_credit_note(self):
+        account, (note, invoice) = self.new_bank(), self.credited(30)
+        payment = self.pay(account, 70, [(invoice, 100), (note, -30)])
+        self.book(account, "2026-12-13", -40, payment)
+        self.book(account, "2026-12-14", -30, payment)
+        self.assertEqual((self.shares(account), self.refunds(account)), (
+            [(invoice.billcraft_id, "2026-12-13", -40, -40), (invoice.billcraft_id, "2026-12-14", -30, -30)], []))
+        self.assertEqual((self.settled(invoice), self.settled(note)), ((0, 30), (0, 30)))
+
+    def test_a_credit_note_is_not_assigned_after_its_invoice_was_unreconciled(self):
+        account, (note, invoice) = self.new_bank(), self.credited(30)
+        payment = self.pay(account, 70, [(invoice, 100), (note, -30)])
+        undo = frappe.get_doc({"doctype": "Unreconcile Payment", "company": invoice.company,
+                               "voucher_type": "Payment Entry", "voucher_no": payment.name})
+        undo.add_references()
+        undo.allocations = [row for row in undo.allocations if row.reference_name == invoice.name]
+        undo.insert().submit()
+        self.assertEqual((self.settled(invoice), self.settled(note)), ((100, 0), None))
+
+    def test_a_payment_of_several_invoices_minus_a_credit_note_is_not_split_by_a_guess(self):
+        account, second, (note, first) = self.new_bank(), self.posted("50.00"), self.credited(30)
+        self.book(account, "2026-12-13", -120, self.pay(account, 120, [(first, 100), (second, 50), (note, -30)]))
+        self.assertEqual((self.shares(account), self.refunds(account)), ([], []))
+        self.assertEqual((self.settled(first), self.settled(second), self.settled(note)), (None, None, (0, 30)))
+
     def test_a_refund_is_no_payment_of_the_invoice(self):
         account, invoice = self.new_bank(), self.posted("100.00")
         self.book(account, "2026-12-11", -100, self.pay(account, 100, [(invoice, 100)]))
         note = self.credit(invoice, 30, update_outstanding_for_self=1)
-        refund = frappe.get_doc({
-            "doctype": "Payment Entry", "payment_type": "Receive", "company": invoice.company, "party_type": "Supplier",
-            "party": invoice.supplier, "posting_date": "2026-12-12", "paid_from": invoice.credit_to,
-            "paid_to": account.account, "paid_amount": 30, "received_amount": 30, "source_exchange_rate": 1,
-            "target_exchange_rate": 1, "reference_no": new("bank-ref"), "reference_date": "2026-12-12",
-            "references": [{"reference_doctype": INVOICE, "reference_name": note.name, "allocated_amount": -30}],
-        }).insert().submit()
+        refund = self.refund(account, 30, [(note, -30)])
         self.book(account, "2026-12-13", 30, refund)
         self.assertEqual(self.shares(account), [(invoice.billcraft_id, "2026-12-11", -100, -100)])
         self.assertEqual(self.settled(invoice), (0, 0))
@@ -671,18 +814,10 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(self.settled(invoice), (Decimal("120.10"), 0))
         note = self.doc(sent)
         self.assertEqual((note.outstanding_amount, note.return_against), (-30, invoice.name))
-        self.assertNotIn("settlement", self.read(sent))
+        self.assertEqual(self.settled(note), (30, 0))
 
-        tool = frappe.get_doc({"doctype": "Payment Reconciliation", "company": invoice.company, "party_type": "Supplier",
-                               "party": invoice.supplier, "receivable_payable_account": invoice.credit_to,
-                               "payment_name": note.name, "invoice_name": invoice.name})  # fmt: skip
-        tool.get_unreconciled_entries()
-        tool.allocate_entries(frappe._dict(
-            invoices=[row.as_dict() for row in tool.invoices if row.invoice_number == invoice.name],
-            payments=[row.as_dict() for row in tool.payments if row.reference_name == note.name]))
-        self.assertTrue(tool.allocation)
-        tool.reconcile()
-        self.assertEqual(self.settled(invoice), (Decimal("90.10"), 30))
+        self.reconcile(invoice, note)
+        self.assertEqual((self.settled(invoice), self.settled(note)), ((Decimal("90.10"), 30), (0, 30)))
 
         # A reversal takes the credit back.
         from erpnext.accounts.doctype.journal_entry.journal_entry import make_reverse_journal_entry
@@ -692,7 +827,7 @@ class NativeTests(unittest.TestCase):
         reversal = make_reverse_journal_entry(entry)
         reversal.posting_date = frappe.utils.nowdate()
         reversal.insert().submit()
-        self.assertEqual(self.settled(invoice), (Decimal("120.10"), 0))
+        self.assertEqual((self.settled(invoice), self.settled(note)), ((Decimal("120.10"), 0), (30, 0)))
 
     def test_another_journal_entry_is_no_credit_note(self):
         invoice = self.posted("100.00")

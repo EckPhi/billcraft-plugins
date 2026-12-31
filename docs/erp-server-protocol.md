@@ -155,6 +155,10 @@ if a batch contains no matching allocations.
   identity, date, status, and provenance fields, plain `invoice` and
   `transaction` IDs, `bank_amount`, and `invoice_amount` when known. It may
   name another allocation in `reverses`. Both amounts follow the booking sign.
+  The refund of a credit note has `kind: "credit_note"` and positive amounts.
+  A row without a `kind` belongs to an invoice. Include credit notes, also
+  removed ones, only if `credit_notes` is `1`. Adapters from before refunds do
+  not send it, and would take them for payments of an invoice.
   Consolidate explicit links for the same booking and invoice into one stable
   ID. Report removals with the original ID, the original booking date, a newer
   observation and revision, and `status: "retracted"`.
@@ -170,8 +174,12 @@ written in the transaction of the ERP's own reconciliation operation.
 
 A posted invoice snapshot may also carry `settlement: {open, credited}` as
 exact amounts in invoice currency. Count only evidenced non-payment settlement
-in `credited`, such as an assigned credit note. Exclude settlement from the invoice content revision. Leave it
-out for a credit note.
+in `credited`, such as an assigned credit note. Exclude settlement from the invoice content revision.
+
+For a posted credit note, `open` is what the supplier still has to pay back or somebody still has to assign, and
+`credited` is what is assigned to invoices. Both are positive. Include it only in `read_invoice` with
+`credit_notes=1`, and only together with refunds in `confirmed_allocations`: otherwise a refunded credit note looks
+unexplained. Leave it out if the ERP cannot explain the amounts.
 
 ## Live connection
 

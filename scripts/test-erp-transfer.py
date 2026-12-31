@@ -191,7 +191,7 @@ class Transfer:
             raise packages.CheckFailed(f"ERP operator command {command} exited with status {result.returncode}")
         return result.stdout
 
-    def bank_payment(self, document, record):
+    def bank_payment(self, document, record, settled="paid"):
         date = "2026-12-11"
         output = self.accountant("bank_payment_command", record, date, capture=True)
         bank = json.loads(output.splitlines()[-1])
@@ -199,7 +199,7 @@ class Transfer:
         self.call("PUT", "/api/erp-bank/accounts", {**fields, "account": bank["account"], "start": "2026-12-01"})
         self.call("POST", "/api/erp-bank/refresh", fields)
         path = f"/api/erp-payments/{document}"
-        paid = self.wait(path, lambda view: view["status"] == "paid")
+        paid = self.wait(path, lambda view: view["status"] == settled)
         check("booking confirmed by the ERP", [row["booking_date"] for row in paid["payments"]], [date])
 
         self.accountant("bank_undo_command", bank["booking"])
@@ -357,6 +357,8 @@ def run(transfer):
     print("credit note: passed", flush=True)
 
     if "booked_transactions" in paths:
+        transfer.bank_payment(credit, found["id"], "refunded")
+        print("bank refund of the credit note and retraction: passed", flush=True)
         transfer.bank_payment(other, posted_record)
         print("bank payment and retraction: passed", flush=True)
 

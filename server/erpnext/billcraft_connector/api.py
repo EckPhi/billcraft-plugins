@@ -202,7 +202,8 @@ def original():
 @endpoint("GET")
 def invoice():
     query = frappe.request.args
-    return {"invoice": purchase_invoices.read(allowed_company(query.get("company")), query.get("id"))}
+    company = allowed_company(query.get("company"))
+    return {"invoice": purchase_invoices.read(company, query.get("id"), query.get("credit_notes") == "1")}
 
 
 @endpoint("GET")
@@ -242,7 +243,8 @@ def booked_transactions():
 
 @endpoint("GET")
 def confirmed_allocations():
-    return bank.page(*bank_window(), frappe.request.args.get("cursor"), allocations=True)
+    args = frappe.request.args
+    return bank.page(*bank_window(), args.get("cursor"), allocations=True, credit_notes=args.get("credit_notes") == "1")
 
 
 @endpoint("GET")

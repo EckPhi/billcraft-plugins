@@ -145,6 +145,9 @@ reported separately, with its own date and amount.
 | Several bookings with a Payment Entry for several invoices | No, because ERPNext does not record which booking paid which invoice |
 | A Payment Entry with a discount, write-off or fee | Yes, for one invoice in the same currency, with the amount that the bank paid for it. Several bookings only count if no fee is included |
 | A Payment Entry with a deduction for several invoices, with both a discount and a fee, or with a discount and an unallocated amount | No, because the share of each invoice is not recorded |
+| An incoming booking with a Payment Entry of the type **Receive** for one or more credit notes | Yes, as a refund of each credit note, by the same rules as for invoices |
+| A Payment Entry for one invoice minus credit notes, such as 100 − 30 = 70 | Yes, 70 for the invoice. The credit notes count as assigned and not as refunded |
+| A Payment Entry for several invoices minus credit notes | No, because ERPNext does not record which invoice the credit note reduces |
 | A booking with a Journal Entry, or directly with a Purchase Invoice | No |
 
 If a share is not reported, the payment status of the invoice stays unknown in
@@ -160,6 +163,13 @@ records and start being tracked after the migration.
 Posted invoice settlement comes from the outstanding amount and explicit
 vendor credits in the payment ledger. When a voucher or deduction cannot be
 classified, settlement is omitted.
+
+A posted credit note reports what is still open and what is assigned to
+invoices in the same way. If **Update Outstanding for Self** is off, ERPNext
+takes the whole amount off the invoice on submission. The credit note then has
+no open amount of its own and counts as assigned. Refunds need version 0.7.0 of
+the plugin. Update the app before the plugin. BillCraft asks to approve the
+changed requests once.
 
 ## Route supplier invoices through BillCraft
 
@@ -296,7 +306,7 @@ invoices. It needs BillCraft 2.14.0 or later and the [live connection](#live-con
 - **Invoices without a PDF in BillCraft:** the newest purchase invoices that BillCraft does not know. **Upload PDF** sends the PDF to
   BillCraft's inbox. It can be linked here once somebody has accepted it there. Opening invoices are left out.
 - **How current it is:** the page asks BillCraft again when you open it and the list is older than 15 minutes, and when you
-  select **Search again**. The values of the purchase invoices are always current.
+  select **Check again**. The values of the purchase invoices are always current.
 - **Rights:** seeing the list needs the right to read all purchase invoices of the company, and linking also needs **Write**. People whose user permissions limit them to some suppliers or invoices see neither list. The page acts with the
   rights of the person, never with those of the service account.
 

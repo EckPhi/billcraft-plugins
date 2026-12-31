@@ -190,14 +190,16 @@ class AccountMove(models.Model):
         linked = self.sudo().reversed_entry_id.ref
         return {"kind": "credit_note", "credited_invoice": linked or self.billcraft_credited_invoice or None}
 
-    def _billcraft_snapshot(self):
+    def _billcraft_snapshot(self, credit_notes=False):
         from .. import bank
 
+        # An adapter that doesn't know refunds would show a credit note with an open amount as never refunded.
+        settlement = bank.settlement(self) if credit_notes or self.move_type != bank.CREDIT_NOTE else None
         files = self.env["ir.attachment"].search([
             ("res_model", "=", self._name), ("res_id", "=", self.id), ("billcraft_sha256", "!=", False)], order="id")
         return {
             **self._billcraft_content(),
-            **(dict(settlement=settlement) if (settlement := bank.settlement(self)) is not None else {}),
+            **({"settlement": settlement} if settlement is not None else {}),
             "url": records.url(self),
             "attachments": [{"id": str(file.id), "sha256": file.billcraft_sha256} for file in files],
         }

@@ -170,7 +170,8 @@ class BillcraftController(http.Controller):
     def invoice(self, **_query):
         env = env_for(query("company"))
         bill = env["account.move"]._billcraft_find([("id", "=", records.number(query("id")))])
-        return reply({"invoice": bill._billcraft_snapshot() if bill else None})
+        credit_notes = request.httprequest.args.get("credit_notes") == "1"
+        return reply({"invoice": bill._billcraft_snapshot(credit_notes) if bill else None})
 
     @route("invoices", "GET")
     def invoices(self, **_query):
@@ -236,7 +237,9 @@ class BillcraftController(http.Controller):
 
     @route("confirmed_allocations", "GET")
     def confirmed_allocations(self, **_query):
-        return reply(bank.page(*self._bank_window(), request.httprequest.args.get("cursor"), allocations=True))
+        args = request.httprequest.args
+        return reply(bank.page(*self._bank_window(), args.get("cursor"), allocations=True,
+                               credit_notes=args.get("credit_notes") == "1"))
 
     @route("coverage", "GET")
     def coverage(self, **_query):
