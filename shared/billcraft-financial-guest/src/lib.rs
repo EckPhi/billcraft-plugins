@@ -161,7 +161,9 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
                 .collect()
         }
         "read_invoice" => {
-            let found = get(json!({"company": company, "id": input["invoice"]["id"]}))?;
+            let found = get(
+                json!({"company": company, "id": input["invoice"]["id"], "credit_notes": "1"}),
+            )?;
             optional(field(&found, "invoice")?, |found| records.snapshot(found))
         }
         "search_records" => {
@@ -230,6 +232,9 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
             });
             if !invocation["cursor"].is_null() {
                 query["cursor"] = invocation["cursor"].clone();
+            }
+            if operation == "confirmed_allocations" {
+                query["credit_notes"] = "1".into();
             }
             let found = get(query)?;
             if found["status"] == "unsupported" {
@@ -356,6 +361,9 @@ impl Records<'_> {
                 self.bank_id("bank_transaction", account, &found["transaction"])?;
             item["bank_amount"] = found["bank_amount"].clone();
             item["invoice_amount"] = found["invoice_amount"].clone();
+            if !found["kind"].is_null() {
+                item["kind"] = found["kind"].clone();
+            }
             "allocation"
         };
         item["version"] = json!({
@@ -673,7 +681,9 @@ mod tests {
         assert_eq!(reply, data("read_invoice", contract_snapshot()));
         assert_eq!(
             sent,
-            [json!({"endpoint": "read_invoice", "query": {"company": "ACME", "id": "i1"}})]
+            [
+                json!({"endpoint": "read_invoice", "query": {"company": "ACME", "id": "i1", "credit_notes": "1"}})
+            ]
         );
 
         let find = json!({"operation": "find_invoices", "input": {
@@ -845,6 +855,31 @@ mod tests {
                 "through": "2026-12-31", "cursor": "cursor-2"
             })
         );
+    }
+
+    #[test]
+    fn refunds_are_requested_and_keep_their_kind() {
+        let amount = json!({"amount": "30.00", "currency": "EUR", "scale": 2});
+        let mut found = json!({"id": "a1", "revision": "r", "booking_date": "2026-12-13",
+            "status": "confirmed", "provenance": {}, "invoice": "i1", "transaction": "t1",
+            "bank_amount": amount, "invoice_amount": amount});
+        for kind in [None, Some("credit_note")] {
+            if let Some(kind) = kind {
+                found["kind"] = kind.into();
+            }
+            let (reply, sent) = ask(
+                json!({"operation": "confirmed_allocations", "input": {
+                    "account": "bank-a", "dates": {"from": "2026-12-01", "through": "2026-12-31"}
+                }}),
+                Value::Null,
+                &[ok(json!({"items": [found.clone()], "next_cursor": null}))],
+            );
+            let item = &reply["data"]["data"]["items"][0];
+            // BillCraft takes an allocation without a kind for one of an invoice.
+            assert_eq!(item.get("kind").and_then(Value::as_str), kind);
+            assert_eq!(item["invoice_amount"], amount);
+            assert_eq!(sent[0]["query"]["credit_notes"], "1");
+        }
     }
 
     #[test]

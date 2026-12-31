@@ -88,8 +88,7 @@ class AccountMove(models.Model):
             if "state" in vals:
                 statements = bank.statements_of(noted)
                 # A draft payment does not count for its bills either.
-                bills |= (noted.line_ids.matched_debit_ids.debit_move_id
-                          | noted.line_ids.matched_credit_ids.credit_move_id).move_id
+                bills |= bank.matched_moves(noted.line_ids) | bank.matched_moves(statements.move_id.line_ids)
             changes._billcraft_note(statements=statements, bills=bills, periods=dates)
         return result
 

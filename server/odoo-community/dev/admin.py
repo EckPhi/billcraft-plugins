@@ -22,6 +22,14 @@ def rpc(model, method, *args, **kwargs):
     return call("billcraft", user, password, model, method, args, kwargs)
 
 
+def returns_nothing(model, method, ids):
+    try:
+        rpc(model, method, ids)
+    except Fault as fault:
+        if "cannot marshal None" not in fault.faultString:
+            raise
+
+
 def browser():
     """Calls Odoo like a browser with a session of its own."""
     opener = build_opener(HTTPCookieProcessor(CookieJar()))
@@ -39,19 +47,35 @@ def browser():
 
 
 if action == "bank_payment":
-    # Matches a booking on the BillCraft page.
-    bill, = rpc("account.move", "read", [int(record)], ["company_id", "amount_residual"])
+    # Matches a booking on the BillCraft page, or the refund of a credit note in Odoo itself.
+    bill, = rpc("account.move", "read", [int(record)], ["company_id", "amount_residual", "partner_id", "move_type"])
+    refund = bill["move_type"] == "in_refund"
     company = bill["company_id"][0]
     journal, = rpc("account.journal", "search", [("type", "=", "bank"), ("company_id", "=", company)], limit=1)
     booking = rpc("account.bank.statement.line", "create", {
-        "date": values[0], "journal_id": journal, "amount": -bill["amount_residual"], "payment_ref": "BillCraft test payment"})
+        "date": values[0], "journal_id": journal, "amount": bill["amount_residual"] if refund else -bill["amount_residual"],
+        "payment_ref": "BillCraft test payment", "partner_id": refund and bill["partner_id"][0]})
+    if refund:
+        statement, = rpc("account.bank.statement.line", "read", [booking], ["move_id"])
+        payable, = rpc("account.move.line", "search_read",
+                       [("move_id", "=", int(record)), ("account_id.account_type", "=", "liability_payable")],
+                       fields=["account_id"])
+        suspense, = rpc("account.move.line", "search", [
+            ("move_id", "=", statement["move_id"][0]), ("account_id.account_type", "!=", "asset_cash")])
+        rpc("account.move.line", "write", [suspense], {"account_id": payable["account_id"][0]})
+        returns_nothing("account.move.line", "reconcile", [suspense, payable["id"]])
+        print(json.dumps({"account": str(journal), "booking": str(booking)}))
+        sys.exit()
     page = {"company_ids": [company], "company_id": company, "booking": str(booking), "invoices": [record]}
     ask = browser()
     plan = ask("/billcraft/page/bank/prepare", **page)
     ask("/billcraft/page/bank/match", **page, token=plan["token"])
     print(json.dumps({"account": str(journal), "booking": str(booking)}))
 elif action == "bank_undo":
-    line, = rpc("account.bank.statement.line", "read", [int(record)], ["company_id"])
+    line, = rpc("account.bank.statement.line", "read", [int(record)], ["company_id", "amount"])
+    if line["amount"] > 0:
+        returns_nothing("account.bank.statement.line", "action_undo_reconciliation", [int(record)])
+        sys.exit()
     company = line["company_id"][0]
     browser()("/billcraft/page/bank/undo", company_ids=[company], company_id=company, match=record)
 elif action == "post":

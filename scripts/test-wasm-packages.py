@@ -640,7 +640,7 @@ def test_erp(session):
                      body=PDF.decode())
     upload["headers"] = {**authorization, "Content-Type": "application/pdf", "Content-Digest": f"sha-256=:{content_digest}:"}
     session.service.take("transfer", resolve, search, request("upsert_invoice", json=draft),
-                         request("read_invoice", "?company=Company+1&id=42"), upload)
+                         request("read_invoice", "?company=Company+1&credit_notes=1&id=42"), upload)
     check("transfer: which requests have a key", [key is not None for key in keys], [False, False, True, False, True])
     check("transfer: result", (view["phase"], view["error"], view["record"], view["attachment"]), ("complete", None, "42", "7"))
 

@@ -373,7 +373,7 @@ def erp_amounts(invoice):
     return {"total": billed(invoice, total), "subtotal": billed(invoice, invoice.net_total), "taxes": taxes}
 
 
-def snapshot(invoice):
+def snapshot(invoice, credit_notes=False):
     """The invoice as ERPNext holds it now, in the form of the protocol."""
     from billcraft_connector import bank
 
@@ -398,6 +398,8 @@ def snapshot(invoice):
         "payment": reviewed.get("payment"),
         **current,
     }
+    # An adapter that doesn't know refunds would show a credit note with an open amount as never refunded.
+    settlement = bank.settlement(invoice) if credit_notes or not invoice.is_return else None
     kind = {"kind": INVOICE_KIND, "credited_invoice": None}
     if invoice.is_return:
         kind = {"kind": CREDIT_NOTE, "credited_invoice": credited_by(invoice, reviewed.get("credited_invoice"))}
@@ -406,23 +408,23 @@ def snapshot(invoice):
         **kind,
         # Invoices keep the revision that they had before the connector supported credit notes.
         "revision": digest({**values, **kind} if invoice.is_return else values),
-        **(dict(settlement=settlement) if (settlement := bank.settlement(invoice)) is not None else {}),
+        **({"settlement": settlement} if settlement is not None else {}),
         "url": url(INVOICE, invoice.name),
         "attachments": attachments(invoice),
     }
 
 
-def read(company, id):
+def read(company, id, credit_notes=False):
     frappe.has_permission(INVOICE, "read", throw=True)
     name = id and frappe.db.get_value(INVOICE, {"billcraft_id": id, "company": company})
-    return readable(name) if name else None
+    return readable(name, credit_notes) if name else None
 
 
-def readable(name):
+def readable(name, credit_notes=False):
     """The snapshot of an invoice, or an error if the account may not read it."""
     invoice = frappe.get_doc(INVOICE, name)
     invoice.check_permission("read")
-    return snapshot(invoice)
+    return snapshot(invoice, credit_notes)
 
 
 def find(company, document, number, vendor, kinds):

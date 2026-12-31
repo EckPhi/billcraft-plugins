@@ -93,8 +93,9 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
     def create_bill(self, **changes):
         return self.send(self.draft(**changes))
 
-    def read(self, bill, **options):
-        return self.call("GET", "invoice", params={"company": str(self.company.id), "id": str(bill.id)}, **options).get("invoice")
+    def read(self, bill, credit_notes="1", **options):
+        return self.call("GET", "invoice", params={
+            "company": str(self.company.id), "id": str(bill.id), "credit_notes": credit_notes}, **options).get("invoice")
 
     def test_bank_pages_include_only_one_journal_and_the_inclusive_window(self):
         Journal = self.env["account.journal"]
@@ -282,7 +283,8 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         code = self.new("P")
         journal = self.env["account.journal"].create({
             "type": "bank", "name": f"Bank {code}", "code": code, "company_id": self.company.id})
-        journal.outbound_payment_method_line_ids.payment_account_id = self.env["account.account"].create({
+        methods = journal.outbound_payment_method_line_ids | journal.inbound_payment_method_line_ids
+        methods.payment_account_id = self.env["account.account"].create({
             "name": f"Outstanding {code}", "code": f"OUT{self.count}", "account_type": "asset_current",
             "reconcile": True})
         return journal
@@ -314,19 +316,24 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
             (lines | suspense).reconcile()
         return statement
 
-    def bank(self, name, journal):
+    def bank(self, name, journal, credit_notes="1"):
         return self.call("GET", name, params={"company": str(self.company.id), "account": str(journal.id),
-                                              "from": "2026-07-01", "through": "2026-12-31"})["items"]
+                                              "from": "2026-07-01", "through": "2026-12-31",
+                                              "credit_notes": credit_notes})["items"]
 
-    def shares(self, journal, status="confirmed"):
+    def shares(self, journal, status="confirmed", kind="invoice"):
         """The bill, booking date, bank amount and bill amount of each allocation."""
         return sorted((int(row["invoice"]), row["booking_date"], row["bank_amount"]["amount"],
                        row["invoice_amount"]["amount"])
-                      for row in self.bank("confirmed_allocations", journal) if row["status"] == status)
+                      for row in self.bank("confirmed_allocations", journal)
+                      if row["status"] == status and row.get("kind", "invoice") == kind)
+
+    def refunds(self, journal, status="confirmed"):
+        return self.shares(journal, status, "credit_note")
 
     def settled(self, bill):
-        settlement = self.read(bill)["settlement"]
-        return settlement["open"]["amount"], settlement["credited"]["amount"]
+        settlement = self.read(bill).get("settlement")
+        return settlement and (settlement["open"]["amount"], settlement["credited"]["amount"])
 
     def test_a_partial_payment_leaves_the_rest_open(self):
         journal, bill = self.bank_journal(), self.posted_bill("100.00")
@@ -509,7 +516,7 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
 
     def credit(self, bill, amount):
         note = self.env["account.move"].create({
-            "move_type": "in_refund", "partner_id": bill.partner_id.id, "invoice_date": "2026-12-05",
+            "move_type": "in_refund", "partner_id": bill.partner_id.id, "currency_id": bill.currency_id.id, "invoice_date": "2026-12-05",
             "date": "2026-12-05", "ref": self.new("C"),
             "invoice_line_ids": [Command.create({"name": "Credit", "price_unit": amount, "tax_ids": []})]})
         note.action_post()
@@ -522,6 +529,127 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.book(journal, "2026-12-11", -70, self.payable(bill))
         self.assertEqual(self.shares(journal), [(bill.id, "2026-12-11", "-70.00", "-70.00")])
         self.assertEqual(self.settled(bill), ("0.00", "30.00"))
+
+    def test_a_refund_is_reported_for_the_credit_note_until_its_match_is_undone(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        note = self.credit(bill, 30)
+        self.assertEqual(self.settled(note), ("30.00", "0.00"))
+        booking = self.book(journal, "2026-12-13", 30, self.payable(note))
+        found = [(note.id, "2026-12-13", "30.00", "30.00")]
+        self.assertEqual((self.refunds(journal), self.shares(journal)), (found, []))
+        self.assertEqual((self.settled(note), self.settled(bill)), (("0.00", "0.00"), ("100.00", "0.00")))
+        [before] = self.bank("confirmed_allocations", journal)
+        # An older adapter would take the credit note for a bill.
+        self.assertEqual(self.bank("confirmed_allocations", journal, credit_notes=""), [])
+        self.assertNotIn("settlement", self.read(note, credit_notes=""))
+        self.assertIn("settlement", self.read(bill, credit_notes=""))
+
+        booking.action_undo_reconciliation()
+        self.assertEqual((self.refunds(journal), self.refunds(journal, "retracted")), ([], found))
+        [removed] = self.bank("confirmed_allocations", journal)
+        self.assertEqual((removed["id"], removed["kind"]), (before["id"], "credit_note"))
+        self.assertEqual(self.bank("confirmed_allocations", journal, credit_notes=""), [])
+        self.assertEqual(self.settled(note), ("30.00", "0.00"))
+        _, suspense, _ = booking._seek_for_lines()
+        suspense.account_id = self.payable(note).account_id
+        (self.payable(note) | suspense).reconcile()
+        self.assertEqual((self.refunds(journal), self.refunds(journal, "retracted")), (found, []))
+        note.button_draft()
+        self.assertEqual((self.refunds(journal), self.refunds(journal, "retracted")), ([], found))
+
+    def test_partial_and_split_refunds_count_with_their_amounts(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        note = self.credit(bill, 30)
+        self.book(journal, "2026-12-13", 10, self.payable(note))
+        self.assertEqual((self.refunds(journal), self.settled(note)),
+                         ([(note.id, "2026-12-13", "10.00", "10.00")], ("20.00", "0.00")))
+        payment = self.pay(journal, note)
+        self.assertEqual((payment.payment_type, payment.amount), ("inbound", 20))
+        self.book(journal, "2026-12-14", 15, self.outstanding(payment))
+        self.book(journal, "2026-12-15", 5, self.outstanding(payment))
+        self.assertEqual(self.refunds(journal), [
+            (note.id, "2026-12-13", "10.00", "10.00"), (note.id, "2026-12-14", "15.00", "15.00"),
+            (note.id, "2026-12-15", "5.00", "5.00")])
+        self.assertEqual(self.settled(note), ("0.00", "0.00"))
+        payment.action_draft()
+        payment.action_cancel()
+        self.assertEqual(len(self.refunds(journal, "retracted")), 2)
+        self.assertEqual((len(self.refunds(journal)), self.settled(note)), (1, ("20.00", "0.00")))
+
+    def test_one_refund_can_cover_several_credit_notes(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        first, second = self.credit(bill, 30), self.credit(bill, 20)
+        self.book(journal, "2026-12-13", 50, self.payable(first | second))
+        self.assertEqual(self.refunds(journal), [
+            (first.id, "2026-12-13", "30.00", "30.00"), (second.id, "2026-12-13", "20.00", "20.00")])
+
+    def test_a_refund_in_another_currency_counts_in_the_currency_of_the_credit_note(self):
+        eur = self.env.ref("base.EUR")
+        eur.active = True
+        self.env["res.currency.rate"].create({
+            "currency_id": eur.id, "company_id": self.company.id, "name": "2026-11-01", "rate": 0.8})
+        journal = self.bank_journal()
+        note = self.credit(self.posted_bill("80.00", "EUR"), 40)
+        payment = self.pay(journal, note, currency_id=self.usd.id, amount=50)
+        self.book(journal, "2026-12-13", 50, self.outstanding(payment))
+        [found] = self.bank("confirmed_allocations", journal)
+        self.assertEqual((found["invoice"], found["kind"], found["bank_amount"], found["invoice_amount"]),
+                         (str(note.id), "credit_note", self.money("50.00"), self.money("40.00", "EUR")))
+        self.assertEqual(self.settled(note), ("0.00", "0.00"))
+
+    def test_a_refund_with_a_fee_counts_with_its_cash(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        note = self.credit(bill, 30)
+        self.book_with_lines(journal, 29, note, 1)
+        self.assertEqual(self.refunds(journal), [(note.id, "2026-12-11", "29.00", "29.00")])
+
+    def test_an_assigned_credit_note_is_not_refunded(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        note = self.credit(bill, 30)
+        payment = self.pay(journal, bill | note, group_payment=True)
+        self.assertEqual((len(payment), payment.amount), (1, 70))
+        self.book(journal, "2026-12-13", -70, self.outstanding(payment))
+        self.assertEqual((self.shares(journal), self.refunds(journal)),
+                         ([(bill.id, "2026-12-13", "-70.00", "-70.00")], []))
+        self.assertEqual((self.settled(bill), self.settled(note)), (("0.00", "30.00"), ("0.00", "30.00")))
+
+    def test_one_booking_for_a_bill_minus_a_credit_note(self):
+        journal, bill = self.bank_journal(), self.posted_bill("100.00")
+        note = self.credit(bill, 30)
+        self.book_each(journal, -70, bill | note)
+        self.assertEqual((self.shares(journal), self.refunds(journal)),
+                         ([(bill.id, "2026-12-11", "-70.00", "-70.00")], []))
+        self.assertEqual((self.settled(bill), self.settled(note)), (("0.00", "30.00"), ("0.00", "30.00")))
+
+    def test_one_booking_for_a_credit_note_minus_a_bill(self):
+        journal, bill = self.bank_journal(), self.posted_bill("20.00")
+        note = self.credit(bill, 100)
+        self.book_each(journal, 80, bill | note)
+        self.assertEqual((self.refunds(journal), self.shares(journal)),
+                         ([(note.id, "2026-12-11", "80.00", "80.00")], []))
+        self.assertEqual((self.settled(note), self.settled(bill)), (("0.00", "20.00"), ("0.00", "20.00")))
+
+    def test_a_booking_for_several_bills_minus_a_credit_note_is_not_split_by_a_guess(self):
+        journal, first, second = self.bank_journal(), self.posted_bill("100.00"), self.posted_bill("50.00")
+        note = self.credit(first, 30)
+        self.book_each(journal, -120, first | second | note)
+        self.assertEqual((self.shares(journal), self.refunds(journal)), ([], []))
+        self.assertEqual((self.settled(first), self.settled(second), self.settled(note)),
+                         (None, None, ("0.00", "30.00")))
+
+    def book_each(self, journal, amount, moves):
+        """A booking with one line for each bill and credit note."""
+        statement = self.book(journal, "2026-12-11", amount)
+        _, suspense, _ = statement._seek_for_lines()
+        statement.move_id.with_context(skip_account_move_synchronization=True, skip_readonly_check=True,
+                                       force_delete=True).write({"line_ids": [
+            Command.delete(suspense.id), *(Command.create({
+                "name": str(line.move_id.id), "account_id": line.account_id.id, "partner_id": self.vendor.id,
+                "balance": -line.balance}) for line in self.payable(moves))]})
+        for line in self.payable(moves):
+            (line | statement.line_ids.filtered(lambda own: own.name == str(line.move_id.id))).reconcile()
+        self.assertEqual(set(moves.mapped("amount_residual")), {0})
+        return statement
 
     def test_a_refund_is_no_payment_of_the_bill(self):
         journal, bill = self.bank_journal(), self.posted_bill("100.00")
@@ -844,9 +972,9 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual((note.billcraft_credited_invoice, note.reversed_entry_id.id), (bill.ref, False))
         note.action_post()
         self.assertEqual(self.settled(bill), ("100.00", "0.00"))
-        self.assertNotIn("settlement", self.read(note))
+        self.assertEqual(self.settled(note), ("30.00", "0.00"))
         self.payable(bill | note).reconcile()
-        self.assertEqual(self.settled(bill), ("70.00", "30.00"))
+        self.assertEqual((self.settled(bill), self.settled(note)), (("70.00", "30.00"), ("0.00", "30.00")))
 
     def test_a_credit_note_made_in_odoo_names_the_bill_that_it_reverses(self):
         bill = self.posted_bill("100.00")
