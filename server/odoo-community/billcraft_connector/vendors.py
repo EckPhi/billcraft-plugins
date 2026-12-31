@@ -16,13 +16,19 @@ ACTIONS = (START, KEEP, LINK, CREATE)
 # Raised by BillCraft with every change that this module could misunderstand.
 VERSION = 1
 # BillCraft lists 50 vendors at once, and up to 5,000 linked ones. A later one can send a few more.
-PAGE, MAX_ENTRIES, MAX_LINKED, MAX_TEXT = 50, 100, 10_000, 4096
+PAGE, MAX_ENTRIES, MAX_LINKED = 50, 100, 10_000
+# BillCraft limits no text. One long value must not hide the whole list. The ERP itself stores less.
+MAX_TEXT, MAX_VALUE = 100_000, 4096
 # How many suppliers without a vendor the page shows.
 SHOWN = 50
 # BillCraft reads all suppliers for the list, so the page does not ask each time that somebody opens it.
 FRESH = 900
 # How long the page shows what became of a request.
 RECENT, RECENT_FOR = 5, 24 * 3600
+# After this time, finished requests are deleted, because they contain bank details.
+KEEP_REQUESTS = 90 * 24 * 3600
+# Older lists are not good enough to confirm a bank account.
+BANK_FRESH = 300
 NOTHING = {"vendors": None, "vendors_at": 0, "vendors_problem": None}
 
 ADDRESS = ("street", "street2", "postal_code", "city", "region", "country")
@@ -206,12 +212,20 @@ def update_of(found):
     return {DETAILS[found["field"]]: line(found["billcraft"])}
 
 
+def is_current(stored, waiting, active):
+    """Whether a person can confirm a bank account of this list. BillCraft can have withdrawn an older one."""
+    return bool(stored) and active and not waiting and time.time() - json.loads(stored)["at"] < BANK_FRESH
+
+
 def new_supplier(found):
-    """All values of a vendor for a new supplier, and the details that a person has to enter in the ERP."""
+    """The values of a vendor for a new supplier, and the details that are left to a person.
+
+    The bank account is always left. It waits on the page until somebody has confirmed it.
+    """
     values, left = {}, []
     for field, text in found["details"]:
         update = update_of({"field": field, "billcraft": text, "address": found["address"]}) if text.strip() else {}
-        if update is None:
+        if update is None or field == "bank":
             left.append(field)
         else:
             values.update(update)
@@ -226,7 +240,7 @@ def checked_update(values):
     texts = [text for name, text in values.items() if name != "address"]
     if not isinstance(address, dict) or set(address) != set(ADDRESS):
         return None
-    if any(not isinstance(text, str) or len(text) > MAX_TEXT for text in (*texts, *address.values())):
+    if any(not isinstance(text, str) or len(text) > MAX_VALUE for text in (*texts, *address.values())):
         return None
     return {name: {part: line(text) for part, text in value.items()} if name == "address" else line(value) for name, value in values.items()}
 
@@ -249,20 +263,40 @@ def describe(stored, problem, answered, waiting, active, requests, read):
         return result
     found = json.loads(stored)
     suppliers = read({item["record"] for item in found["waiting"]} | {match["id"] for item in found["billcraft"] for match in item["matches"]})
-    asked = pending(requests)
+    asked, linked = pending(requests), linked_since(found, requests)
+    tried = {}
+    for row in requests:
+        # For example a supplier that was created here, but not linked because the vendor has changed.
+        if row["kind"] == LINK and row["state"] == FAILED:
+            input = json.loads(row["input"])
+            tried.setdefault(input["vendor"], input["record"])
+    suppliers.update(read({tried[item["id"]] for item in found["billcraft"] if item["id"] in tried} - set(suppliers)))
     skipped = found["skipped"]
     result.update(
         checked=overview.moment(found["at"]), url=found["url"], count=found["waiting_count"], vendor_count=found["billcraft_count"], skipped=skipped,
         entries=[waiting_entry(item, suppliers.get(item["record"]), item["vendor"] in asked) for item in found["waiting"]],
         vendors=[
             {**{name: item[name] for name in ("id", "name", "version", "url", "details")}, "asked": item["id"] in asked,
-             "matches": [{**brief(suppliers[match["id"]]), "reason": match["reason"]} for match in item["matches"] if match["id"] in suppliers]}
-            for item in found["billcraft"]
+             "matches": [{**brief(suppliers[id]), "reason": reason} for id, reason in reasons(item, tried.get(item["id"])) if id in suppliers]}
+            for item in found["billcraft"] if item["id"] not in linked
         ],
         next={"waiting": following(skipped["waiting"], found["waiting"], found["waiting_count"]),
               "billcraft": following(skipped["billcraft"], found["billcraft"], found["billcraft_count"])},
     )  # fmt: skip
     return result
+
+
+def reasons(found, tried):
+    known = {match["id"]: match["reason"] for match in found["matches"]}
+    return ({tried: "tried", **known} if tried else known).items()
+
+
+def linked_since(found, requests):
+    """The vendors and suppliers that BillCraft has linked or created after it had made the list."""
+    return {
+        subject for row in requests if row["state"] == DONE and row["at"] >= found["at"] and row["kind"] in (LINK, CREATE)
+        for subject in subjects(row["kind"], json.loads(row["input"]))
+    }  # fmt: skip
 
 
 def following(skipped, shown, count):
@@ -309,10 +343,7 @@ def recent(requests):
 def without_vendor(stored, requests, ids):
     """Which of these suppliers have no vendor as far as BillCraft's list says, with those first that resemble one."""
     found = json.loads(stored)
-    known = set(found["linked"])
-    for row in requests:
-        if row["state"] == DONE and row["at"] >= found["at"] and row["kind"] in (LINK, CREATE):
-            known.add(json.loads(row["input"])["record"])
+    known = set(found["linked"]) | linked_since(found, requests)
     similar = {item["id"]: item["matches"] for item in found["suggested"]}
     left = [id for id in ids if id not in known]
     return sorted(left, key=lambda id: id not in similar), similar
@@ -337,8 +368,9 @@ def chosen_detail(stored, vendor, field, billcraft, erp):
     return None
 
 
-def chosen_vendor(stored, id, version):
-    for item in json.loads(stored)["billcraft"] if stored else ():
-        if item["id"] == id and item["version"] == version:
+def chosen_vendor(stored, id, version, requests):
+    found = json.loads(stored) if stored else {"billcraft": []}
+    for item in found["billcraft"]:
+        if item["id"] == id and item["version"] == version and id not in linked_since(found, requests):
             return item
     return None

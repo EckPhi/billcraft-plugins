@@ -342,9 +342,9 @@ by default. It needs BillCraft 2.14.0 or later, version 0.9.0 of the plugin, the
   shows both values and a person chooses. Saving a supplier in Odoo never waits for BillCraft. What changes while BillCraft
   is off is compared when it returns.
 - **Bank accounts:** a new bank account from BillCraft is saved only after a person has compared the old and the new one here
-  and confirmed it. A new one from Odoo waits for a person in BillCraft.
+  and confirmed it, while BillCraft is connected. A new one from Odoo waits for a person in BillCraft.
 - **Only on one side:** the page lists them and suggests pairs with the same VAT ID or IBAN. A person links them, or creates the missing
-  one. Nothing is linked or created by itself.
+  one. Nothing is linked or created by itself. A bank account of a new supplier waits for a confirmation like any other.
 - **Not synced:** sender addresses, accepted domains and other settings for incoming invoices. They stay in BillCraft. Tax IDs are not synced either, because Odoo has no
   separate field for them.
 - **What Odoo stores:** the supplier is the contact of the company itself, and not its people or other addresses. The bank account is the first one
@@ -353,7 +353,7 @@ by default. It needs BillCraft 2.14.0 or later, version 0.9.0 of the plugin, the
   and both sync it, a change from one also reaches the other.
 - **Merged and archived contacts:** after a merge with Odoo's **Merge** action, BillCraft continues with the contact that is left. An archived or deleted
   contact is shown and no longer synced. BillCraft never deletes or archives anything.
-- **Rights:** the list needs the right to change all contacts (**Creation** under **Contact**), because it shows bank accounts. A new bank
+- **Rights:** the list needs the right to change all contacts (**Creation** under **Contact**), because it shows bank accounts. Confirming a bank
   account needs the right to change bank accounts. The page acts with the rights of the
   person, never with those of the service account.
 

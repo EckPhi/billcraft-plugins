@@ -227,6 +227,9 @@ class TestVendors(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(self.changed(), {supplier.id, other.id})
         account.sudo().unlink()
         self.assertEqual(self.changed(), {other.id})
+        # The company that can no longer use it hears about that.
+        other.company_id = self.other_company
+        self.assertEqual(self.changed(), {other.id})
         # Suppliers of another company are not reported.
         self.supplier(company_id=self.other_company.id).city = "Graz"
         self.assertEqual(self.changed(), set())
@@ -287,6 +290,9 @@ class TestVendors(AccountTestInvoicingCommon, HttpCase):
             self.assertFalse(self.state()["bank"])
             self.assertIn("bank accounts", self.call("suppliers/save", **self.choose(entry)))
         self.assertEqual(self.read(supplier)["values"]["iban"], OTHER_IBAN)
+        # BillCraft can have withdrawn the account of an older list.
+        with patch.object(vendors, "BANK_FRESH", 0):
+            self.assertIn("compare the supplier again", self.call("suppliers/save", **self.choose(entry)))
         self.assertEqual(self.call("suppliers/save", **self.choose(entry)), {"changed": False})
         found = self.read(supplier)["values"]
         self.assertEqual((found["iban"], found["bic"]), (IBAN, "BKAUATWWXXX"))
@@ -297,6 +303,11 @@ class TestVendors(AccountTestInvoicingCommon, HttpCase):
         [entry] = self.state()["entries"]
         self.assertEqual(self.call("suppliers/save", **self.choose(entry)), {"changed": False})
         self.assertEqual((self.read(supplier)["values"]["iban"], len(supplier.bank_ids)), (OTHER_IBAN, 2))
+        # Nobody brings an archived account back by accident.
+        (supplier.bank_ids - first).active = False
+        self.share([self.entry(supplier, ("bank", "to_erp", f"{IBAN} BKAUATWWXXX", OTHER_IBAN), condition="waiting")])
+        [entry] = self.state()["entries"]
+        self.assertIn("archived", self.call("suppliers/save", **self.choose(entry)))
 
     def test_starting_and_keeping_ask_billcraft(self):
         one, two, three = self.supplier(), self.supplier(), self.supplier(website="http://erp.example")
@@ -331,14 +342,20 @@ class TestVendors(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(self.call("suppliers/link", **link), {"changed": False})
         chosen = {"vendor": two["id"], "version": two["version"]}
         found = self.call("suppliers/create_supplier", **chosen)
-        self.assertEqual((found["changed"], found["left"]), (False, ["tax_id"]))
+        self.assertEqual((found["changed"], found["left"]), (False, ["tax_id", "bank"]))
         created = self.env["res.partner"].browse(int(found["record"]))
         self.assertEqual(created.supplier_rank, 1)
         self.assertEqual(self.read(created)["values"], {
-            "name": name, "vat_id": "", "website": "", "email": "w@example.com", "address": ADDRESS, "iban": IBAN, "bic": "BKAUATWW"})
+            "name": name, "vat_id": "", "website": "", "email": "w@example.com", "address": ADDRESS, "iban": "", "bic": ""})
         self.assertIn("still working", self.call("suppliers/create_supplier", **chosen))
-        inputs = {row["input"]["vendor"]: row["input"] for row in self.requests()}
-        self.assertEqual(inputs, {one["id"]: link, two["id"]: {**chosen, "record": str(created.id)}})
+        requests = {row["input"]["vendor"]: row for row in self.requests()}
+        self.assertEqual({id: row["input"] for id, row in requests.items()}, {one["id"]: link, two["id"]: {**chosen, "record": str(created.id)}})
+        # Until the next list, nobody links or creates it again. After a failure, the page offers what was created.
+        self.answer(requests[one["id"]])
+        self.answer(requests[two["id"]], "refused", "changed")
+        [left] = self.state()["vendors"]
+        self.assertEqual((left["id"], [(row["record"], row["reason"]) for row in left["matches"]]), (two["id"], [(str(created.id), "tried")]))
+        self.assertEqual(self.call("suppliers/link", **link), {"changed": True})
 
     def test_a_contact_with_the_same_vat_id_is_not_created_again(self):
         customer = self.supplier(supplier_rank=0, customer_rank=1, vat="ATU12345675")

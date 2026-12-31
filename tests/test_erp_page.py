@@ -106,8 +106,8 @@ class VendorTests(unittest.TestCase):
         self.assertTrue(vendors.same_bic("BKAUATWWXXX", "bkauatww"))
 
     def test_a_new_supplier_gets_what_can_be_saved(self):
-        self.assertEqual(vendors.new_supplier(VENDOR), ({"name": "Water", "address": PARTS, "iban": IBAN, "bic": ""}, ["tax_id"]))
-        self.assertEqual(vendors.new_supplier({**VENDOR, "address": None})[1], ["postal_address", "tax_id"])
+        self.assertEqual(vendors.new_supplier(VENDOR), ({"name": "Water", "address": PARTS}, ["tax_id", "bank"]))
+        self.assertEqual(vendors.new_supplier({**VENDOR, "address": None})[1], ["postal_address", "tax_id", "bank"])
 
     def test_the_page_shows_the_present_values_and_what_is_asked_for(self):
         found = self.describe(self.stored())
@@ -477,18 +477,22 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
             erp.suppliers.save = async () => ({ changed: true });
             await click("waiting/v1/vat_id/save");
             const changed = [said(), calls.filter(([name]) => name === "compare")];
+            // The first new version comes from the person's own decision.
             suppliers.entries[0].version = "2";
+            await page.refresh();
+            const own = !$(".bc-choice .bc-bad")?.textContent.includes("present values");
+            suppliers.entries[0].version = "3";
             await page.refresh();
             const newer = $(".bc-choice .bc-bad").textContent;
             suppliers.entries[0].details[0].changed = true;
             await page.refresh();
-            return { chip, row, saved, changed, newer, did: did(), later: [$(".bc-suppliers .bc-chip").textContent, has("waiting/v1/vat_id/save")], bold: $$("b").length };
+            return { chip, row, saved, changed, own, newer, did: did(), later: [$(".bc-suppliers .bc-chip").textContent, has("waiting/v1/vat_id/save")], bold: $$("b").length };
         """, suppliers=self.suppliers())
         values = {"vendor": "v1", "field": "vat_id", "billcraft": "ATU1", "erp": "ATU2"}
         self.assertEqual(found, {
             "chip": "Needs a decision", "row": ["VAT ID", "ATU1", "ATU2"], "saved": "VAT ID was saved.",
             "changed": ["Something has changed in the meantime. BillCraft compares the supplier again.", [["compare", "a", 0, 0]]],
-            "newer": "Something has changed in the meantime. These are the present values.",
+            "own": True, "newer": "Something has changed in the meantime. These are the present values.",
             "did": [["save", "a", values], ["keep", "a", values]], "later": ["Waiting for BillCraft", False], "bold": 0})
 
     def test_a_bank_account_needs_a_second_look(self):
@@ -562,7 +566,7 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
         self.assertEqual(found["did"], [
             ["connect", "a", {**link, "record": "s2"}], ["connect", "a", {**link, "record": "s3"}], ["create", "a", link],
             ["connect", "a", {**link, "record": "s2"}], ["createVendor", "a", {"record": "s3", "version": "r3"}]])
-        self.assertIn("Somebody with the right to change bank accounts has to add its bank account. Enter these details yourself: Tax ID.", found["created"])
+        self.assertIn("its bank account waits here for a confirmation. Enter these details yourself: Tax ID.", found["created"])
         self.assertEqual(found["waits"], [False, "Waiting for BillCraft"])
         self.assertEqual(found["failed"], "Paper: BillCraft already has a vendor with this name. Link the two instead.")
 

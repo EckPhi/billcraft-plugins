@@ -61,8 +61,7 @@ class BillcraftVendorRequest(models.Model):
             return {"state": "limited"}
         self = self.with_company(company)  # noqa: PLW0642
         asked = self._billcraft_asked(company)
-        waiting = bool(self.env["billcraft.change"].sudo().search_count([
-            ("company_id", "=", company.id), ("kind", "=", vendors.FIND)], limit=1))
+        waiting = self._billcraft_is_waiting(company)
         found = vendors.describe(
             connection.vendors, connection.vendors_problem, connection.vendors_at, waiting, connection._billcraft_active(), asked,
             self._billcraft_suppliers)
@@ -72,6 +71,12 @@ class BillcraftVendorRequest(models.Model):
             requests=[{**{name: row[name] for name in ("id", "kind", "title", "state", "reason", "person")}, "at": overview.moment(row["at"])}
                       for row in vendors.recent(asked)])
         return found
+
+    @api.model
+    def _billcraft_is_waiting(self, company):
+        """Whether BillCraft still has to send its list."""
+        return bool(self.env["billcraft.change"].sudo().search_count([
+            ("company_id", "=", company.id), ("kind", "=", vendors.FIND)], limit=1))
 
     @api.model
     def _billcraft_suppliers(self, ids):
@@ -139,6 +144,7 @@ class BillcraftVendorRequest(models.Model):
     def _billcraft_ask(self, company, kind, title, **input):
         """Queues an action for BillCraft, unless it is working on the same vendor or supplier."""
         self._billcraft_check_free(company, vendors.subjects(kind, input))
+        self._billcraft_forget(company)
         row = self.sudo().create({
             "company_id": company.id, "kind": kind, "title": title, "input": json.dumps(input), "person_id": self.env.uid, "changed_at": time.time()})
         self.env["billcraft.change"]._billcraft_request(company, kind, vendor_request_id=row.id)
@@ -193,6 +199,8 @@ class BillcraftVendorRequest(models.Model):
             raise AccessError(_("You need the right to change bank accounts."))
         if current != erp:
             return {"changed": True}
+        if "iban" in values and not vendors.is_current(connection.vendors, self._billcraft_is_waiting(company), connection._billcraft_active()):
+            raise UserError(_("BillCraft has to compare the supplier again before you can confirm its bank account. Select Check again."))
         partner._billcraft_vendor_save(values)
         self._billcraft_ask_again(company)
         return {"changed": False}
@@ -201,7 +209,7 @@ class BillcraftVendorRequest(models.Model):
     def _billcraft_link(self, company, vendor, version, record):
         """Links a vendor of BillCraft with a supplier. BillCraft then compares them, and nothing changes before the start."""
         connection = self._billcraft_prepare(company, vendors.LINK)
-        found = vendors.chosen_vendor(connection.vendors, vendor, version)
+        found = vendors.chosen_vendor(connection.vendors, vendor, version, self._billcraft_asked(company))
         if not found or not self.env["res.partner"].with_company(company)._billcraft_vendor(record):
             return {"changed": True}
         return self._billcraft_ask(company, vendors.LINK, found["name"], vendor=vendor, version=version, record=record)
@@ -210,15 +218,11 @@ class BillcraftVendorRequest(models.Model):
     def _billcraft_create_supplier(self, company, vendor, version):
         """Creates a supplier from a vendor of BillCraft with the rights of the person, and links both."""
         connection = self._billcraft_prepare(company, vendors.LINK)
-        found = vendors.chosen_vendor(connection.vendors, vendor, version)
+        found = vendors.chosen_vendor(connection.vendors, vendor, version, self._billcraft_asked(company))
         if not found:
             return {"changed": True}
         self._billcraft_check_free(company, {vendor})
         values, left = vendors.new_supplier(found)
-        if "iban" in values and not self._billcraft_may_change_accounts():
-            # Somebody with this right confirms it on the page later.
-            left.append("bank")
-            del values["iban"], values["bic"]
         record = str(self.env["res.partner"].with_company(company)._billcraft_vendor_create(values).id)
         return {**self._billcraft_ask(company, vendors.LINK, found["name"], vendor=vendor, version=version, record=record), "record": record, "left": left}
 
@@ -253,6 +257,12 @@ class BillcraftVendorRequest(models.Model):
         if rows := self.sudo().search([("company_id", "=", company.id), ("state", "=", vendors.WAITING)]):
             rows._billcraft_settle(vendors.FAILED, reason)
         self.env["billcraft.change"].sudo().search([("company_id", "=", company.id), ("kind", "in", vendors.ACTIONS)]).unlink()
+        self._billcraft_forget(company)
+
+    @api.model
+    def _billcraft_forget(self, company):
+        self.sudo().search([("company_id", "=", company.id), ("state", "!=", vendors.WAITING),
+                            ("changed_at", "<", time.time() - vendors.KEEP_REQUESTS)]).unlink()
 
     def _billcraft_answered(self, result):
         if self.state != vendors.WAITING:

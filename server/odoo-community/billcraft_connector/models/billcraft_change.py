@@ -68,9 +68,13 @@ class BillcraftChange(models.Model):
     def _billcraft_note_vendors(self, partners):
         """Notes suppliers for every company that can use them."""
         companies = self._billcraft_vendor_companies()
+        if is_billcraft(self.env):
+            # It knows its own changes. The BillCraft of another company does not.
+            companies -= {self.env.company.id}
+        # A branch can use the contacts of the companies above it.
         self._billcraft_collect({
-            (company, 0, None, 0, partner.id) for company in companies for partner in partners
-            if not partner.company_id or company in partner.company_id.child_ids.ids + partner.company_id.ids})
+            (company.id, 0, None, 0, partner.id) for company in self.env["res.company"].sudo().browse(sorted(companies)) for partner in partners
+            if not partner.company_id or partner.company_id in company.parent_ids})
 
     @api.model
     def _billcraft_note(self, *, statements=(), bills=(), periods=()):

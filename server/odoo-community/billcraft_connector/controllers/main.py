@@ -314,7 +314,7 @@ class BillcraftController(http.Controller):
     @route("read_vendors", "POST")
     def read_vendors(self, **_query):
         data = body()
-        env = env_for(data.get("company"))
+        env = self._live_env(data.get("company"))
         ids = data.get("ids")
         if not isinstance(ids, list) or len(ids) > MAX_VENDORS or not all(isinstance(id, str) for id in ids):
             raise BadRequest("ids is invalid.")
@@ -324,7 +324,7 @@ class BillcraftController(http.Controller):
 
     @route("list_vendors", "GET")
     def list_vendors(self, **_query):
-        env = env_for(query("company"))
+        env = self._live_env(query("company"))
         after = records.number(query("cursor")) if "cursor" in request.httprequest.args else 0
         partners = env["res.partner"]
         found = partners.search([*partners._billcraft_vendor_domain(), ("id", ">", after)], order="id", limit=VENDOR_PAGE + 1)

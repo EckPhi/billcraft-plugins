@@ -62,10 +62,6 @@ def may_change_accounts():
     return bool(frappe.has_permission(ACCOUNT, "write") and frappe.has_permission(ACCOUNT, "create"))
 
 
-def may_use_bank(iban, bic):
-    return bool(suppliers.find_bank(iban, bic)[0] or frappe.has_permission("Bank", "create"))
-
-
 @frappe.whitelist()
 def state(company):
     """What needs a person, and what only one side has."""
@@ -75,7 +71,7 @@ def state(company):
     if not changes_all_suppliers():
         return {"state": "limited"}
     connection, asked = stored(company), rows(company)
-    waiting = bool(frappe.db.exists(live.CHANGE, {"company": company, "kind": vendors.FIND}))
+    waiting = is_waiting(company)
     found = vendors.describe(
         connection.vendors, connection.vendors_problem, connection.vendors_at, waiting, live.is_active(company), asked,
         lambda ids: read(company, ids))  # fmt: skip
@@ -90,6 +86,11 @@ def state(company):
     if connection.vendors:
         found["without"] = without_vendor(company, connection.vendors, asked)
     return found
+
+
+def is_waiting(company):
+    """Whether BillCraft still has to send its list."""
+    return bool(frappe.db.exists(live.CHANGE, {"company": company, "kind": vendors.FIND}))
 
 
 def read(company, ids):
@@ -156,6 +157,7 @@ def ask(company, kind, title, **input):
     """Queue an action for BillCraft, unless it is working on the same vendor or supplier."""
     if vendors.subjects(kind, input) & vendors.pending(rows(company)):
         frappe.throw(_("BillCraft is still working on this supplier."))
+    forget(company)
     doc = frappe.get_doc({
         "doctype": REQUEST, "company": company, "kind": kind, "title": title[:140], "input": json.dumps(input), "person": frappe.session.user,
         "status": STATUS[vendors.WAITING], "changed_at": time.time(),
@@ -206,8 +208,13 @@ def save(company, vendor, field, billcraft, erp):
         frappe.throw(_("Enter this value in ERPNext."))
     if "iban" in values and not may_change_accounts():
         frappe.throw(_("You need the right to change bank accounts."), frappe.PermissionError)
+    # Both locks come first in a new transaction. The list can be another one since.
+    live.lock(company)
     suppliers.lock(name)
-    if current(company, entry, field) != erp:
+    connection = stored(company)
+    if "iban" in values and not vendors.is_current(connection.vendors, is_waiting(company), live.is_active(company)):
+        frappe.throw(_("BillCraft has to compare the supplier again before you can confirm its bank account. Select Check again."))
+    if not vendors.chosen_detail(connection.vendors, vendor, field, billcraft, erp) or current(company, entry, field) != erp:
         return {"changed": True}
     with_text(suppliers.save, name, values)
     ask_again(company)
@@ -225,7 +232,7 @@ def with_text(action, *args):
 def link(company, vendor, version, record):
     """Link a vendor of BillCraft with a supplier. BillCraft then compares them, and nothing changes before the start."""
     check(company, vendors.LINK)
-    found = vendors.chosen_vendor(stored(company).vendors, vendor, version)
+    found = vendors.chosen_vendor(stored(company).vendors, vendor, version, rows(company))
     if not found or not suppliers.find(company, record):
         return {"changed": True}
     return ask(company, vendors.LINK, found["name"], vendor=vendor, version=version, record=record)
@@ -235,16 +242,12 @@ def link(company, vendor, version, record):
 def create_supplier(company, vendor, version):
     """Create a supplier from a vendor of BillCraft with the rights of the person, and link both."""
     check(company, vendors.LINK)
-    found = vendors.chosen_vendor(stored(company).vendors, vendor, version)
+    found = vendors.chosen_vendor(stored(company).vendors, vendor, version, rows(company))
     if not found:
         return {"changed": True}
     if vendor in vendors.pending(rows(company)):
         frappe.throw(_("BillCraft is still working on this supplier."))
     values, left = vendors.new_supplier(found)
-    if "iban" in values and not (may_change_accounts() and may_use_bank(values["iban"], values["bic"])):
-        # Somebody with this right confirms it on the page later.
-        left.append("bank")
-        del values["iban"], values["bic"]
     name = with_text(suppliers.create, values)
     record = frappe.db.get_value(SUPPLIER, name, "billcraft_id")
     return {**ask(company, vendors.LINK, found["name"], vendor=vendor, version=version, record=record), "record": name, "left": left}
@@ -294,6 +297,12 @@ def give_up(company, reason):
     for name in frappe.get_all(REQUEST, {"company": company, "status": STATUS[vendors.WAITING]}, pluck="name"):
         settle(name, vendors.FAILED, reason)
     live.remove({"company": company, "kind": ["in", vendors.ACTIONS]})
+    forget(company)
+
+
+def forget(company):
+    frappe.db.delete(REQUEST, {
+        "company": company, "status": ["!=", STATUS[vendors.WAITING]], "changed_at": ["<", time.time() - vendors.KEEP_REQUESTS]})
 
 
 def answered(name, result):

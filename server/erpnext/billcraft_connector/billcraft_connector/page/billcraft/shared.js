@@ -810,7 +810,7 @@
 			not_allowed: _t("The vendor sync is off in BillCraft."),
 			unsupported: _t("This version of BillCraft does not fit to this page. Update both."),
 		})[reason] || _t("BillCraft could not compare the suppliers. Check again later.");
-		const matchText = (reason) => ({ vat_id: _t("Same VAT ID"), iban: _t("Same IBAN") })[reason] || reason;
+		const matchText = (reason) => ({ vat_id: _t("Same VAT ID"), iban: _t("Same IBAN"), tried: _t("Chosen here before") })[reason] || reason;
 		const inCard = (text, tone, ...more) => element("div", { class: "bc-inside" }, note(text, tone, ...more));
 		const linkButton = (text, key, onclick, attributes) => button(text, key, onclick, { class: "bc-link", ...attributes });
 
@@ -919,7 +919,7 @@
 			const values = { vendor: entry.vendor, field, billcraft, erp: own };
 			// A bank account is only saved after a second look at exactly these values.
 			const confirmed = JSON.stringify(values);
-			const may = !bankAccount || suppliers.bank;
+			const may = !bankAccount || suppliers.bank, checking = searchingSuppliers || suppliers.waiting;
 			const text = changed ? _t("Changed in %s. BillCraft compares it again.", erp)
 				: detail.name_taken ? _t("Another vendor in BillCraft already has this name. Merge the two there, or rename one.")
 					: way === "conflict" ? (entry.condition === "start" ? _t("Different on both sides. After the start, a person chooses.") : _t("Different on both sides. Please choose."))
@@ -931,22 +931,26 @@
 			const actions = deciding.confirm === confirmed && saves && may ? element("div", { class: "bc-link-confirm", role: "group", "aria-label": _t("Confirm the bank account") },
 				note(_t("Payments then go to %s.", billcraft), "warn", " ", own && _t("Until now it was %s.", own), " ",
 					_t("Ask the supplier first, with a phone number that you already know. Changed bank details are a common fraud.")),
-				element("div", { class: "bc-actions" }, button(deciding.busy ? _t("Saving…") : _t("Save this bank account"), `${key}/yes`, save, { class: "bc-button bc-primary", ...disabled }),
+				element("div", { class: "bc-actions" }, button(deciding.busy ? _t("Saving…") : checking ? _t("Checking…") : _t("Save this bank account"), `${key}/yes`, () => { if (!checking) save(); },
+						{ class: "bc-button bc-primary", "aria-disabled": (deciding.busy || checking) && "true" }),
 					button(_t("Back"), `${key}/no`, () => { if (deciding.busy) return; deciding.confirm = null; draw(); focus(`${key}/save`); }, disabled)))
 				: (saves || keeps) && element("div", { class: "bc-actions" },
-					saves && savable && may && button(bankAccount ? _t("Check the bank account") : _t("Use the value of BillCraft"), `${key}/save`, () => {
+					saves && savable && may && (!bankAccount || suppliers.active) && button(bankAccount ? _t("Check the bank account") : _t("Use the value of BillCraft"), `${key}/save`, () => {
 						if (deciding.busy) return;
 						if (!bankAccount) return save();
 						Object.assign(deciding, { confirm: confirmed, error: null });
 						draw();
 						focus(`${key}/no`);
+						// BillCraft can have another account by now. The button waits for the answer.
+						compare(suppliers.skipped.waiting, suppliers.skipped.billcraft, true);
 					}, { "aria-label": `${bankAccount ? _t("Check the bank account") : _t("Use the value of BillCraft")}: ${fieldText(field)}`, ...disabled }),
 					keeps && button(_t("Keep the value of %s", erp), `${key}/keep`, () => act(() => syncer.keep(company, values), _t("BillCraft takes the value of %s now.", erp)),
 						{ "aria-label": `${_t("Keep the value of %s", erp)}: ${fieldText(field)}`, ...disabled }));
 			return element("tbody", {},
 				element("tr", { class: way === "conflict" && "bc-link-differs bc-warn" }, element("th", { scope: "row" }, fieldText(field)), element("td", {}, billcraft || "–"), element("td", {}, own || "–")),
 				element("tr", { class: "bc-supplier-step" }, element("td", { colspan: 3 }, element("span", { class: "bc-detail" }, text,
-					saves && !savable && ` ${_t("Enter it on the supplier in %s.", erp)}`, saves && savable && !may && ` ${_t("You need the right to change bank accounts to save it.")}`), actions)));
+					saves && !savable && ` ${_t("Enter it on the supplier in %s.", erp)}`, saves && savable && !may && ` ${_t("You need the right to change bank accounts to save it.")}`,
+					saves && savable && may && bankAccount && !suppliers.active && ` ${_t("You can check it when BillCraft is connected again.")}`), actions)));
 		}
 
 		/** Suppliers that only one side has. */
@@ -987,6 +991,7 @@
 						detailList(details),
 						matches.map((match) => element("div", { class: "bc-actions" }, element("span", {}, inErp(match, `${key}/${match.id}`), ` · ${matchText(match.reason)}`),
 							button(_t("Link"), `${key}/${match.id}/link`, () => linkNow(vendor, match.id), { class: "bc-button bc-primary", "aria-label": `${_t("Link")}: ${match.name}`, ...disabled }))),
+						choice && suppliers.without.count > suppliers.without.suppliers.length && note(_t("Only %s suppliers are listed here, the newest first. Link older ones in BillCraft.", number(suppliers.without.suppliers.length))),
 						choice && element("div", { class: "bc-actions" }, element("label", { class: "bc-company" }, element("span", {}, _t("Supplier in %s", erp)), choice),
 							others.some((supplier) => supplier.id === deciding.other) && button(_t("Link"), `${key}/link`, () => linkNow(vendor, deciding.other), disabled)),
 						suppliers.create ? element("div", { class: "bc-actions" }, button(_t("Create in %s", erp), `${key}/create`, () => createSupplier(vendor), disabled))
@@ -1048,7 +1053,10 @@
 				}
 				suppliers = found;
 				const current = deciding && rowOf(deciding);
-				if (deciding && !deciding.busy && current?.version !== deciding.version) {
+				if (deciding?.own && !deciding.busy && current && current.version !== deciding.version) {
+					// The first new version is the result of what the person has just done.
+					deciding = { ...deciding, version: current.version, confirm: null, own: false };
+				} else if (deciding && !deciding.busy && current?.version !== deciding.version) {
 					// The person decides on what they have seen.
 					deciding = current ? { ...deciding, version: current.version, confirm: null, error: _t("Something has changed in the meantime. These are the present values.") } : null;
 				}
@@ -1096,6 +1104,7 @@
 			} else if (done) {
 				suppliersSaid = { text: typeof said === "function" ? said(done[0]) : said, tone: "good" };
 				live.textContent = suppliersSaid.text;
+				own.own = true;
 				if (own.kind !== "waiting" && deciding === own) deciding = null;
 			}
 			tries = 0;
@@ -1111,7 +1120,7 @@
 		}
 
 		const createSupplier = (vendor) => act(() => syncer.createSupplier(company, { vendor: vendor.id, version: vendor.version }), ({ left }) =>
-			[_t("%s was created.", vendor.name), left.includes("bank") && _t("Somebody with the right to change bank accounts has to add its bank account."),
+			[_t("%s was created.", vendor.name), left.includes("bank") && _t("After the start of the sync, its bank account waits here for a confirmation."),
 				left.some((field) => field !== "bank") && _t("Enter these details yourself: %s.", left.filter((field) => field !== "bank").map(fieldText).join(", "))].filter(Boolean).join(" "));
 
 		// ---------- drawing ----------

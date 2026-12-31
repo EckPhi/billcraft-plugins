@@ -349,9 +349,9 @@ by default. It needs BillCraft 2.14.0 or later, version 0.9.0 of the plugin, the
   shows both values and a person chooses. Saving a supplier in ERPNext never waits for BillCraft. What changes while BillCraft
   is off is compared when it returns.
 - **Bank accounts:** a new bank account from BillCraft is saved only after a person has compared the old and the new one here
-  and confirmed it. A new one from ERPNext waits for a person in BillCraft.
+  and confirmed it, while BillCraft is connected. A new one from ERPNext waits for a person in BillCraft.
 - **Only on one side:** the page lists them and suggests pairs with the same VAT ID or IBAN. A person links them, or creates the missing
-  one. Nothing is linked or created by itself.
+  one. Nothing is linked or created by itself. A bank account of a new supplier waits for a confirmation like any other.
 - **Not synced:** sender addresses, accepted domains and other settings for incoming invoices. They stay in BillCraft. Tax IDs are not synced either, because ERPNext has no
   separate field for them.
 - **What ERPNext stores:** the VAT ID is the **Tax ID**. The address, the email and the bank account are the ones that the supplier
@@ -363,7 +363,7 @@ by default. It needs BillCraft 2.14.0 or later, version 0.9.0 of the plugin, the
   when BillCraft changes its name. After a merge, BillCraft continues with the supplier that is left. A disabled or deleted supplier is
   shown and no longer synced. BillCraft never deletes or disables anything.
 - **Rights:** the list needs the roles to read and write all suppliers, because it shows bank accounts. Creating a supplier needs **Create** for it,
-  and a new bank account **Write** and **Create** for **Bank Account**. The page acts with the rights of the
+  and confirming a bank account **Write** and **Create** for **Bank Account**. The page acts with the rights of the
   person, never with those of the service account.
 
 ## Live connection

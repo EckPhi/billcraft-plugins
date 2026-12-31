@@ -147,17 +147,18 @@ class VendorTests(unittest.TestCase):
 
     def test_a_supplier_has_its_primary_records(self):
         supplier = self.stored(tax_id="ATU12345678", website="https://example.com")
+        bic = "".join(random.choices(string.ascii_uppercase, k=4)) + "ATWW"
         found = self.read(supplier)
         self.assertEqual((found["active"], found["values"]["address"]["city"], found["values"]["iban"]), (True, "", ""))
         self.address(supplier, address_line1="Other street", is_primary_address=0)
         main = self.address(supplier, address_line2="Floor 2", state="Vienna", is_primary_address=1)
         self.party("Contact", supplier, first_name="Ada", email_ids=[{"email_id": "ada@example.com", "is_primary": 1}])
         self.account(supplier, OTHER_IBAN)
-        self.account(supplier, "AT61 1904 3002 3457 3201", bic="BKAUATWW", is_default=1)
+        self.account(supplier, "AT61 1904 3002 3457 3201", bic=bic, is_default=1)
         revision, found = found["revision"], self.read(supplier)
         self.assertNotEqual(found["revision"], revision)
         self.assertEqual(found["values"], {
-            "name": supplier.name, "vat_id": "ATU12345678", "email": "ada@example.com", "website": "https://example.com", "iban": IBAN, "bic": "BKAUATWW",
+            "name": supplier.name, "vat_id": "ATU12345678", "email": "ada@example.com", "website": "https://example.com", "iban": IBAN, "bic": bic,
             "address": {"street": "Old street 1", "street2": "Floor 2", "postal_code": "1010", "city": "Wien", "region": "Vienna", "country": "AT"},
         })  # fmt: skip
         self.assertTrue(found["changed_at"].endswith("Z") and found["changed_by"])
@@ -370,6 +371,12 @@ class VendorTests(unittest.TestCase):
         # Only few people can create a bank in ERPNext.
         self.assertIn(bic, self.call("save", self.choose(entry))[1])
         self.assertEqual(self.read(supplier)["values"]["iban"], OTHER_IBAN)
+        # BillCraft can have withdrawn the account of an older list.
+        connection = {"company": SETTINGS["company"]}
+        found = json.loads(frappe.db.get_value(live.CONNECTION, connection, "vendors"))
+        frappe.db.set_value(live.CONNECTION, connection, "vendors", json.dumps({**found, "at": found["at"] - vendors.BANK_FRESH}))
+        self.assertIn("compare the supplier again", self.call("save", self.choose(entry))[1])
+        frappe.db.set_value(live.CONNECTION, connection, "vendors", json.dumps(found))
         admin.insert("Bank", bank_name=new("Bank"), swift_number=bic)
         self.assertEqual(self.call("save", self.choose(entry)), (200, {"changed": False}))
         found = self.read(supplier)["values"]
@@ -381,6 +388,11 @@ class VendorTests(unittest.TestCase):
         self.assertEqual(self.call("save", self.choose(entry)), (200, {"changed": False}))
         self.assertEqual(first.reload().is_default, 1)
         self.assertEqual(len(suppliers.accounts(supplier.name)), 2)
+        # Nobody switches a disabled account on by accident.
+        frappe.db.set_value("Bank Account", {"party": supplier.name, "iban": IBAN}, "disabled", 1)
+        self.share([self.entry(supplier, ("bank", "to_erp", IBAN, OTHER_IBAN), condition="waiting")])
+        [entry] = self.state()["entries"]
+        self.assertIn("disabled", self.call("save", self.choose(entry))[1])
         # Another supplier at the same bank gets the same bank record.
         self.assertEqual(suppliers.bank_of("AT021904300000000000", ""), frappe.get_all("Bank Account", {"iban": ["like", "AT%"]}, pluck="bank", order_by="creation")[0])
 
@@ -409,8 +421,6 @@ class VendorTests(unittest.TestCase):
 
     def test_vendors_without_a_supplier_are_linked_or_created(self):
         similar, new_name = self.stored(tax_id="ATU33333333"), new("Water")
-        if not frappe.db.exists("Bank", {"swift_number": ["like", "BKAUATWW%"]}):
-            admin.insert("Bank", bank_name=new("Bank"), swift_number="BKAUATWW")
         details = [["name", new_name], ["vat_id", "ATU44444444"], ["tax_id", "12"], ["contact_email", "w@example.com"], ["postal_address", "text"],
                    ["bank", f"{IBAN} BKAUATWW"]]  # fmt: skip
         self.share(billcraft=[self.loose("Similar", similar), self.loose(new_name, details=details, address=ADDRESS)])
@@ -420,13 +430,20 @@ class VendorTests(unittest.TestCase):
         self.assertEqual(self.call("link", {**link, "version": "old"}), (200, {"changed": True}))
         self.assertEqual(self.call("link", link), (200, {"changed": False}))
         status, found = self.call("create_supplier", {"vendor": two["id"], "version": two["version"]})
-        self.assertEqual((status, found["changed"], found["left"]), (200, False, ["tax_id"]))
+        self.assertEqual((status, found["changed"], found["left"]), (200, False, ["tax_id", "bank"]))
         created = frappe.get_doc("Supplier", found["record"])
         self.assertEqual(self.read(created)["values"], {
-            "name": new_name, "vat_id": "ATU44444444", "website": "", "email": "w@example.com", "address": ADDRESS, "iban": IBAN, "bic": self.read(created)["values"]["bic"]})  # fmt: skip
+            "name": new_name, "vat_id": "ATU44444444", "website": "", "email": "w@example.com", "address": ADDRESS, "iban": "", "bic": ""})  # fmt: skip
         self.assertIn("still working", self.call("create_supplier", {"vendor": two["id"], "version": two["version"]})[1])
-        inputs = {row["input"]["vendor"]: row["input"] for row in self.requests()}
-        self.assertEqual(inputs, {one["id"]: link, two["id"]: {"vendor": two["id"], "version": two["version"], "record": created.billcraft_id}})
+        requests = {row["input"]["vendor"]: row for row in self.requests()}
+        self.assertEqual({id: row["input"] for id, row in requests.items()},
+                         {one["id"]: link, two["id"]: {"vendor": two["id"], "version": two["version"], "record": created.billcraft_id}})  # fmt: skip
+        # Until the next list, nobody links or creates it again. After a failure, the page offers what was created.
+        self.answer(requests[one["id"]])
+        self.answer(requests[two["id"]], "refused", "changed")
+        [left] = self.state()["vendors"]
+        self.assertEqual((left["id"], [(row["record"], row["reason"]) for row in left["matches"]]), (two["id"], [(created.name, "tried")]))
+        self.assertEqual(self.call("link", link), (200, {"changed": True}))
 
     def test_suppliers_without_a_vendor_are_created_in_billcraft(self):
         linked, similar, plain = self.stored(), self.stored(tax_id="ATU55555555"), self.stored()

@@ -153,21 +153,21 @@ def update(company, expected, values):
     if not name:
         raise Refused(409, "The supplier no longer exists.")
     frappe.has_permission(SUPPLIER, "write", name, throw=True)
+    frappe.db.rollback()
     lock(name)
     if snapshot(name)["revision"] != expected.get("revision"):
         raise Refused(409, "The supplier has changed.")
     # BillCraft gets the result with the reply, so it needs no notice.
-    frappe.flags.billcraft_vendor = True
+    frappe.flags.billcraft_vendor = company
     try:
         save(name, values)
     finally:
-        frappe.flags.billcraft_vendor = False
+        frappe.flags.billcraft_vendor = None
     return snapshot(name)
 
 
 def lock(name):
-    """One change at a time. The lock comes first in a new transaction, because MariaDB hides later commits of others."""
-    frappe.db.rollback()
+    """One change at a time. This must come first in a transaction, because MariaDB hides later commits of others."""
     frappe.db.sql("select name from tabSupplier where name = %s for update", name)
 
 
@@ -235,7 +235,11 @@ def save_email(supplier, email):
         raise Refused(400, _("This contact also belongs to {0}. Change it in ERPNext.").format(other))
     current = next((row for row in doc.email_ids if row.is_primary), None)
     if not email:
-        doc.set("email_ids", [row for row in doc.email_ids if row is not current])
+        left = [row for row in doc.email_ids if row is not current]
+        if left and current:
+            # ERPNext would use one of them instead.
+            raise Refused(400, _("The contact has more email addresses. Remove them in ERPNext."))
+        doc.set("email_ids", left)
     else:
         wanted = next((row for row in doc.email_ids if row.email_id.lower() == email.lower()), current) or doc.append("email_ids", {})
         wanted.email_id = email
@@ -253,6 +257,9 @@ def save_account(supplier, iban, bic):
     known = accounts(supplier.name)
     found = next((row for row in known if vendors.letters(row.iban) == iban), None)
     if found:
+        if found.disabled:
+            # Somebody had a reason for this.
+            raise Refused(400, _("This bank account is disabled in ERPNext. Enable it there first if it is right."))
         doc = frappe.get_doc(ACCOUNT, found.name)
         current = frappe.db.get_value("Bank", doc.bank, "swift_number")
         if bic and current and not vendors.same_bic(current, bic):
@@ -265,7 +272,7 @@ def save_account(supplier, iban, bic):
         doc = frappe.get_doc({
             "doctype": ACCOUNT, "account_name": f"{title} {iban[-6:]}" if taken else title, "bank": bank, "iban": iban, "party_type": SUPPLIER,
             "party": supplier.name})  # fmt: skip
-    doc.update({"is_default": 1, "disabled": 0})
+    doc.is_default = 1
     doc.save()
     # ERPNext itself only does this for accounts of the same company.
     for row in known:
@@ -314,11 +321,9 @@ def create(details):
 
 def note(*suppliers):
     """Tell BillCraft that something changed in these suppliers. This never keeps anybody from saving."""
-    if frappe.flags.billcraft_vendor:
-        return
     try:
         followers = [row.company for row in frappe.get_all(live.CONNECTION, {"epoch": ["is", "set"]}, ["company", "accepts"])
-                     if vendors.FIND in (row.accepts or "").split()]  # fmt: skip
+                     if vendors.FIND in (row.accepts or "").split() and row.company != frappe.flags.billcraft_vendor]  # fmt: skip
         for supplier in dict.fromkeys(filter(None, suppliers)) if followers else ():
             id = frappe.db.get_value(SUPPLIER, supplier, "billcraft_id")
             for company in followers if id else ():

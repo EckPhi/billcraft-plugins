@@ -7,11 +7,10 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError
 
 from .. import overview, records, vendors
-from ..routing import is_billcraft
 
 _logger = logging.getLogger(__name__)
 
-WATCHED = {"name", "vat", "email", "website", "street", "street2", "zip", "city", "state_id", "country_id", "active", "parent_id", "is_company"}
+WATCHED = {"name", "vat", "email", "website", "street", "street2", "zip", "city", "state_id", "country_id", "active", "parent_id", "is_company", "company_id"}
 
 
 class ResPartner(models.Model):
@@ -117,16 +116,20 @@ class ResPartner(models.Model):
         others = self._billcraft_accounts()
         # Odoo allows a number only once for each contact, also if it is archived or belongs to another company.
         account = banks.sudo().with_context(active_test=False).search([("partner_id", "=", self.id), ("sanitized_account_number", "=", iban)]).sudo(False)
+        if account and not account.active:
+            # Somebody had a reason for this.
+            raise UserError(_("This bank account is archived in Odoo. Unarchive it there first if it is right."))
         if account and not account.filtered_domain(banks._check_company_domain(self.env.company)):
             raise UserError(_("Another company has this bank account of the supplier. Change it in Odoo."))
         first = min(others.mapped("sequence"), default=10)
         if account:
-            values = {"active": True}
+            values = {}
             if account != others[:1]:
                 values["sequence"] = first - 1
             if bic and not (account.bank_bic and vendors.same_bic(account.bank_bic, bic)):
                 values["bank_bic"] = bic
-            account.write(values)
+            if values:
+                account.write(values)
         else:
             # Odoo does not trust a new account until somebody with that right says so.
             banks.create({"partner_id": self.id, "account_number": iban, "bank_bic": bic or False, "sequence": first - 1})
@@ -146,13 +149,15 @@ class ResPartner(models.Model):
 
     def _billcraft_vendor_changed(self):
         """This never keeps anybody from saving."""
-        if not is_billcraft(self.env):
-            try:
-                self.env["billcraft.change"]._billcraft_note_vendors(self.commercial_partner_id | self)
-            except (AttributeError, KeyError, TypeError, ValueError):
-                _logger.warning("Could not note a change for BillCraft", exc_info=True)
+        try:
+            self.env["billcraft.change"]._billcraft_note_vendors(self.commercial_partner_id | self)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            _logger.warning("Could not note a change for BillCraft", exc_info=True)
 
     def write(self, vals):
+        if "company_id" in vals:
+            # The previous company can no longer use the contact.
+            self.sudo()._billcraft_vendor_changed()
         done = super().write(vals)
         if WATCHED & set(vals):
             self.sudo()._billcraft_vendor_changed()

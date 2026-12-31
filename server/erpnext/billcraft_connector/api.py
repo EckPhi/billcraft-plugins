@@ -333,14 +333,15 @@ def overview():
 @endpoint("POST")
 def read_vendors():
     data = body()
-    company = allowed_company(data.get("company"))
+    # Everybody can see a shared record, but this shows the bank accounts of all suppliers.
+    company = live_company(data.get("company"))
     return {"vendors": suppliers.read(company, data.get("ids"))}
 
 
 @endpoint("GET")
 def list_vendors():
     query = frappe.request.args
-    return suppliers.every(allowed_company(query.get("company")), query.get("cursor"))
+    return suppliers.every(live_company(query.get("company")), query.get("cursor"))
 
 
 @endpoint("POST")

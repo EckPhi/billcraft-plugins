@@ -370,7 +370,7 @@ class Transfer:
         third = self.call("POST", "/api/vendors", {"name": erp_server.new("Water"), "iban": other_iban})
         [loose] = [row for row in compared()["vendors"] if row["name"] == third["name"]]
         created = page("create_supplier", vendor=loose["id"], version=loose["version"])
-        check("supplier created in the ERP", (created["changed"], created["left"]), (False, []))
+        check("supplier created in the ERP", (created["changed"], created["left"]), (False, ["bank"]))
         soon("link of the new supplier", lambda: [row["condition"] for row in compared()["entries"] if row["vendor"] == loose["id"]], ["start"])
         single = page("state")["without"]["suppliers"][0]
         check("create in BillCraft", page("create_vendor", record=single["id"], version=single["version"]), {"changed": False})
