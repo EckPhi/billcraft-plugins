@@ -105,8 +105,8 @@ positive one.
   has the number. If someone clears the reference in the draft, updates from BillCraft leave it empty until another
   number is reviewed.
 - **Update Outstanding for Self** is enabled together with the reference. Without it, submitting the
-  credit note would reduce the open amount of the invoice at once. An accountant assigns it with
-  **Payment Reconciliation**, or disables the option before submitting. BillCraft then shows the credited
+  credit note would reduce the open amount of the invoice at once. A person assigns it on the
+  [BillCraft page](#assign-credit-notes) or with **Payment Reconciliation**, or disables the option before submitting. BillCraft then shows the credited
   amount on the invoice. An update from BillCraft keeps a disabled option.
 - A draft never changes between invoice and credit note. If the type was corrected in BillCraft, delete the draft in
   ERPNext before you send the document again.
@@ -259,6 +259,8 @@ The page **BillCraft** is beside **Purchase Invoice**: in the workspace **Payabl
   **Accept PDFs uploaded in the ERP** in BillCraft.
 - **Bank bookings to match:** outgoing bookings that no payment explains yet, with the open purchase invoices that may
   fit. See [Match bank bookings](#match-bank-bookings).
+- **Credit notes to assign:** posted credit notes with an open amount, and drafts from BillCraft. See
+  [Assign credit notes](#assign-credit-notes).
 - **Invoices to link:** invoices that BillCraft and ERPNext both have, but do not know of each other. See
   [Link existing invoices](#link-existing-invoices).
 - **The connection:** whether BillCraft is connected, its last contact, why it did not get the last
@@ -297,6 +299,30 @@ nothing, because the booking probably belongs to it. Nothing is booked until a p
   rights of the person, never with those of the service account.
 
 The page marks its payment entries in the field **Bank Transaction Matched on the BillCraft Page**, which `bench migrate` adds.
+
+### Assign credit notes
+
+The page lists the submitted credit notes that still have an open amount, with the open invoices of the supplier. It
+chooses an invoice in advance only if exactly one submitted invoice of the supplier has the number that the credit note
+names, and this invoice is still open. Drafts from BillCraft are listed too, but have to be submitted first. The connector
+never assigns a credit note by itself. A person enters how much each invoice gets, checks the result and selects **Assign**.
+
+- **What ERPNext books:** its own **Payment Reconciliation** creates one journal entry of the type **Debit Note** for each
+  invoice, with today's date. If the exchange rates differ, it also books
+  the difference, with the date from the **Accounts Settings**. All of them are booked in one step, so a failure leaves nothing behind.
+- **Several invoices and parts:** one credit note can go to several invoices, and one invoice can take several credit notes. The
+  rest of the credit note stays open.
+- **Refunds:** if the supplier pays the money back, leave the credit note open and match the bank booking in ERPNext. The page shows
+  incoming bookings that look like the refund, and then chooses nothing in advance.
+- **Undo:** cancels the journal entry, which opens the credit note and the invoice again. This also works for assignments
+  that somebody made with **Payment Reconciliation**.
+- **Update Outstanding for Self:** if this option is off, ERPNext takes a credit note off the invoice in **Return Against** as soon
+  as somebody submits it. The page says so on the draft, and lists the assignment afterwards. There is no journal entry, so
+  you undo it by canceling the credit note in ERPNext.
+- **Currencies:** the credit note and the invoice need the same currency and payable account. Assign others in ERPNext.
+- **Rights:** reading needs **Read** for Purchase Invoice. Assigning also needs **Write** for Payment Reconciliation, and **Create** and
+  **Submit** for Journal Entry. Undoing needs **Cancel** for Journal Entry. The page acts with the rights of the person, never
+  with those of the service account.
 
 ### Link existing invoices
 
@@ -380,7 +406,7 @@ routing above.
 
 - Several cost centers on one invoice, and other accounting dimensions
 - Invoices with a negative total. A document that credits an amount must be a credit note in BillCraft
-- Assigning a credit note to an invoice
+- Assigning a credit note to an invoice without a person
 - Attachments that another app keeps outside the site's own file storage
 
 Requests that Frappe rejects before it calls the app, such as invalid JSON, get Frappe's own error

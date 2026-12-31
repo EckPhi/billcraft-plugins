@@ -47,6 +47,19 @@ BANK = {"state": "on", "allowed": True, "undo": True, "more": False, "incomplete
         "bookings": [BOOKING, {**BOOKING, "id": "b2", "title": "Salary", "candidates": [], "chosen": []}],
         "matched": [{"id": "m1", "date": "2026-12-10", "at": None, "title": "Water", "amount": EUROS, "invoices": ["W-1"]}]}
 
+CANDIDATE = {"id": "i1", "number": "R-1", "date": "2026-12-01", "due": "2026-12-15", "open": {"amount": "20.10", "currency": "EUR"},
+             "obstacle": None, "named": True}
+NOTE = {"id": "n1", "vendor": "<b>Energy</b>", "number": "C-1", "date": "2026-12-02", "credited": "R-1", "named": "open", "at_once": None,
+        "total": EUROS, "open": {"amount": "30.0", "currency": "EUR"}, "refunds": [], "payments": [], "chosen": ["i1"], "hidden": 0,
+        "candidates": [CANDIDATE, {**CANDIDATE, "id": "i2", "number": "R-2", "named": False, "open": EUROS},
+                       {**CANDIDATE, "id": "i3", "number": "R-3", "named": False, "obstacle": "held"}]}
+CREDITS = {"state": "on", "allowed": True, "undo": True, "more": False, "incomplete": False, "more_assigned": False,
+           "notes": [NOTE], "drafts": [{**NOTE, "id": "n2", "vendor": "Water", "at_once": "R-9"}],
+           "assigned": [{"id": "a1", "date": "2026-12-10", "vendor": "Water", "amount": EUROS, "note": {"id": "n8", "number": "C-8"},
+                         "invoice": {"id": "i8", "number": "R-8"}},
+                        {"id": None, "date": "2026-12-09", "vendor": "Gas", "amount": EUROS, "note": {"id": "n7", "number": "C-7"},
+                         "invoice": {"id": "i7", "number": "R-7"}}]}
+
 TOTAL = {"amount": "120.10", "currency": "EUR"}
 OPEN = {"id": "d1", "version": "v1", "vendor": "<b>Energy</b>", "vendor_record": "7", "kind": "invoice", "invoice_number": "R-1",
         "invoice_date": "2026-12-01", "due_date": None, "total": {**TOTAL, "scale": 2}, "url": "https://bc.example.com/#/open/o/invoices/d1",
@@ -61,7 +74,7 @@ class SharedFileTests(unittest.TestCase):
     def test_both_modules_have_the_same_files(self):
         static = ODOO / "static/src/page"
         for one, other in ((ERPNEXT / "overview.py", ODOO / "overview.py"), (PAGE / "shared.js", static / "shared.js"),
-                           (ERPNEXT / "unlinked.py", ODOO / "unlinked.py"),
+                           (ERPNEXT / "unlinked.py", ODOO / "unlinked.py"), (ERPNEXT / "assignments.py", ODOO / "assignments.py"),
                            (PAGE / "billcraft.css", static / "billcraft.css")):
             self.assertEqual(one.read_bytes(), other.read_bytes(), one)
 
@@ -162,7 +175,7 @@ class UnlinkedTests(unittest.TestCase):
 class PageTests(unittest.TestCase):
     """Each test runs a script on the page. It returns what to compare."""
 
-    def run_page(self, script, state=STATE, bank=None, links=None):
+    def run_page(self, script, state=STATE, bank=None, links=None, credits=None):
         page = f"""<!doctype html><meta charset="utf-8"><style>{(PAGE / "billcraft.css").read_text()}</style><div id="root"></div>
 <pre id="result"></pre><script>{(PAGE / "shared.js").read_text()}</script><script>
 const state = {json.dumps(state).replace("<", chr(92) + "u003c")}, calls = [];
@@ -183,6 +196,14 @@ if (links) erp.links = {{ address: ({{ name }}) => "/invoice/" + name,
   load: async (company) => {{ calls.push(["links", company]); return structuredClone(links); }},
   search: async (...given) => {{ calls.push(["search", ...given]); links.due = false; return {{}}; }},
   link: async (...given) => {{ calls.push(["link", ...given]); return {{ changed: false }}; }} }};
+const credits = {json.dumps(credits).replace("<", chr(92) + "u003c")};
+if (credits) erp.credits = {{ address: (id) => "/record/" + id, booking: ({{ id }}) => "/booking/" + id, assignNote: "Books it.", undoNote: "Cancels it.",
+  load: async (...given) => {{ calls.push(["credits", ...given]); return structuredClone(credits); }},
+  prepare: async (company, note, shares) => {{ calls.push(["prepare", note, shares]); return {{ token: "t", vendor: "Energy", number: "C-1",
+    assigned: {{ amount: "25.15", currency: "EUR" }}, rest: {{ amount: "4.85", currency: "EUR" }},
+    invoices: [{{ id: "i1", number: "R-1", assigned: {{ amount: "20.10", currency: "EUR" }}, left: {{ amount: "0.00", currency: "EUR" }} }}] }}; }},
+  assign: async (...given) => {{ calls.push(["assign", ...given]); credits.notes = []; return {{}}; }},
+  undo: async (...given) => {{ calls.push(["undo", ...given]); credits.assigned = []; return {{}}; }} }};
 const root = document.getElementById("root"), $ = (query) => root.querySelector(query), $$ = (query) => [...root.querySelectorAll(query)];
 const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
 (async () => {{ {script} }})().catch((error) => ({{ error: String(error) }}))
@@ -525,6 +546,101 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
             return [text.includes("<b>PAY-1</b> has the same amount"), text.includes("Payment exists"), held, calls.filter(([name]) => name === "prepare")];
         """, bank=bank)
         self.assertEqual(found, [True, True, True, [["prepare", "b1", ["i2"]]]])
+
+    def test_a_credit_note_is_only_assigned_after_the_amounts_were_confirmed(self):
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            const click = async (key) => { const node = $(`[data-key="${key}"]`); node.focus(); node.click(); await wait(); };
+            const before = [$(".bc-credits .bc-count").textContent, $$(".bc-credits .bc-chip").map((node) => node.textContent), $$("b").length,
+                $(".bc-credits").textContent.includes("it reduces invoice R-9"), !!$('[data-key="credit/n2"]')];
+            await click("credit/n1");
+            const boxes = $$(".bc-credits input[type=checkbox]").map((node) => node.checked), first = $('[data-key="credit/n1/i1/amount"]').value;
+            await click("credit/n1/i2");
+            // 30 - 20.10, without the error of a binary number.
+            const rest = $('[data-key="credit/n1/i2/amount"]').value;
+            const type = (value) => { const node = $('[data-key="credit/n1/i2/amount"]'); node.value = value; node.dispatchEvent(new Event("input")); };
+            type(""); await click("credit/n1/check");
+            const empty = $(".bc-choice").textContent.includes("Enter an amount for each chosen invoice.");
+            type("5.05"); await click("credit/n1/check");
+            const plan = $(".bc-choice").textContent, focused = document.activeElement.dataset.key, early = calls.some(([name]) => name === "assign");
+            // A double click books once.
+            const button = $('[data-key="credit/n1/assign"]');
+            button.click(); button.click();
+            await wait();
+            page.close();
+            return { before, boxes, first, rest, empty, plan, focused, early, said: $("[role=status]").textContent, calls: calls.filter(([name]) => name !== "load") };
+        """, credits=CREDITS, bank=BANK)
+        self.assertEqual(found["before"], ["2", ["Suggestion", "Draft"], 0, True, False])
+        self.assertEqual((found["boxes"], found["first"], found["rest"], found["empty"]), ([True, False], "20.10", "9.90", True))
+        for text in ("€25.15 of this credit note goes to:", "R-1€20.10Settled in full", "€4.85 of the credit note stays open.", "Books it."):
+            self.assertIn(text, found["plan"])
+        self.assertEqual((found["focused"], found["early"], found["said"]), ("credit/n1/assign", False, "Energy, €25.15 was assigned."))
+        shares = [{"id": "i1", "amount": "20.10"}, {"id": "i2", "amount": "5.05"}]
+        self.assertEqual(found["calls"], [["bank", "a", 50], ["credits", "a", 50, 10], ["prepare", "n1", shares], ["assign", "a", "n1", shares, "t"],
+                                          ["credits", "a", 50, 10], ["bank", "a", 50]])
+
+    def test_a_refused_assignment_has_to_be_checked_again(self):
+        found = self.run_page("""
+            erp.credits.assign = async () => { throw new Error("It has changed."); };
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            for (const step of ["", "/check", "/assign"]) { $(`[data-key="credit/n1${step}"]`).click(); await wait(); }
+            const text = $(".bc-choice").textContent, again = !!$('[data-key="credit/n1/check"]');
+            $("select").value = "b"; $("select").dispatchEvent(new Event("change"));
+            const other = [$$(".bc-choice").length, $$(".bc-credits li, .bc-assigned li").length];
+            await wait();
+            page.close();
+            return [text.includes("It has changed."), again, other, $$(".bc-choice").length];
+        """, credits=CREDITS)
+        self.assertEqual(found, [True, True, [0, 0], 0])
+
+    def test_an_assignment_is_only_undone_after_a_question(self):
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            const text = $(".bc-assigned").textContent, buttons = $$(".bc-assigned button").length;
+            $('[data-key="assigned/a1"]').click(); await wait();
+            const asked = [$(".bc-assigned .bc-choice").textContent, document.activeElement.dataset.key, calls.some(([name]) => name === "undo")];
+            $('[data-key="assigned/a1/yes"]').click(); await wait();
+            page.close();
+            return [text.includes("To undo this, cancel the credit note there."), buttons, asked, calls.filter(([name]) => name === "undo"),
+                $(".bc-assigned").textContent, $("[role=status]").textContent];
+        """, credits=CREDITS)
+        self.assertEqual(found, [True, 1, ["Cancels it.Undo assignmentKeep assignment", "assigned/a1/no", False], [["undo", "a", "a1"]], "",
+                                 "The assignment of C-8 was undone."])
+
+    def test_credit_notes_without_rights_or_with_a_refund(self):
+        script = """
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            $('[data-key="credit/n1"]')?.click(); await wait();
+            const text = $(".bc-credits").textContent;
+            page.close();
+            return [$(".bc-credits .bc-chip")?.textContent, text.includes("You need more accounting rights"), $$(".bc-credits input").length,
+                !!$('[data-key="credit/n1/check"]'), $('[data-key="credit/n1/refund/r1"]')?.getAttribute("href"),
+                text.includes("Several invoices of this supplier have the number R-1.")];
+        """
+        self.assertEqual(self.run_page(script, credits={**CREDITS, "allowed": False}), ["Suggestion", True, 0, False, None, False])
+        self.assertEqual(self.run_page(script, credits={"state": "hidden"}), [None, False, 0, False, None, False])
+        refund = {"id": "r1", "date": "2026-12-11", "title": "Energy", "open": EUROS}
+        note = {**NOTE, "named": "several", "chosen": [], "refunds": [refund]}
+        self.assertEqual(self.run_page(script, credits={**CREDITS, "notes": [note]}), ["Refund?", False, 2, True, "/booking/r1", True])
+
+    def test_an_invoice_that_somebody_else_pays_is_no_longer_picked(self):
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh(); await wait();
+            $('[data-key="credit/n1"]').click(); $('[data-key="credit/n1/i2"]').click();
+            const amount = $('[data-key="credit/n1/i2/amount"]');
+            amount.value = "7"; amount.dispatchEvent(new Event("input"));
+            credits.notes[0].candidates.shift();
+            await page.refresh(); await wait();
+            $('[data-key="credit/n1/check"]').click(); await wait();
+            page.close();
+            return calls.filter(([name]) => name === "prepare");
+        """, credits=CREDITS)
+        self.assertEqual(found, [["prepare", "n1", [{"id": "i2", "amount": "7"}]]])
 
 
 if __name__ == "__main__":
