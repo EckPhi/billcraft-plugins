@@ -381,7 +381,11 @@ def test_paperless(session):
              for name in ("B%C3%BCro+%26+Co", "House+1")]
     add = {"request": f"POST {tags}", "headers": headers, "json": {"name": "House 1", "matching_algorithm": 0}}
     # Paperless lists the children of a tag too, so a reply can be long.
-    children = [{"id": 1000 + number, "name": "Child " * 40} for number in range(600)]
+    children = [{
+        "id": 1000 + number, "slug": f"child-{number}", "name": f"Child {number}", "color": "#a6cee3",
+        "text_color": "#000000", "match": "", "matching_algorithm": 0, "is_insensitive": True,
+        "is_inbox_tag": False, "document_count": 0, "owner": None, "user_can_change": True, "parent": 7,
+        "children": []} for number in range(600)]
     found = (200, {"results": [{"id": 7, "name": names[0], "children": children}]})
     unknown = (200, {"results": []})
 
@@ -403,11 +407,12 @@ def test_paperless(session):
                                   send_with("9", "7")],
                         status="failed", code="service_unavailable",
                         error="Paperless request failed with status 503: busy")
-    with session.tags("House 1", "House 2"):
+    houses = range(1, 6)
+    with session.tags(*(f"House {number}" for number in houses)):
         # Together, these replies are longer than what the basic fuel of the sandbox is enough for.
-        twice = [{**finds[1], "request": f"GET {tags}?name__iexact=House+{number}"} for number in (1, 2)]
-        session.deliver("tags with many children", fields, found, found, (200, '"task-6"'),
-                        requests=[*twice, send_with("7", "7")], status="completed", reference="task-6")
+        lookups = [{**finds[1], "request": f"GET {tags}?name__iexact=House+{number}"} for number in houses]
+        session.deliver("tags with many children", fields, *[found for _ in houses], (200, '"task-6"'),
+                        requests=[*lookups, send_with(*["7" for _ in houses])], status="completed", reference="task-6")
     many = [f"Tag {number:02}" for number in range(33)]
     with session.tags(*many):
         replies = [reply for number in range(32) for reply in (unknown, (201, {"id": number + 1}))]
