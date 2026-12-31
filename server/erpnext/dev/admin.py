@@ -1,5 +1,7 @@
 """Runs in the ERPNext container, as the administrator of the disposable site."""
 
+import base64
+import hashlib
 import json
 import os
 import sys
@@ -24,6 +26,7 @@ PERMISSIONS = {
     "Bank Transaction": ["read"],
     "Payment Entry": ["read"],
     "Payment Ledger Entry": ["read"],
+    "BillCraft Connection": ["read", "write"],
 }
 
 
@@ -183,6 +186,33 @@ def bank_undo(id):
     frappe.db.commit()
 
 
+def upload(company, file_name, content):
+    """Without an address, BillCraft fetches the file."""
+    from billcraft_connector import purchase_invoices, uploads
+
+    if not frappe.db.exists("BillCraft Routing", {"company": company}):
+        insert("BillCraft Routing", company=company, enabled=1)
+    content = base64.b64decode(content)
+    doc = insert("BillCraft Upload", company=company, file_name=file_name, status="Not Sent",
+                 sha256=hashlib.sha256(content).hexdigest())
+    purchase_invoices.store_file("BillCraft Upload", doc.name, doc.file_name, content, ignore_permissions=True)
+    uploads.send(doc, content)
+    frappe.db.commit()
+    return {"upload": doc.name}
+
+
+def upload_state(name):
+    doc = frappe.get_doc("BillCraft Upload", name)
+    return {"accepted": doc.status == "Accepted", "document": doc.document}
+
+
+def root():
+    """A connection that sees the transactions of all others."""
+    from frappe.database import get_db
+
+    return get_db(host="db", user="root", password="disposable", port=3306)
+
+
 def connect():
     os.chdir("/home/frappe/frappe-bench/sites")
     frappe.init(SITE)
@@ -193,7 +223,7 @@ def connect():
 if __name__ == "__main__":
     connect()
     action, *values = sys.argv[1:]
-    actions = [seed, post, edit, cancel, delete, rename_vendor, bank_payment, bank_undo]
+    actions = [seed, post, edit, cancel, delete, rename_vendor, bank_payment, bank_undo, upload, upload_state]
     result = {function.__name__: function for function in actions}[action](*values)
     if result:
         # The last line, because ERPNext prints while it sets up.

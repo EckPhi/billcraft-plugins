@@ -11,9 +11,13 @@ ROLE = "BillCraft Direct Bills"
 FROM_BILLCRAFT = object()
 
 
+def is_routed(company):
+    return bool(company and frappe.db.get_value(ROUTING, {"company": company, "enabled": 1}))
+
+
 def address_for(company):
-    """BillCraft's address if the company routes its invoices, or None."""
-    return company and frappe.db.get_value(ROUTING, {"company": company, "enabled": 1}, "address") or None
+    """BillCraft's address, or None if BillCraft fetches the uploads itself."""
+    return frappe.db.get_value(ROUTING, {"company": company, "enabled": 1}, "address") or None
 
 
 def before_insert(invoice, method=None):
@@ -30,13 +34,16 @@ def validate(invoice, method=None):
 def refuse_direct(invoice):
     if frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
         return
-    address = address_for(invoice.company)
-    if not address or allowed(invoice):
+    if not is_routed(invoice.company) or allowed(invoice):
         return
-    text = _("Supplier invoices of {0} go through BillCraft. Upload the PDF there, and the draft appears here after the review.")
+    address = address_for(invoice.company)
+    if address:
+        text = _("Supplier invoices of {0} go through BillCraft. Upload the PDF there, and the draft appears here after the review.")
+    else:
+        text = _("Supplier invoices of {0} go through BillCraft. Upload the PDF in the list of purchase invoices, and the draft appears here after the review.")
     text = text.format(frappe.bold(escape_html(invoice.company)))
     # Suppliers can create invoices from their orders in the portal. The address is not for them.
-    if frappe.db.get_value("User", frappe.session.user, "user_type") == "System User":
+    if address and frappe.db.get_value("User", frappe.session.user, "user_type") == "System User":
         text += f' <a href="{escape_html(inbox(address))}" target="_blank" rel="noopener">{_("Open BillCraft")}</a>'
     frappe.throw(text, title=_("Use BillCraft"))
 
@@ -79,7 +86,7 @@ def is_recurring(invoice):
 
 
 def inbox(address):
-    return address + "/#/inbox"
+    return address + "/#/inbox" if address else None
 
 
 def refuse_email_import():
@@ -111,7 +118,7 @@ def check_email_account(account, method=None):
 
 @frappe.whitelist()
 def routed_companies():
-    """What the forms need: the inbox of each company that routes its invoices, and whether the user is exempt."""
+    """What the forms need: the companies that route their invoices with their inbox, if it has an address, and whether the user is exempt."""
     companies = frappe.get_list("Company", pluck="name")
     rows = frappe.get_all(ROUTING, {"enabled": 1, "company": ["in", companies or [""]]}, ["company", "address"])
     return {"inboxes": {row.company: inbox(row.address) for row in rows}, "exempt": ROLE in frappe.get_roles()}

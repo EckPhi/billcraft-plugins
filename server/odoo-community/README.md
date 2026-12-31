@@ -4,7 +4,7 @@ This Odoo module serves the [ERP server protocol](../../docs/erp-server-protocol
 **Odoo Community** adapter uses. BillCraft can create and update draft vendor bills and credit notes, attach the original
 PDF, and read them, vendors and analytic accounts. It can also
 [send all vendor bills through BillCraft](#route-vendor-bills-through-billcraft) and
-[tell BillCraft what changed](#notify-billcraft-about-changes). The module cannot post a bill, register a payment or
+[tell BillCraft what changed](#live-connection). The module cannot post a bill, register a payment or
 create a bank account.
 
 Tested with Odoo Community `20.0-20261215`, PostgreSQL 16.16 and the modules that `account` installs. Other
@@ -34,7 +34,7 @@ Create an internal user for BillCraft:
 
 The group is enough for Odoo's `account` module. Another module can read its own records when a bill is
 created. If BillCraft then reports missing rights, give the account read access to those records. Odoo's
-own **Invoicing** group would also work, but lets the account post and pay bills.
+own **Invoicing** group adds them, but also lets the account post and pay bills. Never use it instead of the group above.
 
 An Odoo API key also opens Odoo's general external API with the rights of its user. There, the account can
 change any draft vendor bill or credit note in its companies, but it cannot post, schedule, cancel or reset a bill, move a
@@ -172,8 +172,12 @@ their own setting.
    credential. The address must use HTTPS. HTTP only works for a server on the same computer.
 3. Save, select **Check Connection**, and then turn the setting on.
 
-The Odoo server must be able to reach BillCraft, so this does not work with BillCraft's desktop app. To
-replace a credential, enter the new one and revoke the old one in BillCraft. BillCraft's portable backups contain
+The Odoo server must be able to reach BillCraft for this. If it cannot, for example because you use BillCraft's desktop
+app, leave the address and the credential empty. BillCraft then fetches the uploads through the
+[live connection](#live-connection) as soon as it runs. The person who uploaded a file gets a message with the result.
+Allow this first in BillCraft, on the page of the Odoo plugin, with **Accept PDFs uploaded in the ERP**.
+
+To replace a credential, enter the new one and revoke the old one in BillCraft. BillCraft's portable backups contain
 no credentials, so a restored server needs a new one.
 
 ### Uploads
@@ -230,7 +234,34 @@ exceptions. Code of other modules that runs with all rights is not restricted ei
 To connect one, upload its PDF to BillCraft and accept it there. Then select **Link to** next to the bill in
 BillCraft's ERP preview. This changes nothing in Odoo.
 
+## Live connection
+
+BillCraft keeps a request open to Odoo for each connected company, and Odoo answers it as soon as an invoice, a bank
+transaction or a payment changed. BillCraft then reads the change right away instead of with its next scheduled read.
+This needs no settings in Odoo beyond the **BillCraft Connector** group of the service account, and also works with BillCraft's desktop app, because Odoo never calls BillCraft.
+
+It needs version 0.4.0 of the plugin in BillCraft. BillCraft asks to approve its new requests once after the update.
+The plugin's page in BillCraft shows whether the connection works. **Accounting → Configuration → BillCraft Routing** shows the same in Odoo.
+
+- **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example
+  `proxy_read_timeout 60s;` in nginx, which is also its default. Odoo's own `limit_time_real` must also be longer. The default is 120 seconds.
+- **Workers:** a waiting request occupies one worker process, so only a third of them wait at the same time. With
+  `workers = 0`, it is a third of the threads, whose number is `ODOO_MAX_HTTP_THREADS`, by default twice the processor
+  cores plus one. The others ask every ten seconds instead, and so do all with one or two workers. The limit applies to
+  one database, so set a smaller number if several databases with BillCraft share the workers. To change the number, set the system parameter
+  `billcraft.waiting_requests`. `0` turns waiting off for all. No database transaction stays open meanwhile.
+- **Stored changes:** Odoo keeps the IDs of changed records until BillCraft has confirmed them. If BillCraft does not
+  ask for a week, or more than 10,000 changes are waiting, Odoo drops them. BillCraft reads everything again when it
+  returns.
+- **First connection:** BillCraft reads everything once more after five minutes, to find what was still being saved.
+- **Several BillCrafts:** only one can use the live connection of a company. Another one, for example a copy, shows this
+  and continues with its scheduled reads.
+
 ## Notify BillCraft about changes
+
+You only need this if the [live connection](#live-connection) does not work, for example because a proxy ends requests
+early. While the live connection works, Odoo sends no notifications.
+
 
 BillCraft reads vendor bills, bank transactions and payments at regular times. That can take an hour for recent
 months, and up to a week for old ones. With this optional setting, Odoo tells BillCraft what changed, and
@@ -255,8 +286,7 @@ above.
   notes and journal entries for a vendor bill. BillCraft ignores vendor bills and bank accounts that it does not
   use.
 - **Requirements:** a BillCraft version with the scope `notify`. An older one is reported as a problem, and
-  everything else works as before. Odoo must be able to reach BillCraft, so this does not work with BillCraft's
-  desktop app.
+  everything else works as before. Odoo must be able to reach BillCraft.
 
 ## Not supported
 
@@ -306,7 +336,8 @@ dev/stop.sh /tmp/odoo.json     # removes its containers, volumes and network
 ```
 
 `scripts/test-erp-transfer.py` sends invoices from BillCraft itself through the adapter to this ERP. It checks
-that a lost reply creates no second draft or file, and that BillCraft notices edits and posting. It needs the
+that a lost reply creates no second draft or file, that BillCraft notices edits and posting, and that changes and uploads
+arrive through the live connection. It needs the
 built packages and a BillCraft binary with the `package-test` feature:
 
 ```bash

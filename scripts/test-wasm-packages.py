@@ -54,11 +54,17 @@ class Service:
     def __init__(self):
         self.replies = []
         self.requests = []
+        # What BillCraft sends to these paths by itself, at any time. A 404 keeps it quiet for some minutes.
+        self.background = {}
         service = self
 
         class Handler(BaseHTTPRequestHandler):
             def handle_request(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path in service.background:
+                    service.background[self.path].append(json.loads(body))
+                    self.send_error(404)
+                    return
                 service.requests.append({
                     "request": f"{self.command} {self.path}", "headers": self.headers, "body": body})
                 # An unexpected request is reported by `take`.
@@ -571,6 +577,10 @@ def test_erp(session):
     session.call("PUT", "/api/erp-connection", {
         "revision": None, "package": session.entry_id, "origin": erp_origin(session.plugin), "company": "Company 1"})
     session.call("PUT", "/api/erp-connection/credential", {"revision": revision(), "credential": KEY})
+    # The live connection starts at once. test-erp-transfer.py uses it with a real ERP.
+    _method, path = paths["read_changes"].split()
+    changes = session.service.background.setdefault(path, [])
+    changes.clear()
     session.call("PUT", "/api/erp-connection/enabled", {
         "enabled": True, "revision": revision(), "package_revision": adapter["package_revision"]})
 
@@ -581,6 +591,12 @@ def test_erp(session):
         result = session.call("POST", "/api/erp-connection/test", {"revision": revision()})
         check(f"{what}: outcome", result["connection"]["last_test"]["outcome"], outcome)
         session.service.take(what, request("health", "?company=Company+1"))
+
+    deadline = time.monotonic() + 10
+    while not changes and time.monotonic() < deadline:
+        time.sleep(0.05)
+    check("live connection", [{**sent, "reader": bool(sent["reader"])} for sent in changes],
+          [{"company": "Company 1", "reader": True, "position": None, "wait": 25, "accepts": []}])
 
     record = {"id": "17", "label": "Example & Co", "detail": None, "url": None}
     resolve = request("resolve_vendor", json={"company": "Company 1", "kind": "vendor", "ids": ["17"]})

@@ -33,6 +33,7 @@ class BillcraftRouting(models.Model):
     notify_result = fields.Char(readonly=True, copy=False)
     notified_at = fields.Datetime("Last Notification", readonly=True, copy=False)
     notify_problem = fields.Char("Notification Problem", compute="_compute_notify_problem")
+    live_state = fields.Char("Live Connection", compute="_compute_live_state")
     address = fields.Char("BillCraft Address")
     # Only administrators can read this model. The other methods use sudo.
     credential = fields.Char(copy=False, groups="base.group_system")
@@ -80,6 +81,11 @@ class BillcraftRouting(models.Model):
         for routing in self:
             routing.notify_problem = routing.notify and self._billcraft_problem(routing.notify_result)
 
+    @api.depends("company_id")
+    def _compute_live_state(self):
+        for routing in self:
+            routing.live_state = self.env["billcraft.connection"]._billcraft_of(routing.company_id)._billcraft_describe()
+
     @api.model
     def _billcraft_problem(self, reason):
         """Why BillCraft refuses something, or False. For administrators."""
@@ -108,7 +114,9 @@ class BillcraftRouting(models.Model):
     @api.constrains("enabled", "notify", "address", "credential")
     def _check_enabled(self):
         for routing in self:
-            if (routing.enabled or routing.notify) and not (routing.address and routing.credential):
+            # Without both, BillCraft fetches the uploads itself.
+            if (routing.notify or routing.address or routing.credential) and not (
+                    routing.address and routing.credential):
                 raise ValidationError(self.env._("Enter the address of BillCraft and a credential."))
 
     def action_check(self):
@@ -143,6 +151,10 @@ class BillcraftRouting(models.Model):
 
     def _billcraft_refuse(self):
         """Refuses a new vendor bill, with a link to BillCraft."""
+        if not self.address:
+            raise UserError(self.env._(
+                "Vendor bills of %s go through BillCraft. Use the Upload button for the PDF, and the draft appears here "
+                "after the review.", self.company_id.name))
         message = self.env._(
             "Vendor bills of %s go through BillCraft. Upload the PDF there, and the draft appears here after the "
             "review.", self.company_id.name)

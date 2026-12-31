@@ -42,6 +42,8 @@ def main():
         "bank_payment_command": [*ADMIN, "bank_payment"],
         "bank_undo_command": [*ADMIN, "bank_undo"],
         "rename_vendor_command": [*ADMIN, "rename_vendor"],
+        "upload_command": [*ADMIN, "upload"],
+        "upload_state_command": [*ADMIN, "upload_state"],
     }
     for _ in range(60):
         try:

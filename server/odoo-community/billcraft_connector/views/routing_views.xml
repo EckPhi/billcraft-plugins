@@ -6,15 +6,16 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_check" type="object" string="Check Connection"/>
+                    <button name="action_check" type="object" string="Check Connection" invisible="not address"/>
                 </header>
                 <sheet>
                     <group>
                         <field name="company_id" readonly="id"/>
                         <field name="enabled"/>
                         <field name="notify"/>
-                        <field name="address" placeholder="https://billcraft.example.com" required="enabled or notify"/>
-                        <field name="credential" password="True" required="enabled or notify"/>
+                        <field name="address" placeholder="https://billcraft.example.com" required="notify or credential"/>
+                        <field name="credential" password="True" required="notify or address"/>
+                        <field name="live_state" invisible="not id"/>
                         <field name="notified_at" invisible="not notify"/>
                         <field name="notify_problem" invisible="not notify_problem" class="text-danger"/>
                     </group>
@@ -23,8 +24,12 @@
                         BillCraft, except for users in the group BillCraft Direct Bills.
                     </p>
                     <p class="text-muted">
-                        With notifications, BillCraft reads changed bills, bank transactions and payments right away
-                        instead of with its next scheduled read.
+                        Leave the address and the credential empty if BillCraft fetches the uploads itself, for example the
+                        desktop app.
+                    </p>
+                    <p class="text-muted">
+                        Notifications are only needed if BillCraft has no live connection to Odoo. BillCraft then reads
+                        changed bills, bank transactions and payments right away instead of with its next scheduled read.
                     </p>
                     <p class="text-muted">
                         Use an automation credential that belongs to this company's organization in BillCraft. It needs

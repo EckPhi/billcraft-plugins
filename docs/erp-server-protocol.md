@@ -173,10 +173,60 @@ exact amounts in invoice currency. Count only evidenced non-payment settlement
 in `credited`, such as an assigned credit note. Exclude settlement from the invoice content revision. Leave it
 out for a credit note.
 
+## Live connection
+
+BillCraft keeps one request to `changes` open for each company. The module answers it as soon as something changed.
+BillCraft opens it, so it also works where the ERP cannot reach BillCraft. All three endpoints need the same rights as
+creating and reading a draft, and a right that only the service account has. Otherwise, somebody who enters invoices
+could take changes away from BillCraft or answer for it.
+
+| Operation | Method | Request | Reply |
+| --- | --- | --- | --- |
+| `read_changes` | POST | `{"company", "reader", "position", "wait", "accepts"}` | `{"position", "reset", "bank_periods": [{"bank_account", "from", "through"}], "invoices": [<ID>], "requests": [{"id", "kind", "input"}]}` |
+| `read_upload` | GET | query `company`, `request` | the PDF as `application/pdf` |
+| `answer_requests` | POST | `{"company", "results": [{"request", "outcome", "document", "reason"}]}` | `{}` |
+
+**The list.** Store a change in the transaction that makes it, so a change that is rolled back is never sent. The rules
+for [change notifications](#change-notifications) say what a change contains.
+
+- Give a change its position when it is sent, not when it is stored. Otherwise a transaction that commits late can end
+  up behind a position that BillCraft has already confirmed, and is lost.
+- `position` in the request confirms everything up to it. Only then delete those changes. Send all later ones again,
+  because the last reply can have been lost.
+- Reply with `reset` and a new position if `position` is null or unknown, and drop the changes stored so far. BillCraft
+  then reads everything. Use a new random value in the position for each list, so that a restored database does not
+  accept a position from before.
+- Store changes from the first request on. Stop after a week without contact or with more than 10,000 changes, and
+  answer the next request with `reset`.
+- A transaction that began before the first request can still commit a change that is not stored. So answer with `reset`
+  once more some minutes after a list began.
+- Send at most 500 changes and 100 requests at once. BillCraft accepts 512 KiB.
+
+**Waiting.** Answer after `wait` seconds at the latest, and after no more than 25, with the same position if nothing
+changed.
+
+- Keep no transaction, lock or snapshot open in between.
+- Limit how many requests wait, for example to a third of the workers or threads, so that people always find a free worker or thread. If all places
+  are taken, answer at once. BillCraft then asks again after some seconds.
+- `reader` is a random ID of the BillCraft process. A new request of the same reader ends its older one, for example
+  after the connection broke. Refuse another reader with 409 until the first one has been silent for a minute.
+- While a reader is active, do not also send change notifications. If it stops, send them after all, and keep the
+  changes in the list.
+
+**Requests** are what people in the ERP ask BillCraft to do. Send only the kinds in `accepts`, and keep the others.
+
+- `id` is random and never used again, also after the database was restored. BillCraft carries out each ID once.
+- Keep a request until it has a result, and send it again after a `reset`.
+- `upload` has the `input` `{"file_name", "sha256"}`. BillCraft fetches the file with `read_upload`. Reply 409 if it is no
+  longer there, never 404.
+- `outcome` is `done`, `known`, `refused`, `not_allowed` or `unsupported`. For `known`, `reason` says where the invoice
+  is: `pending`, `accepted`, `ignored` or `deleted`. For `refused`, it is `rejected`, `missing` or `unavailable`. Show the
+  result to the person who asked. Ignore results of unknown requests, because BillCraft can repeat them.
+
 ## Change notifications
 
 Optionally, a module tells BillCraft that something changed, so that BillCraft does not wait for its next scheduled
-read. This is the only part of the protocol in which the ERP calls BillCraft, with a credential that has the scope
+read. They are not needed with a [live connection](#live-connection). This is the only part of the protocol in which the ERP calls BillCraft, with a credential that has the scope
 `notify`. The request is described in BillCraft's
 [financial contract](https://github.com/EckPhi/billcraft/blob/main/docs/financial-integrations.md).
 

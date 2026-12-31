@@ -1,15 +1,18 @@
 import base64
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 
-from werkzeug.exceptions import BadRequest, Forbidden, Unauthorized
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Unauthorized
 
 from odoo import http, release
 from odoo.http import request
 from odoo.tools.sql import escape_psql
 
 from .. import bank, draft, records
+from ..client import UPLOAD_REQUEST
+from ..models.billcraft_connection import MAX_WAIT, ROWS
 
 MAX_ORIGINAL = 25 * 1024 * 1024
 MAX_MATCHES = 50
@@ -72,6 +75,14 @@ def body():
     if "\\u0000" in json.dumps(data):
         raise BadRequest("The request contains a null character.")
     return data
+
+
+def codes(value, name, limit=20):
+    """A list of short words, such as the kinds of requests."""
+    if not isinstance(value, list) or len(value) > limit or not all(
+            isinstance(item, str) and re.fullmatch(r"[a-z_]{1,40}", item) for item in value):
+        raise BadRequest(f"{name} is invalid.")
+    return value
 
 
 def digest(*values):
@@ -231,6 +242,58 @@ class BillcraftController(http.Controller):
     def coverage(self, **_query):
         self._bank_window()
         return reply({"state": "unknown", "intervals": [], "source": None, "last_successful_at": None})
+
+    def _live_env(self, company):
+        env = env_for(company)
+        # People with rights for bills could otherwise take changes away from BillCraft, or answer for it.
+        if not env.user.has_group("billcraft_connector.group_connector"):
+            raise Forbidden("This account is not the one of BillCraft.")
+        # The same rights as for the drafts, because the list also contains uploaded bills.
+        for right in ("read", "create"):
+            env["account.move"].check_access(right)
+        return env
+
+    @route("changes", "POST")
+    def changes(self, **_query):
+        data = body()
+        env = self._live_env(data.get("company"))
+        reader, position, wait = data.get("reader"), data.get("position"), data.get("wait")
+        if not isinstance(reader, str) or not re.fullmatch(r"[\w-]{1,100}", reader, re.ASCII):
+            raise BadRequest("reader is invalid.")
+        if position is not None and (not isinstance(position, str) or len(position) > 100):
+            raise BadRequest("position is invalid.")
+        if type(wait) is not int or wait < 0:
+            raise BadRequest("wait is invalid.")
+        accepts = codes(data.get("accepts"), "accepts")
+        return reply(env["billcraft.connection"]._billcraft_read(
+            reader, position, min(wait, MAX_WAIT), accepts))
+
+    @route("results", "POST")
+    def results(self, **_query):
+        data = body()
+        env = self._live_env(data.get("company"))
+        results = data.get("results")
+        if not isinstance(results, list) or len(results) > ROWS:
+            raise BadRequest("results is invalid.")
+        for result in results:
+            if not isinstance(result, dict) or not isinstance(result.get("request"), str):
+                raise BadRequest("results is invalid.")
+            codes([result.get("outcome")], "outcome")
+            if not all(result.get(name) is None or isinstance(result[name], str) for name in ("document", "reason")):
+                raise BadRequest("results is invalid.")
+        env["billcraft.connection"]._billcraft_finish(results)
+        return reply({})
+
+    @route("upload", "GET")
+    def upload(self, **_query):
+        env = self._live_env(query("company"))
+        row = env["billcraft.change"].sudo().search(
+            [("company_id", "=", env.company.id), ("token", "=", query("request")), ("kind", "=", UPLOAD_REQUEST)])
+        content = row.upload_id.attachment_id.raw
+        if not content:
+            # Not a 404, because that would mean that this module is missing.
+            raise Conflict("The file is no longer there.")
+        return request.make_response(bytes(content), [("Content-Type", "application/pdf")])
 
     @route("records", "POST")
     def records(self, **_query):

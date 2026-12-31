@@ -11,7 +11,7 @@ import erpnext
 import frappe
 from werkzeug.wrappers import Response
 
-from billcraft_connector import bank, mapped_records, purchase_invoices
+from billcraft_connector import bank, client, live, mapped_records, purchase_invoices, uploads
 from billcraft_connector.errors import Refused
 
 LOG = "BillCraft Request"
@@ -30,6 +30,8 @@ def endpoint(method):
         @functools.wraps(action)
         def handle():
             status, reply = answer(action)
+            if isinstance(reply, Response):
+                return reply
             return Response(json.dumps(reply), status, mimetype="application/json")
 
         return handle
@@ -247,3 +249,70 @@ def confirmed_allocations():
 def coverage():
     bank_window()
     return {"state": "unknown", "intervals": [], "source": None, "last_successful_at": None}
+
+
+def codes(value, name, limit=20):
+    """A list of short words, such as the kinds of requests."""
+    if not isinstance(value, list) or len(value) > limit or not all(
+        isinstance(item, str) and re.fullmatch(r"[a-z_]{1,40}", item) for item in value
+    ):
+        raise Refused(400, f"{name} is invalid.")
+    return value
+
+
+def live_company(name):
+    company = allowed_company(name)
+    # The same rights as for the drafts, because the list also contains uploaded invoices.
+    for right in ("read", "create"):
+        frappe.has_permission(purchase_invoices.INVOICE, right, throw=True)
+    # People with these rights could otherwise take changes away from BillCraft, or answer for it.
+    frappe.has_permission(live.CONNECTION, "write", throw=True)
+    return company
+
+
+@endpoint("POST")
+def changes():
+    data = body()
+    company = live_company(data.get("company"))
+    reader, position, wait = data.get("reader"), data.get("position"), data.get("wait")
+    if not isinstance(reader, str) or not re.fullmatch(r"[\w-]{1,100}", reader, re.ASCII):
+        raise Refused(400, "reader is invalid.")
+    if position is not None and (not isinstance(position, str) or len(position) > 100):
+        raise Refused(400, "position is invalid.")
+    if type(wait) is not int or wait < 0:
+        raise Refused(400, "wait is invalid.")
+    accepted = codes(data.get("accepts"), "accepts")
+    return live.read(company, reader, position, min(wait, live.MAX_WAIT), accepted, uploads.describe)
+
+
+@endpoint("POST")
+def results():
+    data = body()
+    company = live_company(data.get("company"))
+    found = data.get("results")
+    if not isinstance(found, list) or len(found) > live.ROWS:
+        raise Refused(400, "results is invalid.")
+    for result in found:
+        if not isinstance(result, dict) or not isinstance(result.get("request"), str):
+            raise Refused(400, "results is invalid.")
+        codes([result.get("outcome")], "outcome")
+        if not all(result.get(name) is None or isinstance(result[name], str) for name in ("document", "reason")):
+            raise Refused(400, "results is invalid.")
+    live.finish(company, found, {client.UPLOAD_REQUEST: uploads.fetched})
+    return {}
+
+
+@endpoint("GET")
+def upload():
+    company = live_company(frappe.request.args.get("company"))
+    name = frappe.db.get_value(
+        live.CHANGE,
+        {"name": frappe.request.args.get("request") or "", "company": company, "kind": client.UPLOAD_REQUEST},
+        "reference",
+    )
+    content = name and frappe.db.exists(uploads.UPLOAD, name) and uploads.stored_content(
+        frappe.get_doc(uploads.UPLOAD, name))  # fmt: skip
+    if not content:
+        # Not a 404, because that would mean that this app is missing.
+        raise Refused(409, "The file is no longer there.")
+    return Response(content, 200, mimetype="application/pdf")

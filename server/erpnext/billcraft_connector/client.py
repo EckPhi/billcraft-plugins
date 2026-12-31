@@ -33,6 +33,10 @@ CREDENTIAL, PERMISSION, ADDRESS, TOO_LARGE, REJECTED = (
 )  # fmt: skip
 # This BillCraft is too old for change notifications.
 UNSUPPORTED = "unsupported"
+# The kind of request that asks BillCraft to fetch a file.
+UPLOAD_REQUEST = "upload"
+# What only a BillCraft that fetches the file itself reports.
+NOT_ALLOWED, MISSING = "not_allowed", "missing"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -100,6 +104,18 @@ def send(address, credential, content):
     return DUPLICATE, place(reply), document
 
 
+def result(answer):
+    """What `send` returns, for a file that BillCraft has fetched itself."""
+    outcome, reason, document = answer["outcome"], answer.get("reason"), (answer.get("document") or "")[:140] or None
+    if outcome == "done":
+        return ACCEPTED, None, document
+    if outcome == "known":
+        return DUPLICATE, reason if reason in (*KNOWN, DELETED) else None, document
+    if outcome == "refused":
+        return FAILED, {"rejected": REJECTED, "missing": MISSING}.get(reason, BUSY), None
+    return FAILED, NOT_ALLOWED if outcome == "not_allowed" else UNSUPPORTED, None
+
+
 def place(reply):
     """Where the invoice of a duplicate is, or None if BillCraft does not say it completely."""
     if reply.get("deleted") is True:
@@ -115,8 +131,8 @@ def check(address, credential):
     return None if status == 400 else failure(status)
 
 
-def combine(changes):
-    """What fits into one notification, and the keys of the changes that it covers.
+def combine(changes, limit=MAX_ITEMS):
+    """What fits into one message, and the keys of the changes that it covers.
 
     A change is a tuple: its key, the bank account with the booking date, and the invoice. Either the bank
     account or the invoice is None. BillCraft reads whole months, so one period for each month is enough.
@@ -129,7 +145,7 @@ def combine(changes):
             target, item, day = periods, (account, str(day)[:7]), str(day)
             first, last = periods.get(item, (day, day))
             value = min(first, day), max(last, day)
-        if item in target or len(target) < MAX_ITEMS:
+        if item in target or len(target) < limit:
             target[item] = value
             covered.append(key)
     return [

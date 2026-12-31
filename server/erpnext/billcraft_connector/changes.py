@@ -1,18 +1,18 @@
 """Tells BillCraft that something changed in ERPNext, so that it does not wait for its next scheduled read.
 
 A change is stored in the same transaction as what it describes, so a rolled back change is never reported.
-A background job sends it. BillCraft then reads the data itself through the endpoints of api.py.
+BillCraft either fetches it, see live.py, or a background job sends it. BillCraft then reads the data itself through the endpoints of api.py.
 """
 
 import frappe
 from frappe.utils import add_to_date, get_datetime, now, now_datetime
 
-from billcraft_connector import bank, client, mapped_records
+from billcraft_connector import bank, client, live, mapped_records
 from billcraft_connector.routing import FROM_BILLCRAFT, ROUTING
 
-CHANGE = "BillCraft Change"
+CHANGE = live.CHANGE
 # After this many failures, BillCraft's own scheduled read finds the change.
-ATTEMPTS = 5
+ATTEMPTS = live.ATTEMPTS
 # The scheduler tries again every five minutes. Until then, a new change does not cause another attempt.
 PAUSE = 4
 ROWS = 1000
@@ -20,7 +20,8 @@ ROWS = 1000
 
 def record(company, *, booking=None, invoice=None):
     """Note a bank booking or an invoice of the company, if it reports its changes."""
-    if not frappe.db.get_value(ROUTING, {"company": company, "notify": 1}):
+    notify = frappe.db.get_value(ROUTING, {"company": company, "notify": 1})
+    if not notify and not live.follows(company):
         return
     values = {"company": company, "account": None, "booking_date": None, "invoice": None}
     if booking:
@@ -31,7 +32,8 @@ def record(company, *, booking=None, invoice=None):
         values["invoice"] = invoice
     # Always a new row. Updating a shared one would make simultaneous bookings wait for each other.
     frappe.get_doc({"doctype": CHANGE, **values}).db_insert()
-    announce(company)
+    if notify:
+        announce(company)
 
 
 def announce(company):
@@ -66,7 +68,8 @@ def wake(company):
 
 def deliver_waiting():
     """The scheduler sends what is left, for example after a failure."""
-    for company in set(frappe.get_all(CHANGE, pluck="company")):
+    live.tidy()
+    for company in set(frappe.get_all(CHANGE, {"kind": ["is", "not set"]}, pluck="company")):
         wake(company)
 
 
@@ -75,9 +78,15 @@ def deliver(company):
         # Start a new transaction, to see the latest changes and settings.
         frappe.db.commit()
         settings = frappe.db.exists(ROUTING, {"company": company, "notify": 1})
+        if live.is_active(company):
+            # BillCraft fetches the changes itself.
+            return
+        # BillCraft can still come back for them.
+        kept = live.follows(company)
         if not settings:
-            remove({"company": company})
-            frappe.db.commit()
+            if not kept:
+                live.remove({"company": company, "kind": ["is", "not set"]})
+                frappe.db.commit()
             return
         settings = frappe.get_doc(ROUTING, settings)
         if settings.notify_result in client.TEMPORARY and get_datetime(settings.notified_at) > add_to_date(
@@ -85,7 +94,7 @@ def deliver(company):
         ):
             return
         rows = frappe.get_all(
-            CHANGE, {"company": company}, ["name", "account", "booking_date", "invoice"],
+            CHANGE, {"company": company, "kind": ["is", "not set"], "attempts": ["<", ATTEMPTS]}, ["name", "account", "booking_date", "invoice", "attempts"],
             order_by="creation, name", limit_page_length=ROWS,
         )  # fmt: skip
         if not rows:
@@ -103,24 +112,23 @@ def deliver(company):
         if frappe.db.get_value(ROUTING, settings.name, "modified", for_update=True) != settings.modified:
             # An administrator has changed the settings meanwhile. This result says nothing about the new ones.
             continue
-        change = frappe.qb.DocType(CHANGE)
         if reason in client.TEMPORARY:
-            frappe.qb.update(change).set(change.attempts, change.attempts + 1).where(change.name.isin(covered)).run()
-            remove({"company": company, "attempts": [">=", ATTEMPTS]})
+            attempts = {row.name: row.attempts + 1 for row in rows}
+            for name in covered:
+                live.update([name], attempts=attempts[name])
+            if not kept:
+                live.remove({"company": company, "attempts": [">=", ATTEMPTS]})
+        elif kept:
+            # Sent, but maybe to another BillCraft than the one that reads the list.
+            live.update(covered, attempts=ATTEMPTS)
         else:
             # Another attempt cannot help until an administrator changes the settings.
-            remove({"name": ["in", covered]})
+            live.delete(covered)
         frappe.db.set_value(
             ROUTING, settings.name, {"notify_result": reason or "", "notified_at": now()}, update_modified=False)
         frappe.db.commit()
         if reason:
             return
-
-
-def remove(filters):
-    """Delete rows by name. Any other condition would also lock the gaps where bookings add their rows."""
-    if names := frappe.get_all(CHANGE, filters, pluck="name"):
-        frappe.db.delete(CHANGE, {"name": ["in", names]})
 
 
 # Events
