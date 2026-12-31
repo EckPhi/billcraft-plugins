@@ -16,7 +16,8 @@
 .billcraft-page :is(a, button, select, label):is(:focus-visible, :has(input:focus-visible)) { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 6px; }
 .billcraft-page .bc-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.billcraft-page .bc-top { display: grid; gap: 8px; margin-bottom: 16px; }
+.billcraft-page .bc-top, .billcraft-page .bc-notes { display: grid; gap: 8px; margin-bottom: 8px; }
+.billcraft-page .bc-notes { margin-bottom: 16px; }
 .billcraft-page .bc-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
 .billcraft-page .bc-state { font-weight: 600; font-size: 15px; }
 .billcraft-page .bc-state::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-inline-end: 8px; border-radius: 50%; background: var(--bc-tone); }
