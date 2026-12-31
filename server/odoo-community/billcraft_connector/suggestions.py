@@ -27,8 +27,8 @@ def pattern(number):
     joined = "".join(parts)
     if len(joined) < MIN_NUMBER or not any(char.isdigit() for char in joined) or YEAR.fullmatch(joined):
         return None
-    # "R-1000" is not the invoice in "R-1000-2".
-    found = re.compile(r"(?<![^\W_])" + r"[\W_]*".join(map(re.escape, parts)) + r"(?![^\W_]|[-/._][0-9])", re.IGNORECASE)
+    # "R-1000" is not the invoice in "R-1000-2", but "1000/1001" names two.
+    found = re.compile(r"(?<![^\W_])" + r"[\W_]*".join(map(re.escape, parts)) + r"(?![^\W_]|[-/._][0-9]{1,3}(?![^\W_]))", re.IGNORECASE)
     return joined.lower(), found
 
 
@@ -36,8 +36,12 @@ def plain_text(value):
     return re.sub(r"[\W_]+", "", value).lower()
 
 
-def named_in(text, plain, patterns):
-    return any(joined in plain and found.search(text) for joined, found in patterns)
+def named_in(text, plain, dates, patterns):
+    """Whether one of the numbers is in the text, and not only as a part of a date."""
+    return any(
+        not any(start <= match.start() and match.end() <= end and match.end() - match.start() < end - start for start, end in dates)
+        for joined, found in patterns if joined in plain for match in found.finditer(text)
+    )  # fmt: skip
 
 
 def plain_iban(value):
@@ -81,14 +85,14 @@ class Invoices:
         """
         iban, name = plain_iban(booking["iban"]), plain_name(booking["counterparty"])
         owners = self.owners.get(iban, set())
-        text = DATE.sub(" ", booking["text"])
-        plain = plain_text(text)
+        text = booking["text"]
+        plain, dates = plain_text(text), [date.span() for date in DATE.finditer(text)]
         found = []
         for row in self.rows:
             reasons = []
-            if named_in(text, plain, row["numbers"]):
+            if named_in(text, plain, dates, row["numbers"]):
                 reasons.append("number")
-            if named_in(text, plain, row["references"]):
+            if named_in(text, plain, dates, row["references"]):
                 reasons.append("reference")
             named = bool(reasons)
             if iban and row["vendor"] in owners:
