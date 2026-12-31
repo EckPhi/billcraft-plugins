@@ -50,9 +50,10 @@ def seed():
         )
     )
     frappe.db.set_single_value("System Settings", "setup_complete", 1)
-    if year != FIXTURE_YEAR:
-        dates = {"year_start_date": f"{FIXTURE_YEAR}-01-01", "year_end_date": f"{FIXTURE_YEAR}-12-31"}
-        insert("Fiscal Year", year=str(FIXTURE_YEAR), **dates)
+    # The tests can run into the next year, and some of them date a document yesterday.
+    for other in sorted({FIXTURE_YEAR, year - 1, year + 1} - {year}):
+        dates = {"year_start_date": f"{other}-01-01", "year_end_date": f"{other}-12-31"}
+        insert("Fiscal Year", year=str(other), **dates)
     insert("Company", company_name=OTHER_COMPANY, abbr="OT", country="Austria", default_currency="EUR")
     for company in (COMPANY, OTHER_COMPANY):
         accounts = {"company": company, "is_group": 0}
