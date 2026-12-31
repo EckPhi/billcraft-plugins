@@ -3,7 +3,7 @@ import { _t } from "@web/core/l10n/translation";
 import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
 import { user, userBus } from "@web/core/user";
-import { useBus } from "@web/core/utils/hooks";
+import { useBus, useService } from "@web/core/utils/hooks";
 import { Layout } from "@web/search/layout";
 
 /** The part of the BillCraft page that belongs to Odoo. The rest is in shared.js. */
@@ -13,6 +13,7 @@ export class BillcraftPage extends Component {
     root = signal.ref();
 
     setup() {
+        this.action = useService("action");
         onMounted(() => {
             this.page = window.billcraftPage.mount(this.root(), {
                 erp: "Odoo",
@@ -23,6 +24,19 @@ export class BillcraftPage extends Component {
                 upload: (company, file) => this.upload(company, file),
                 retry: (id) => this.call("retry", { upload_id: Number(id) }),
                 uploadLink: (id) => `/odoo/billcraft.upload/${id}`,
+                bank: {
+                    load: (company, limit) => this.call("bank", { company_id: Number(company), limit }),
+                    prepare: (company, booking, invoices) =>
+                        this.call("bank/prepare", { company_id: Number(company), booking, invoices }),
+                    match: (company, booking, invoices, token) =>
+                        this.call("bank/match", { company_id: Number(company), booking, invoices, token }),
+                    undo: (company, match) => this.call("bank/undo", { company_id: Number(company), match }),
+                    openScreen: async (company, booking) =>
+                        this.action.doAction(await this.call("bank/screen", { company_id: Number(company), booking })),
+                    link: ({ entry }) => `/odoo/account.move/${entry}`,
+                    matchNote: _t("Odoo reconciles the booking of %s with these bills."),
+                    undoNote: _t("Odoo undoes all matches of this booking. The booking and the bills are open again."),
+                },
             });
             this.page.refresh();
         });

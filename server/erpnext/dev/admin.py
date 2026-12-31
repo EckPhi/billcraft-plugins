@@ -162,27 +162,27 @@ def create_bank_account(company, name, currency="EUR"):
 
 
 def bank_payment(id, date):
-    from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+    """Match a booking on the BillCraft page."""
+    from billcraft_connector import bank_matching
 
     invoice = frappe.get_doc("Purchase Invoice", {"billcraft_id": id})
     account = create_bank_account(invoice.company, f"BillCraft Test Bank {id[:12]}")
-    payment = get_payment_entry("Purchase Invoice", invoice.name, bank_account=account.account)
-    payment.reference_no = f"BillCraft {id}"
-    payment.reference_date = date
-    payment.insert().submit()
     booking = insert("Bank Transaction", bank_account=account.name, date=date, currency=invoice.currency,
-                     withdrawal=invoice.outstanding_amount or payment.paid_amount, description="BillCraft test payment")
+                     withdrawal=invoice.outstanding_amount, description="BillCraft test payment")
     booking.submit()
-    booking.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name,
-                                       "allocated_amount": 0})
-    booking.save()
+    # Each request of the page is a transaction of its own.
+    frappe.db.commit()
+    plan = bank_matching.prepare(invoice.company, booking.name, [invoice.name])
+    bank_matching.match(invoice.company, booking.name, [invoice.name], plan["token"])
     frappe.db.commit()
     return {"account": account.billcraft_id, "booking": booking.billcraft_id}
 
 
 def bank_undo(id):
-    booking = frappe.get_doc("Bank Transaction", {"billcraft_id": id})
-    booking.remove_payment_entries()
+    from billcraft_connector import bank_matching
+
+    booking = frappe.db.get_value("Bank Transaction", {"billcraft_id": id}, ["name", "company"], as_dict=True)
+    bank_matching.undo(booking.company, frappe.db.get_value("Payment Entry", {"billcraft_booking": booking.name}))
     frappe.db.commit()
 
 

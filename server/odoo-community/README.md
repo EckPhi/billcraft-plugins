@@ -144,8 +144,9 @@ omitted if a journal entry or an early payment discount reduces the bill.
 
 ### Matching in Odoo Community
 
-Odoo Community 20.0 has no screen for matching bank statement lines, but an
-accountant can match a booking with a bill without another module:
+Odoo Community 20.0 has no screen for matching bank statement lines. The
+[BillCraft page](#match-bank-bookings) has one for vendor bills. An accountant can
+also match a booking with a bill without it:
 
 1. Open the journal entry of the booking and reset it to draft.
 2. On the line with the suspense account, choose the payable account of the
@@ -244,6 +245,8 @@ BillCraft's ERP preview. This changes nothing in Odoo.
 - **Uploads:** people who can create vendor bills send PDFs to BillCraft's inbox, and see the results of the last ten. This
   needs [routing](#route-vendor-bills-through-billcraft) or, without it, the [live connection](#live-connection) with
   **Accept PDFs uploaded in the ERP** in BillCraft.
+- **Bank bookings to match:** outgoing bookings that are not reconciled yet, with the open vendor bills that may fit.
+  See [Match bank bookings](#match-bank-bookings).
 - **The connection:** whether BillCraft is connected, its last contact, why it did not get the last
   [change notification](#notify-billcraft-about-changes), and what is not set up yet.
 
@@ -253,6 +256,29 @@ Odoo deletes it after a week without contact, or if BillCraft turns it off.
 
 The page is for people with the invoicing or read-only rights of accounting. It follows the companies that are active in
 the company menu.
+
+### Match bank bookings
+
+The page lists the outgoing bookings of the company's bank journals that are not reconciled. For each one it suggests
+open vendor bills, and says why: the bill's number is in the text, the IBAN or the name is the vendor's, or the amount is
+the same. It only chooses a bill in advance if at least two of these fit, and no other bill fits equally well. If a payment
+in Odoo has the same amount and no bank booking yet, the page names it and chooses nothing, because the booking probably
+belongs to it. Nothing is booked until a person has checked the amounts and selected **Match**.
+
+- **What Odoo books:** the booking's journal entry moves from the suspense account to the payable account, and Odoo
+  reconciles it with the bill. There is no separate payment, and a failure changes nothing. BillCraft reads the new
+  payment status with the next change, without further steps.
+- **Several bills:** one booking can pay several bills of one vendor. If it does not cover all of them, the bills that are
+  due first are paid first, and the last one stays partly open.
+- **More than the bills:** the rest of the booking stays open on the suspense account. The page books no advances, fees or
+  write-offs.
+- **Undo:** Odoo resets all matches of the booking, also those that somebody made elsewhere. Only bookings that were
+  matched on this page are listed there.
+- **Currencies:** the booking and the bill need the same currency. The page shows other bookings, but you match them in Odoo.
+- **Rights:** matching and undoing need at least the group **Basic** of accounting. Invoicing rights alone are not enough. The page acts with the rights of the person, never
+  with those of the service account.
+- **With `om_account_reconcile`:** if this module of Odoo Mates is installed, the button **Match in Odoo** opens its screen for
+  the booking instead. The connector does not depend on it.
 
 ## Live connection
 
