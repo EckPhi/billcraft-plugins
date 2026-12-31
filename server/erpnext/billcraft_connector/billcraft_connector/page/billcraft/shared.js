@@ -24,7 +24,8 @@
 	/**
 	 * Shows the page in `root`. The ERP's part has:
 	 *   erp: its name, locale: such as "de-AT", _t: translates a text,
-	 *   load(company), upload(company, file), retry(id): call the server, and throw an error with a text for people,
+	 *   load(company), upload(company, file), retry(id): call the server, and throw an error with a text for people.
+	 *   It has `refused` if the person has no access.
 	 *   uploadLink(id): the address of an upload.
 	 * Returns the functions `show(company)`, `refresh()` and `close()`. Nothing is loaded before the first call.
 	 */
@@ -34,12 +35,14 @@
 		let company = null, data = null, problem = null, turn = 0, timer = null, tries = 0, closed = false, busy = false;
 		// Files that the ERP does not have yet, or has refused.
 		let sending = [];
+		// Why an upload could not be sent again.
+		const refusals = new Map();
 		const open = new Set();
 		const drawn = new Map();
 
 		const live = element("div", { class: "bc-hidden", role: "status" });
-		const parts = Object.fromEntries(["top", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
-		const page = element("div", { class: "billcraft-page" }, live, parts.top,
+		const parts = Object.fromEntries(["top", "notes", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
+		const page = element("div", { class: "billcraft-page" }, live, parts.top, parts.notes,
 			element("div", { class: "bc-columns" }, parts.work, element("div", { class: "bc-side" }, parts.upload, parts.recent)));
 		root.replaceChildren(page);
 
@@ -108,33 +111,37 @@
 
 		function top() {
 			const { connection, companies, inbox, overview } = data;
-			const [text, tone] = {
+			const [text, tone] = !connection ? [problem ? "" : _t("Loading…"), "plain"] : {
 				active: [_t("Connected to BillCraft"), "good"],
 				away: [_t("BillCraft is not connected right now"), "warn"],
 				never: [_t("BillCraft has not connected yet"), "warn"],
 			}[connection.state];
-			const notes = [];
-			if (connection.state === "never") {
-				notes.push(note(_t("An administrator can turn on the plugin for %s in BillCraft, under Settings, Plugins.", erp)));
-			} else if (connection.state === "away") {
-				notes.push(note(_t("Last contact: %s", time(connection.seen))));
-			}
-			// Over the live connection, BillCraft hears about changes anyway.
-			if (connection.problem && connection.state !== "active") {
-				notes.push(note(_t("BillCraft did not get the last change notification. %s", problemText(connection.problem)), "bad"));
-			}
 			const choice = companies.length > 1 && element("label", { class: "bc-company" }, element("span", {}, _t("Company")),
 				element("select", { "data-key": "company", onchange: (event) => show(event.target.value) },
 					companies.map(({ id, name }) => element("option", { value: id, selected: id === data.company }, name))));
-			const address = inbox || overview.sections.find((section) => section.id === "inbox")?.url;
+			const address = inbox || overview?.sections.find((section) => section.id === "inbox")?.url;
 			return [
 				problem && note(problem, "bad", " ", element("button", { type: "button", class: "bc-link", "data-key": "again", onclick: () => refresh() }, _t("Try again"))),
 				element("div", { class: "bc-bar" },
-					element("p", { class: `bc-state bc-${tone}` }, text),
+					text && element("p", { class: `bc-state bc-${tone}` }, text),
 					element("div", { class: "bc-actions" }, choice || null,
 						address ? outside(address, _t("Open BillCraft"), { class: "bc-button", "data-key": "open" }) : null)),
-				...notes,
 			];
+		}
+
+		function notes() {
+			const { connection } = data;
+			const found = [];
+			if (connection.state === "never") {
+				found.push(note(_t("An administrator can turn on the plugin for %s in BillCraft, under Settings, Plugins.", erp)));
+			} else {
+				found.push(note(_t("Last contact: %s", time(connection.seen))));
+			}
+			// Over the live connection, BillCraft hears about changes anyway.
+			if (connection.problem && connection.state !== "active") {
+				found.push(note(_t("BillCraft did not get the last change notification. %s", problemText(connection.problem)), "bad"));
+			}
+			return found;
 		}
 
 		function entry(section, item) {
@@ -223,7 +230,7 @@
 						element("span", { class: "bc-main" },
 							file.local ? element("span", { class: "bc-title" }, file.file_name)
 								: element("a", { class: "bc-title", href: uploadLink(file.id), "data-key": `upload/${file.id}` }, file.file_name),
-							element("span", { class: "bc-detail" }, file.text || "")),
+							element("span", { class: "bc-detail" }, (file.state === "failed" && refusals.get(file.id)) || file.text || "")),
 						element("span", { class: "bc-end" }, file.at && element("span", { class: "bc-detail" }, time(file.at))),
 						chip(uploadTexts(file.state))),
 					file.state === "refused" && element("button", {
@@ -231,7 +238,7 @@
 						onclick: () => { sending = sending.filter((other) => other.id !== file.id); draw(); },
 					}, _t("Dismiss")),
 					file.state === "failed" && data.uploads.allowed && element("button", {
-						type: "button", class: "bc-link", "data-key": `retry/${file.id}`, disabled: busy, "aria-label": `${_t("Try again")}: ${file.file_name}`,
+						type: "button", class: "bc-link", "data-key": `retry/${file.id}`, "aria-disabled": busy && "true", "aria-label": `${_t("Try again")}: ${file.file_name}`,
 						onclick: () => again(file),
 					}, _t("Try again"))))))];
 		}
@@ -241,7 +248,7 @@
 		/** Replaces the parts that changed. The focus stays where it was. */
 		function draw() {
 			if (closed) return;
-			if (!data?.company) {
+			if (!data?.company && !data?.companies?.length) {
 				drawn.clear();
 				for (const part of Object.values(parts)) part.replaceChildren();
 				parts.top.append(problem
@@ -250,28 +257,35 @@
 				return;
 			}
 			const contents = {
-				top: [problem, data.connection, data.companies, data.company, data.inbox, data.overview.sections.map(({ url }) => url)],
-				work: [data.overview, data.connection.state, data.company, [...open]],
-				upload: [data.uploads.allowed, data.uploads.possible, data.connection.state, data.inbox, data.company],
-				recent: [sending, data.uploads, busy, data.company],
+				top: [problem, data.connection?.state, data.companies, data.company, data.inbox, data.overview?.sections.map(({ url }) => url)],
+				...(data.connection && {
+					notes: [data.connection],
+					work: [data.overview, data.connection.state, data.company, [...open]],
+					upload: [data.uploads.allowed, data.uploads.possible, data.connection.state, data.inbox, data.company],
+					recent: [sending, data.uploads, busy, [...refusals]],
+				}),
 			};
-			for (const [name, build] of Object.entries({ top, work, upload: uploadPart, recent })) {
-				const content = JSON.stringify(contents[name]);
+			for (const [name, build] of Object.entries({ top, notes, work, upload: uploadPart, recent })) {
+				// Until the data of another company is there, only the company can be chosen.
+				const content = JSON.stringify(contents[name] || null);
 				if (drawn.get(name) === content) continue;
 				drawn.set(name, content);
 				const key = parts[name].contains(document.activeElement) && document.activeElement.dataset.key;
-				parts[name].replaceChildren(...build().filter(Boolean));
-				if (key) [...parts[name].querySelectorAll("[data-key]")].find((node) => node.dataset.key === key)?.focus({ preventScroll: true });
+				parts[name].replaceChildren(...(contents[name] ? build().filter(Boolean) : []));
+				if (!key) continue;
+				const nodes = [...parts[name].querySelectorAll("[data-key]")];
+				(nodes.find((node) => node.dataset.key === key) || nodes[0] || page.querySelector("[data-key]"))?.focus({ preventScroll: true });
 			}
 		}
 
 		async function refresh() {
 			const own = ++turn;
 			clearTimeout(timer);
-			let found = null, failure = null;
+			let found = null, failure = null, refused = false;
 			try {
 				found = await load(company);
 			} catch (error) {
+				refused = error.refused;
 				failure = error.message || _t("The connection to %s was interrupted.", erp);
 			}
 			if (closed || own !== turn) return;
@@ -279,6 +293,9 @@
 			if (found) {
 				data = found;
 				company = found.company;
+			} else if (refused) {
+				// Nothing of this company may stay, and the next try starts with one that the person can use.
+				data = company = null;
 			}
 			draw();
 			plan();
@@ -296,9 +313,13 @@
 		document.addEventListener("visibilitychange", visible);
 
 		function show(chosen) {
+			// Nothing of the old company may stay, because a file could end up there.
+			if (data && String(chosen) !== data.company) data = chosen && { companies: data.companies, company: chosen };
 			company = chosen;
+			problem = null;
 			tries = 0;
 			open.clear();
+			draw();
 			return refresh();
 		}
 
@@ -334,13 +355,17 @@
 		}
 
 		async function again(file) {
+			if (busy) return;
 			busy = true;
+			refusals.delete(file.id);
 			draw();
 			try {
 				const result = await retry(file.id);
 				live.textContent = `${file.file_name}: ${uploadTexts(result.state)[0]}. ${result.text || ""}`;
 			} catch (error) {
-				live.textContent = error.message || _t("The connection to %s was interrupted.", erp);
+				const reason = error.message || _t("The connection to %s was interrupted.", erp);
+				refusals.set(file.id, reason);
+				live.textContent = `${file.file_name}: ${reason}`;
 			}
 			busy = false;
 			tries = 0;

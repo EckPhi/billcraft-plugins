@@ -75,8 +75,8 @@ class BillcraftConnection(models.Model):
         return kind in (self.accepts or "").split()
 
     def _billcraft_takes_uploads(self):
-        """Whether a BillCraft fetches uploads, also if it is not connected right now."""
-        return bool(self.epoch) and self._billcraft_accepts(client.UPLOAD_REQUEST)
+        """Whether a BillCraft fetches uploads. It can be away, because files also wait after its list has ended."""
+        return self._billcraft_accepts(client.UPLOAD_REQUEST)
 
     @api.model
     def _billcraft_store_overview(self, reader, found):

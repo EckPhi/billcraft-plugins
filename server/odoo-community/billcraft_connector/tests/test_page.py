@@ -105,6 +105,19 @@ class TestPage(AccountTestInvoicingCommon, HttpCase):
         found = self.call("state")
         self.assertEqual((found["connection"]["state"], found["overview"]["state"]), ("away", "unknown"))
 
+    def test_files_also_wait_for_a_billcraft_that_was_away_for_long(self):
+        self.poll(None, accepts=["upload"])
+        self.connection.seen = time.time() - live.MAX_AGE - 1
+        self.env["billcraft.connection"]._billcraft_tidy()
+        self.assertTrue(self.call("state")["uploads"]["possible"])
+        sent = self.upload(b"%PDF-1.7 a")
+        self.assertIn("not connected right now", sent["text"])
+        self.assertEqual(self.call("retry", upload_id=int(sent["id"]))["state"], "waiting")
+        position = self.poll(None, accepts=["upload"])["position"]
+        [request] = self.poll(position, accepts=["upload"])["requests"]
+        self.answer(request, "done", "doc", None)
+        self.assertEqual(self.call("state")["uploads"]["recent"][0]["state"], "accepted")
+
     def test_only_the_connected_billcraft_sends_open_work(self):
         position = self.poll(None)["position"]
         self.share(OPEN)

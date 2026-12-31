@@ -2,6 +2,7 @@
 
 import frappe
 from frappe import _
+from frappe.permissions import get_allowed_docs_for_doctype, get_user_permissions
 from frappe.utils import escape_html
 
 ROUTING = "BillCraft Routing"
@@ -114,6 +115,13 @@ def check_email_account(account, method=None):
     folders = [folder.append_to for folder in account.get("imap_folder") or []]
     if account.enable_incoming and INVOICE in [account.append_to, *folders] and frappe.db.exists(ROUTING, {"enabled": 1}):
         refuse_account(account.name)
+
+
+def usable_companies():
+    """The companies whose supplier invoices the person can use. A user permission can apply only to those invoices."""
+    companies = frappe.get_list("Company", pluck="name", order_by="name", limit_page_length=0)
+    limits = get_allowed_docs_for_doctype(get_user_permissions(frappe.session.user).get("Company", []), INVOICE)
+    return [company for company in companies if not limits or company in limits]
 
 
 @frappe.whitelist()

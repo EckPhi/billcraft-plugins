@@ -41,7 +41,7 @@ def result_text(state, reason):
 def check_access(company):
     """Only people who may create purchase invoices of the company can upload for it."""
     frappe.has_permission(routing.INVOICE, "create", throw=True)
-    if not isinstance(company, str) or company not in frappe.get_list("Company", {"name": company}, pluck="name"):
+    if not isinstance(company, str) or company not in routing.usable_companies():
         frappe.throw(_("You cannot use this company."), frappe.PermissionError)
     if not is_possible(company):
         frappe.throw(_("BillCraft does not accept uploads for this company. An administrator can allow them on the page of the ERPNext plugin in BillCraft."))

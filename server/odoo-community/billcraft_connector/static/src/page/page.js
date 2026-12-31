@@ -37,7 +37,8 @@ export class BillcraftPage extends Component {
             return await rpc(`/billcraft/page/${method}`, { company_ids, ...params }, { silent: true });
         } catch (error) {
             // Without a text, the page says that the connection was interrupted.
-            throw new Error(error.data?.message || "");
+            const refused = error.data?.name === "odoo.exceptions.AccessError";
+            throw Object.assign(new Error(error.data?.message || ""), { refused });
         }
     }
 

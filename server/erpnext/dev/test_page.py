@@ -102,11 +102,25 @@ class PageTests(unittest.TestCase):
         found = self.state()
         self.assertEqual((found["connection"]["state"], found["overview"]["state"]), ("away", "unknown"))
 
+    def test_files_also_wait_for_a_billcraft_that_was_away_for_long(self):
+        self.poll(None, accepts=["upload"])
+        self.seen(live.MAX_AGE + 1)
+        live.tidy()
+        self.commit()
+        self.assertTrue(self.state()["uploads"]["possible"])
+        _, sent = self.upload(self.content())
+        self.assertIn("not connected right now", sent["reason"])
+        self.assertEqual(self.retry(sent["name"])["status"], "Not Sent")
+        position = self.poll(None, accepts=["upload"])["position"]
+        [request] = self.poll(position, accepts=["upload"])["requests"]
+        self.answer(request, "done", "doc", None)
+        self.assertEqual(self.state()["uploads"]["recent"][0]["state"], "accepted")
+
     def test_only_the_connected_billcraft_sends_open_work(self):
         position = self.poll(None)["position"]
         self.share(OPEN)
         self.share(OPEN, "other", 409)
-        for invalid in ({"version": 2}, "x", {**OPEN, "sections": [{**OPEN["sections"][0], "url": "javascript:alert(1)"}]}):
+        for invalid in ({}, {"version": 2}, "x", {**OPEN, "sections": [{**OPEN["sections"][0], "url": "javascript:alert(1)"}]}):
             self.share(invalid, status=400)
         person = {"company": SETTINGS["company"], "reader": "test", "overview": None}
         self.assertEqual(send("overview", body=person, authorization=self.person)[0], 403)
@@ -128,13 +142,27 @@ class PageTests(unittest.TestCase):
         add_user_permission("Company", other, email)
         self.assertEqual({entry["id"] for entry in self.state(authorization=both)["companies"]}, {SETTINGS["company"], other})
         self.assertEqual(self.state(SETTINGS["company"], both)["overview"]["state"], "on")
+        # A limit that only applies to invoices.
+        email, limited = self.user("Accounts User")
+        for name in frappe.get_all("User Permission", {"user": email}, pluck="name"):
+            frappe.db.set_value("User Permission", name, {
+                "for_value": other, "apply_to_all_doctypes": 0, "applicable_for": "Purchase Invoice"})
+        frappe.cache.hdel("user_permissions", email)
+        self.assertEqual([entry["id"] for entry in self.state(authorization=limited)["companies"]], [other])
+        self.assertIsNone(self.state(SETTINGS["company"], limited))
+        self.assertEqual(self.upload(self.content(), authorization=limited)[0], 403)
         found = self.state(other, both)
         self.assertEqual((found["connection"]["state"], found["overview"]["state"]), ("never", "unknown"))
 
     def test_people_see_only_what_they_may_read(self):
         self.poll(None, accepts=["upload"])
         self.share(OPEN)
-        self.assertIsNone(self.state(authorization=self.user("Stock User")[1]))
+        email, stranger = self.user("Stock User")
+        self.assertIsNone(self.state(authorization=stranger))
+        # One shared invoice does not open the list of all others.
+        invoice = RoutingTests.invoice(self).insert()
+        frappe.share.add(invoice.doctype, invoice.name, email, read=1)
+        self.assertIsNone(self.state(authorization=stranger))
         _, auditor = self.user("Auditor")
         found = self.state(authorization=auditor)
         self.assertEqual((found["overview"]["state"], found["uploads"]),
@@ -181,11 +209,15 @@ class PageTests(unittest.TestCase):
 
     def test_the_menu_offers_the_page_once(self):
         links = "Sidebar Item" if frappe.db.exists("DocType", "Sidebar Item") else "Workspace Link"
+        install.remove_from_menu()
         for _ in range(2):
             install.add_to_menu()
             self.assertEqual(frappe.db.count(links, {"link_to": install.PAGE}), 1)
+        self.assert_beside_the_invoices()
+        count = self.links_in_cards()
         install.remove_from_menu()
         self.assertEqual(frappe.db.count(links, {"link_to": install.PAGE}), 0)
+        self.assertEqual(count - self.links_in_cards(), 1 if links == "Workspace Link" else 0)
         install.add_to_menu()
         self.commit()
         with RoutingTests.as_person(self):
@@ -194,6 +226,19 @@ class PageTests(unittest.TestCase):
             shown.load_assets()
         self.assertIn("window.billcraftPage = ", shown.script)
         self.assertNotIn("{% include", shown.script)
+
+    def links_in_cards(self):
+        cards = {"parent": "Payables", "type": "Card Break"}
+        return sum(count or 0 for count in frappe.get_all("Workspace Link", cards, pluck="link_count"))
+
+    def assert_beside_the_invoices(self):
+        if frappe.db.exists("DocType", "Sidebar Item"):
+            from frappe.desk.doctype.custom_sidebar.custom_sidebar import get_site_sidebar_layer
+
+            shown = [item.get("link_to") for item in get_site_sidebar_layer(module="Accounts")]
+        else:
+            shown = frappe.get_all("Workspace Link", {"parent": "Payables"}, pluck="link_to", order_by="idx")
+        self.assertEqual(shown[shown.index("Purchase Invoice") + 1], install.PAGE)
 
     def test_times_are_utc(self):
         with patch.object(page, "get_system_timezone", return_value="Europe/Vienna"):

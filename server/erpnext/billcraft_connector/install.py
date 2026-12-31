@@ -14,13 +14,21 @@ PAGE = "billcraft"
 def add_to_menu():
     """Offer the BillCraft page beside the purchase invoices. Repeating this changes nothing."""
     try:
-        from frappe.desk.doctype.custom_sidebar.custom_sidebar import add_site_sidebar_item
+        from frappe.desk.doctype.custom_sidebar.custom_sidebar import get_site_sidebar_layer, save_site_sidebar
     except ImportError:
         add_to_workspace()
-    else:
-        # ERPNext 16. The item belongs to the site, so an update of ERPNext keeps it.
-        item = {"type": "Link", "link_type": "Page", "link_to": PAGE, "label": "BillCraft", "icon": "receipt-text"}
-        add_site_sidebar_item("Accounts", {**item, "collapsible": 1})
+        return
+    # ERPNext 16. The item belongs to the site, so an update of ERPNext keeps it. Only the difference is stored.
+    items = get_site_sidebar_layer(module="Accounts")
+    if any(item.get("link_to") == PAGE for item in items):
+        return
+    place = next((number for number, item in enumerate(items, 1) if item.get("link_to") == "Purchase Invoice"), len(items))
+    beside = items[place - 1] if items else {}
+    items.insert(place, {
+        "type": "Link", "link_type": "Page", "link_to": PAGE, "label": "BillCraft", "icon": "receipt-text", "collapsible": 1,
+        "child": beside.get("child", 0), "indent": beside.get("indent", 0), "hidden": 0, "added": 1,
+    })  # fmt: skip
+    save_site_sidebar(module="Accounts", items=items)
 
 
 def add_to_workspace():
@@ -50,6 +58,14 @@ def add_to_workspace():
 
 
 def remove_from_menu():
+    # The card above knows the number of its links.
+    for link in frappe.get_all("Workspace Link", {"link_to": PAGE}, ["parent", "idx"]):
+        card = frappe.get_all(
+            "Workspace Link", {"parent": link.parent, "parenttype": "Workspace", "type": "Card Break", "idx": ["<", link.idx]},
+            ["name", "link_count"], order_by="idx desc", limit_page_length=1,
+        )  # fmt: skip
+        if card and card[0].link_count:
+            frappe.db.set_value("Workspace Link", card[0].name, "link_count", card[0].link_count - 1, update_modified=False)
     for doctype in ("Workspace Link", "Sidebar Item"):
         if frappe.db.exists("DocType", doctype):
             frappe.db.delete(doctype, {"link_to": PAGE})

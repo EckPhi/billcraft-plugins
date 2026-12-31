@@ -84,8 +84,8 @@ def describe_page(company):
 
 
 def takes_uploads(company):
-    """Whether a BillCraft fetches uploads, also if it is not connected right now."""
-    return follows(company) and accepts(company, client.UPLOAD_REQUEST)
+    """Whether a BillCraft fetches uploads. It can be away, because files also wait after its list has ended."""
+    return accepts(company, client.UPLOAD_REQUEST)
 
 
 def store_overview(company, reader, found):
@@ -93,7 +93,7 @@ def store_overview(company, reader, found):
     if not lock(company) or state(company).reader != reader:
         raise Refused(409, "This BillCraft does not read the changes of this company.")
     try:
-        content = found and overview.clean(found)
+        content = None if found is None else overview.clean(found)
     except ValueError:
         raise Refused(400, "overview is invalid.")
     values = {"overview": content, "overview_at": time.time()}

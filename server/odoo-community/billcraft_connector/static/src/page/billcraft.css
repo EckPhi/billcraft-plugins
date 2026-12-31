@@ -60,7 +60,7 @@
 .billcraft-page .bc-primary { position: relative; overflow: hidden; }
 .billcraft-page .bc-primary input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 0; cursor: pointer; }
 .billcraft-page .bc-link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.billcraft-page .bc-link:disabled { opacity: 0.5; cursor: default; }
+.billcraft-page .bc-link[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .billcraft-page .bc-more { width: 100%; padding: 8px 14px; border-top: 1px solid var(--bc-line); text-align: start; }
 .billcraft-page .bc-drop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 14px 14px; padding: 16px; border: 1.5px dashed var(--bc-line); border-radius: 8px; }
 .billcraft-page .bc-over { border-color: currentColor; background: var(--bc-soft); }

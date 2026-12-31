@@ -21,7 +21,9 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 		const messages = JSON.parse(reply._server_messages || "[]").map((text) => JSON.parse(text).message);
 		// ERPNext can format its messages.
 		const text = new DOMParser().parseFromString(messages.join(" "), "text/html").body.textContent;
-		throw new Error(text || (response.status === 403 ? __("You cannot see supplier invoices of this company.") : __("ERPNext refused the request.")));
+		const error = new Error(text || (response.status === 403 ? __("You cannot see supplier invoices of this company.") : __("ERPNext refused the request.")));
+		error.refused = response.status === 403;
+		throw error;
 	}
 
 	const form = (values) => {

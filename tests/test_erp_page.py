@@ -170,6 +170,40 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
         self.assertIn("a.txtOnly PDF files are possible.Not sent", found[1])
         self.assertEqual(found[2], 5)
 
+    def test_another_company_shows_nothing_of_the_first(self):
+        found = self.run_page("""
+            let answer;
+            const page = billcraftPage.mount(root, { ...erp, load: (company) => company === "b"
+                ? new Promise((done, fail) => { answer = { done, fail }; }) : Promise.resolve(state) });
+            const choose = (id) => { $("select").focus(); $("select").value = id; $("select").dispatchEvent(new Event("change")); };
+            const shown = () => [$("select")?.value, $$("a.bc-row, input, .bc-chip").length, document.activeElement.dataset.key];
+            await page.refresh();
+            choose("b");
+            const loading = shown();
+            answer.fail(new Error("")); await wait();
+            const failed = shown();
+            $('[data-key="again"]').click(); answer.done({ ...state, company: "b" }); await wait();
+            const loaded = [$("select").value, $$("input").length];
+            choose("a"); await wait();
+            choose("b"); answer.fail(Object.assign(new Error("No access."), { refused: true })); await wait();
+            const refused = root.textContent;
+            $("button").click(); await wait();
+            return { loading, failed, loaded, refused, after: $("select").value };
+        """)
+        self.assertEqual(found, {"loading": ["b", 0, "company"], "failed": ["b", 0, "company"], "loaded": ["b", 1],
+                                 "refused": "No access. Try again", "after": "a"})
+
+    def test_a_refused_repetition_is_visible(self):
+        found = self.run_page("""
+            const page = billcraftPage.mount(root, { ...erp, retry: async () => { throw new Error("The file is missing."); } });
+            await page.refresh();
+            const button = $('[data-key="retry/u1"]');
+            button.focus(); button.click();
+            await wait();
+            return [$(".bc-recent .bc-main").textContent, document.activeElement.dataset.key];
+        """)
+        self.assertEqual(found, ["old.pdfThe file is missing.", "retry/u1"])
+
 
 if __name__ == "__main__":
     unittest.main()

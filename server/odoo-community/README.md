@@ -244,7 +244,8 @@ BillCraft's ERP preview. This changes nothing in Odoo.
 - **Uploads:** people who can create vendor bills send PDFs to BillCraft's inbox, and see the results of the last ten. This
   needs [routing](#route-vendor-bills-through-billcraft) or, without it, the [live connection](#live-connection) with
   **Accept PDFs uploaded in the ERP** in BillCraft.
-- **The connection:** whether BillCraft is connected, its last contact, and what is not set up yet.
+- **The connection:** whether BillCraft is connected, its last contact, why it did not get the last
+  [change notification](#notify-billcraft-about-changes), and what is not set up yet.
 
 BillCraft sends the open work over the live connection, and Odoo stores the last one. The browser only asks Odoo, so
 it never gets a credential, and the page also opens while BillCraft is off. It then says how old the open work is.

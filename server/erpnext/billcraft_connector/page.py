@@ -17,8 +17,10 @@ STATES = {"Not Sent": "waiting", "Accepted": "accepted", "Already in BillCraft":
 @frappe.whitelist()
 def state(company=None):
     """Everything on the page, for one company that the person can use."""
-    frappe.has_permission(routing.INVOICE, "read", throw=True)
-    companies = frappe.get_list("Company", pluck="name", order_by="name", limit_page_length=0)
+    # Not frappe.has_permission, because one shared invoice is enough for that.
+    if not get_role_permissions(frappe.get_meta(routing.INVOICE)).get("read"):
+        frappe.throw(_("You cannot see supplier invoices."), frappe.PermissionError)
+    companies = routing.usable_companies()
     if company and company not in companies:
         frappe.throw(_("You cannot use this company."), frappe.PermissionError)
     preferred = frappe.defaults.get_user_default("Company")
