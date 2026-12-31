@@ -1,8 +1,8 @@
 {
   "id": "billcraft-paperless",
   "name": "Paperless-ngx",
-  "version": "1.1.2",
-  "minBillCraftVersion": "2.8.0",
+  "version": "1.2.0",
+  "minBillCraftVersion": "2.14.0",
   "kind": "exporter",
   "schemaVersion": 1,
   "contractVersion": 1,
@@ -24,6 +24,7 @@
       "required": true
     }
   ],
+  "temporaryEndpoints": ["addTag"],
   "hostCapability": {
     "kind": "http",
     "endpoints": {
@@ -31,6 +32,31 @@
         "method": "GET",
         "body": "none",
         "suffix": "/api/statistics/",
+        "urlField": "url",
+        "credentialField": "apiToken",
+        "credentialPrefix": "Token ",
+        "headers": {
+          "Accept": "application/json; version=9"
+        }
+      },
+      "findTag": {
+        "method": "GET",
+        "body": "none",
+        "lookup": true,
+        "maxCalls": 32,
+        "suffix": "/api/tags/",
+        "urlField": "url",
+        "credentialField": "apiToken",
+        "credentialPrefix": "Token ",
+        "headers": {
+          "Accept": "application/json; version=9"
+        }
+      },
+      "addTag": {
+        "method": "POST",
+        "body": "json",
+        "maxCalls": 32,
+        "suffix": "/api/tags/",
         "urlField": "url",
         "credentialField": "apiToken",
         "credentialPrefix": "Token ",

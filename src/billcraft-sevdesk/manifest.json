@@ -1,8 +1,8 @@
 {
   "id": "billcraft-sevdesk",
   "name": "sevdesk",
-  "version": "1.2.0",
-  "minBillCraftVersion": "2.8.0",
+  "version": "1.3.0",
+  "minBillCraftVersion": "2.14.0",
   "kind": "exporter",
   "schemaVersion": 1,
   "contractVersion": 1,
@@ -24,7 +24,7 @@
       "required": false
     }
   ],
-  "temporaryEndpoints": ["upload"],
+  "temporaryEndpoints": ["upload", "tag"],
   "hostCapability": {
     "kind": "http",
     "endpoints": {
@@ -41,6 +41,16 @@
         "method": "POST",
         "body": "json",
         "url": "https://my.sevdesk.de/api/v1/Voucher/Factory/saveVoucher",
+        "credentialField": "apiKey",
+        "headers": {
+          "User-Agent": "BillCraft"
+        }
+      },
+      "tag": {
+        "method": "POST",
+        "body": "json",
+        "maxCalls": 32,
+        "url": "https://my.sevdesk.de/api/v1/Tag/Factory/create",
         "credentialField": "apiKey",
         "headers": {
           "User-Agent": "BillCraft"
