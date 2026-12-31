@@ -255,14 +255,13 @@ class BillcraftConnection(models.Model):
         for connection in self.sudo().search([("epoch", "!=", False)]):
             rows = self.env["billcraft.change"].sudo().search(
                 [("company_id", "=", connection.company_id.id), ("kind", "=", False)])
-            if time.time() - connection.seen > MAX_AGE:
-                self.env["billcraft.link"]._billcraft_give_up(connection.company_id, "unavailable")
             if time.time() - connection.seen > MAX_AGE or len(rows) > MAX_ROWS:
                 if self.env["billcraft.routing"].sudo().search_count(
                         [("notify", "=", True), ("company_id", "=", connection.company_id.id)], limit=1):
                     # The others are still sent as notifications.
                     rows = rows.filtered(lambda row: row.attempts >= ATTEMPTS)
                 rows.unlink()
+                self.env["billcraft.link"]._billcraft_give_up(connection.company_id, "unavailable")
                 connection.write({"epoch": False, **NO_OVERVIEW})
                 self.env.transaction.invalidate_ormcache()
         self._billcraft_restart()

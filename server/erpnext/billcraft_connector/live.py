@@ -309,13 +309,12 @@ def tidy():
         lock(company)
         found = state(company)
         changes = {"company": company, "kind": ["is", "not set"]}
-        if time.time() - found.seen > MAX_AGE:
-            give_up_links(company, "unavailable")
         if time.time() - found.seen > MAX_AGE or frappe.db.count(CHANGE, changes) > MAX_ROWS:
             if frappe.db.exists("BillCraft Routing", {"company": company, "notify": 1}):
                 # The others are still sent as notifications.
                 changes["attempts"] = [">=", ATTEMPTS]
             remove(changes)
+            give_up_links(company, "unavailable")
             frappe.db.set_value(
                 CONNECTION, {"company": company}, {"epoch": None, **NO_OVERVIEW}, update_modified=False)
         frappe.db.commit()
