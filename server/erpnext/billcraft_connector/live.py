@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import frappe
 
-from billcraft_connector import client, overview
+from billcraft_connector import client, overview, unlinked
 from billcraft_connector.errors import Refused
 
 CONNECTION = "BillCraft Connection"
@@ -32,7 +32,7 @@ MAX_AGE = 7 * 24 * 3600
 MAX_ROWS = 10_000
 # After this many failures, a change is no longer sent as a notification.
 ATTEMPTS = 5
-NO_OVERVIEW = {"overview": None, "overview_at": 0}
+NO_OVERVIEW = {"overview": None, "overview_at": 0, **unlinked.NOTHING}
 
 
 def state(company):
@@ -111,6 +111,12 @@ def withdraw(kind, reference):
     remove({"kind": kind, "reference": reference})
 
 
+def give_up_links(company, reason):
+    from billcraft_connector import links
+
+    links.give_up(company, reason)
+
+
 def remove(filters):
     delete(frappe.get_all(CHANGE, filters, pluck="name"))
 
@@ -145,7 +151,7 @@ def waiting_limit():
 
 
 def read(company, reader, position, wait, accepted, describe):
-    """What is new after the position. `describe` returns the input of a request, or None if it is obsolete."""
+    """What is new after the position. `describe` has a function for each kind of request, which returns its input, or None if it is obsolete."""
     turn = frappe.generate_hash(length=20)
     if not start(company, reader, position, accepted, turn):
         found = state(company)
@@ -187,6 +193,11 @@ def start(company, reader, position, accepted, turn):
     again = bool(found.again_at) and found.again_at <= time.time()
     known = bool(epoch) and epoch == found.epoch and found.confirmed <= number <= found.handed and not again
     values = {"reader": reader, "accepts": " ".join(accepted), "turn": turn, "waiting_until": 0, "seen": time.time()}
+    if unlinked.FIND not in accepted:
+        # An administrator of BillCraft does not allow it, or no longer.
+        values.update(unlinked.NOTHING)
+    if unlinked.LINK not in accepted:
+        give_up_links(company, "not_allowed")
     if known:
         values["confirmed"] = number
         remove([["company", "=", company], ["kind", "is", "not set"], ["position", ">", 0], ["position", "<=", number]])
@@ -231,7 +242,7 @@ def new_rows(company, accepted):
         wanted |= change.kind.isin(accepted)
     return (
         frappe.qb.from_(change)
-        .select(change.name, change.account, change.booking_date, change.invoice, change.kind, change.reference)
+        .select(change.name, change.company, change.account, change.booking_date, change.invoice, change.kind, change.reference)
         .where((change.company == company) & (change.position == 0) & wanted)
         .orderby(change.creation, change.name)
         .limit(ROWS)
@@ -257,7 +268,7 @@ def take(company, position, turn, accepted, describe):
     requests, obsolete = [], []
     for row in rows:
         if row.kind:
-            input = describe(row)
+            input = describe[row.kind](row)
             if input is None:
                 obsolete.append(row.name)
             else:
@@ -280,6 +291,8 @@ def batch_of(position, periods, invoices, requests):
 
 def finish(company, results, handlers):
     """Store the results of requests. A repeated result, or one of a request that is gone, changes nothing."""
+    # First, like everywhere else, because a result can change what is stored with the connection.
+    lock(company)
     for result in results:
         row = frappe.db.get_value(
             CHANGE, {"name": result["request"], "company": company, "kind": ["is", "set"]}, ["name", "kind", "reference"],
@@ -301,6 +314,7 @@ def tidy():
                 # The others are still sent as notifications.
                 changes["attempts"] = [">=", ATTEMPTS]
             remove(changes)
+            give_up_links(company, "unavailable")
             frappe.db.set_value(
                 CONNECTION, {"company": company}, {"epoch": None, **NO_OVERVIEW}, update_modified=False)
         frappe.db.commit()

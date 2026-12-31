@@ -377,6 +377,18 @@ def snapshot(invoice, credit_notes=False):
     """The invoice as ERPNext holds it now, in the form of the protocol."""
     from billcraft_connector import bank
 
+    # An adapter that doesn't know refunds would show a credit note with an open amount as never refunded.
+    settlement = bank.settlement(invoice) if credit_notes or not invoice.is_return else None
+    return {
+        **content(invoice),
+        **({"settlement": settlement} if settlement is not None else {}),
+        "url": url(INVOICE, invoice.name),
+        "attachments": attachments(invoice),
+    }
+
+
+def content(invoice):
+    """The values of the invoice with their revision. Unlike the attachments, they need no files."""
     reviewed, current = kept(invoice), erp_amounts(invoice)
     vendor = record_id("Supplier", invoice.supplier)
     if invoice.docstatus == 0 and reviewed.get("vendor") == vendor and reviewed.get("applies_to") == current:
@@ -398,8 +410,6 @@ def snapshot(invoice, credit_notes=False):
         "payment": reviewed.get("payment"),
         **current,
     }
-    # An adapter that doesn't know refunds would show a credit note with an open amount as never refunded.
-    settlement = bank.settlement(invoice) if credit_notes or not invoice.is_return else None
     kind = {"kind": INVOICE_KIND, "credited_invoice": None}
     if invoice.is_return:
         kind = {"kind": CREDIT_NOTE, "credited_invoice": credited_by(invoice, reviewed.get("credited_invoice"))}
@@ -408,9 +418,6 @@ def snapshot(invoice, credit_notes=False):
         **kind,
         # Invoices keep the revision that they had before the connector supported credit notes.
         "revision": digest({**values, **kind} if invoice.is_return else values),
-        **({"settlement": settlement} if settlement is not None else {}),
-        "url": url(INVOICE, invoice.name),
-        "attachments": attachments(invoice),
     }
 
 

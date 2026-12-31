@@ -11,7 +11,7 @@ import erpnext
 import frappe
 from werkzeug.wrappers import Response
 
-from billcraft_connector import bank, client, live, mapped_records, purchase_invoices, uploads
+from billcraft_connector import bank, client, links, live, mapped_records, purchase_invoices, unlinked, uploads
 from billcraft_connector.errors import Refused
 
 LOG = "BillCraft Request"
@@ -272,6 +272,10 @@ def live_company(name):
     return company
 
 
+# What BillCraft needs to know about each kind of request.
+REQUESTS = {client.UPLOAD_REQUEST: uploads.describe, unlinked.FIND: links.describe_search, unlinked.LINK: links.describe}
+
+
 @endpoint("POST")
 def changes():
     data = body()
@@ -284,7 +288,7 @@ def changes():
     if type(wait) is not int or wait < 0:
         raise Refused(400, "wait is invalid.")
     accepted = codes(data.get("accepts"), "accepts")
-    return live.read(company, reader, position, min(wait, live.MAX_WAIT), accepted, uploads.describe)
+    return live.read(company, reader, position, min(wait, live.MAX_WAIT), accepted, REQUESTS)
 
 
 @endpoint("POST")
@@ -300,7 +304,11 @@ def results():
         codes([result.get("outcome")], "outcome")
         if not all(result.get(name) is None or isinstance(result[name], str) for name in ("document", "reason")):
             raise Refused(400, "results is invalid.")
-    live.finish(company, found, {client.UPLOAD_REQUEST: uploads.fetched})
+    live.finish(company, found, {
+        client.UPLOAD_REQUEST: uploads.fetched,
+        unlinked.FIND: functools.partial(links.searched, company),
+        unlinked.LINK: links.answered,
+    })
     return {}
 
 

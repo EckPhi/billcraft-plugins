@@ -12,7 +12,7 @@ from werkzeug.exceptions import BadRequest, Conflict
 from odoo import api, fields, models
 from odoo.tools import config
 
-from .. import client, overview
+from .. import client, overview, unlinked
 
 # Web servers commonly end a request after 30 seconds or more.
 MAX_WAIT = 25
@@ -30,7 +30,7 @@ MAX_AGE = 7 * 24 * 3600
 MAX_ROWS = 10_000
 # After this many failures, a change is no longer sent as a notification.
 ATTEMPTS = 5
-NO_OVERVIEW = {"overview": False, "overview_at": 0}
+NO_OVERVIEW = {"overview": False, "overview_at": 0, **unlinked.NOTHING}
 
 
 def batch(position, periods=(), bills=(), requests=(), reset=False):
@@ -61,6 +61,10 @@ class BillcraftConnection(models.Model):
     # What is open in BillCraft, for the page. Loaded only when needed, because waiting requests read the others often.
     overview = fields.Text("Open Work", readonly=True, prefetch=False)
     overview_at = fields.Float("Open Work Received", readonly=True, digits=(16, 3))
+    # BillCraft's invoices without a record, see billcraft_link.py.
+    unlinked = fields.Text("Bills to Link", readonly=True, prefetch=False)
+    unlinked_at = fields.Float("Bills to Link Received", readonly=True, digits=(16, 3))
+    unlinked_problem = fields.Char("Problem with the Bills to Link", readonly=True)
 
     _company_unique = models.Constraint("UNIQUE(company_id)", "The company already has a connection.")
 
@@ -164,8 +168,13 @@ class BillcraftConnection(models.Model):
         again = bool(connection.again_at) and connection.again_at <= time.time()
         known = (bool(epoch) and epoch == connection.epoch and not again
                  and connection.confirmed <= number <= connection.handed)
+        if unlinked.LINK not in accepts:
+            self.env["billcraft.link"]._billcraft_give_up(connection.company_id, "not_allowed")
         rows = self.env["billcraft.change"].sudo().search([("company_id", "=", connection.company_id.id)])
         values = {"reader": reader, "accepts": " ".join(accepts), "waiting_until": 0, "seen": time.time()}
+        if unlinked.FIND not in accepts:
+            # An administrator of BillCraft does not allow it, or no longer.
+            values.update(unlinked.NOTHING)
         if known:
             values.update(turn=turn, confirmed=number)
             done = rows.filtered(lambda row: not row.kind and 0 < row.position <= number)
@@ -218,9 +227,8 @@ class BillcraftConnection(models.Model):
             return None
         requests = []
         for row in rows.filtered("kind"):
-            upload = row.upload_id
-            if upload.state in ("waiting", "failed"):
-                requests.append({"id": row.token, "kind": row.kind, "input": upload._billcraft_describe()})
+            if (input := row._billcraft_input()) is not None:
+                requests.append({"id": row.token, "kind": row.kind, "input": input})
             else:
                 rows -= row
                 row.unlink()
@@ -238,8 +246,8 @@ class BillcraftConnection(models.Model):
             row = self.env["billcraft.change"].sudo().search(
                 [("company_id", "=", self.env.company.id), ("token", "=", result["request"])])
             if row:
-                row.upload_id._billcraft_fetched(result)
-                row.unlink()
+                row._billcraft_answered(result)
+                row.exists().unlink()
 
     @api.model
     def _billcraft_tidy(self):
@@ -253,6 +261,7 @@ class BillcraftConnection(models.Model):
                     # The others are still sent as notifications.
                     rows = rows.filtered(lambda row: row.attempts >= ATTEMPTS)
                 rows.unlink()
+                self.env["billcraft.link"]._billcraft_give_up(connection.company_id, "unavailable")
                 connection.write({"epoch": False, **NO_OVERVIEW})
                 self.env.transaction.invalidate_ormcache()
         self._billcraft_restart()

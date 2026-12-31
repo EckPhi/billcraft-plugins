@@ -46,6 +46,12 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 		upload: async (company, file) => uploaded(await call("uploads.upload", { form: form({ company, file: [file, file.name] }) })),
 		retry: async (name) => uploaded(await call("uploads.retry", { form: form({ name }) })),
 		uploadLink: (name) => frappe.utils.get_form_link("BillCraft Upload", name),
+		links: {
+			load: (company) => call("links.state", { query: { company } }),
+			search: (company, skip) => call("links.search", { form: form({ company, skip }) }),
+			link: (company, values) => call("links.link", { form: form({ company, ...values }) }),
+			address: ({ name }) => frappe.utils.get_form_link("Purchase Invoice", name),
+		},
 		bank: {
 			load: (company, limit) => call("bank_matching.state", { query: { company, limit } }),
 			prepare: (company, booking, invoices) => call("bank_matching.prepare", { query: { company, booking, invoices: JSON.stringify(invoices) } }),

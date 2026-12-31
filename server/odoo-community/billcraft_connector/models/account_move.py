@@ -193,6 +193,19 @@ class AccountMove(models.Model):
     def _billcraft_snapshot(self, credit_notes=False):
         from .. import bank
 
+        # An adapter that doesn't know refunds would show a credit note with an open amount as never refunded.
+        settlement = bank.settlement(self) if credit_notes or self.move_type != bank.CREDIT_NOTE else None
+        files = self.env["ir.attachment"].search([
+            ("res_model", "=", self._name), ("res_id", "=", self.id), ("billcraft_sha256", "!=", False)], order="id")
+        return {
+            **self._billcraft_content(),
+            **({"settlement": settlement} if settlement is not None else {}),
+            "url": records.url(self),
+            "attachments": [{"id": str(file.id), "sha256": file.billcraft_sha256} for file in files],
+        }
+
+    def _billcraft_content(self):
+        """The values of the bill with their revision."""
         self.ensure_one()
         currency = self.currency_id
         period = None
@@ -215,21 +228,10 @@ class AccountMove(models.Model):
             "payment": self.billcraft_payment or None,
         }
         kind = self._billcraft_kind()
-        # An adapter that doesn't know refunds would show a credit note with an open amount as never refunded.
-        settlement = bank.settlement(self) if credit_notes or self.move_type != bank.CREDIT_NOTE else None
         # Bills keep the revision that they had before the module supported credit notes.
         content = values if kind["kind"] == "invoice" else {**values, **kind}
         revision = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
-        files = self.env["ir.attachment"].search([
-            ("res_model", "=", self._name), ("res_id", "=", self.id), ("billcraft_sha256", "!=", False)], order="id")
-        return {
-            **values,
-            **kind,
-            "revision": revision,
-            **({"settlement": settlement} if settlement is not None else {}),
-            "url": records.url(self),
-            "attachments": [{"id": str(file.id), "sha256": file.billcraft_sha256} for file in files],
-        }
+        return {**values, **kind, "revision": revision}
 
     def _billcraft_taxes(self):
         """The taxes as Odoo has recorded them on the bill's journal items. Those of a credit note are positive."""
