@@ -121,13 +121,13 @@ If a vendor's name comes from a company register, BillCraft 2.14.0 and later tel
 Office gets it as the remark of the voucher, and sevdesk as the comment of the voucher's position. Paperless-ngx does
 not show the source, because an upload has no text field for it except custom fields that you create yourself.
 
-Paperless-ngx and sevdesk get the tags that the invoice has in BillCraft, with BillCraft 2.14.0 and later. An export never fails because of tags. If some are left out, the export
-in the invoice details says which and why.
+Paperless-ngx and sevdesk get the tags that the invoice has in BillCraft, with BillCraft 2.15.0 and later. An export
+never fails because of tags. If some are left out, the export in the invoice details says which and why.
 
-- **Paperless-ngx:** tags with the same name are reused, and missing ones are added. The user of the API token needs the permissions to view and to add tags. Without the first one,
-  invoices arrive without tags. Without the second one, they only get tags that Paperless already has. The connection test
-  tells you if the user may not view tags. New tags belong to that user, and Paperless does not assign them to other
-  documents by itself.
+- **Paperless-ngx:** tags with the same name are reused, and missing ones are added. The user of the API token needs
+  the permissions to view and to add tags. Without the first one, invoices arrive without tags. Without the second one,
+  they only get tags that Paperless already has. The connection test tells you if the user may not view tags. New tags
+  belong to that user, and Paperless does not assign them to other documents by itself.
 - **sevdesk:** the voucher gets the tags after it is saved. BillCraft only sends their names and does not look up
   existing tags in sevdesk first.
 - **Lexware Office** has no tags for vouchers in its API.

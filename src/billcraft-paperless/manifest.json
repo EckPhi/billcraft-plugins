@@ -2,7 +2,7 @@
   "id": "billcraft-paperless",
   "name": "Paperless-ngx",
   "version": "1.2.0",
-  "minBillCraftVersion": "2.14.0",
+  "minBillCraftVersion": "2.15.0",
   "kind": "exporter",
   "schemaVersion": 1,
   "contractVersion": 1,

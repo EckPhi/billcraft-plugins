@@ -37,7 +37,7 @@ pub fn note(missing: &[&str], reason: &str) -> Option<String> {
     ))
 }
 
-/// Like `exporter::run`, for a delivery that can have a note. BillCraft reads notes since 2.14.0.
+/// Like `exporter::run`, for a delivery that can have a note. BillCraft reads notes since 2.15.0.
 pub fn run(
     operation: i32,
     input: &[u8],
