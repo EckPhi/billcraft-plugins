@@ -60,7 +60,7 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 			undo: (company, assignment) => call("credit_notes.undo", { form: form({ company, assignment }) }),
 			address: (id) => frappe.utils.get_form_link("Purchase Invoice", id),
 			booking: ({ id }) => frappe.utils.get_form_link("Bank Transaction", id),
-			assignNote: __("ERPNext books a journal entry dated today for each invoice, with its Payment Reconciliation."),
+			assignNote: __("ERPNext books a journal entry dated today for each invoice, with its Payment Reconciliation. If the exchange rates differ, it also books the difference."),
 			undoNote: __("ERPNext cancels the journal entry. The credit note and the invoice are open again."),
 		},
 		bank: {

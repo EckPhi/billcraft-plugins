@@ -1,11 +1,11 @@
 """Supplier credit notes on the BillCraft page. A person assigns them to invoices, and ERPNext books it with this person's rights."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html
+from frappe.utils import escape_html, flt
 
 from billcraft_connector import assignments, bank, page
 from billcraft_connector.bank import BOOKING, INVOICE, LEDGER, amount
@@ -91,7 +91,7 @@ def describe_note(note):
         "currency": note.currency if draft else note.party_account_currency, "total": money(total, note.currency),
         "open": total if draft else -amount(note.outstanding_amount),
         # ERPNext takes it off the invoice as soon as somebody submits it.
-        "at_once": at_once and frappe.db.get_value(INVOICE, note.return_against, "bill_no") or at_once or None,
+        "at_once": at_once and (frappe.db.get_value(INVOICE, note.return_against, "bill_no") or note.return_against) or None,
         "numbers": [note.bill_no, note.name], "references": [(reviewed.get("payment") or {}).get("reference")], "ibans": [],
         "held": False, "due": None,
     }  # fmt: skip
@@ -173,6 +173,10 @@ def readable(name, company, is_return):
     return row
 
 
+def digits(note):
+    return frappe.get_precision(INVOICE, "outstanding_amount", currency=note.party_account_currency) or 2
+
+
 def plan(company, note, shares):
     """What an assignment would book. Raises an error with a text for people if it is not possible."""
     found = readable(note, company, 1)
@@ -180,7 +184,7 @@ def plan(company, note, shares):
     if found.docstatus != 1 or row["open"] <= 0:
         frappe.throw(_("The credit note is no longer open."))
     try:
-        amounts = assignments.shares(shares, frappe.get_precision(INVOICE, "outstanding_amount", currency=found.party_account_currency) or 2)
+        amounts = assignments.shares(shares, digits(found))
     except ValueError:
         frappe.throw(_("Choose invoices, and enter an amount for each of them."))
     known = {}
@@ -249,6 +253,9 @@ def reconcile(note, amounts):
     # ERPNext assigns as much as an invoice has open, so tell it the part that the person wants.
     chosen = [frappe._dict(invoices[name], outstanding_amount=float(share)) for name, share in amounts.items()]
     tool.allocate_entries(frappe._dict(payments=payments, invoices=chosen))
+    # ERPNext 16 subtracts without rounding, for example 100.10 - 33.40 = 66.69999999999999.
+    for row in tool.allocation:
+        row.amount, row.allocated_amount = (flt(value, digits(note)) for value in (row.amount, row.allocated_amount))
     if {row.invoice_number: amount(row.allocated_amount) for row in tool.allocation} != amounts:
         frappe.throw(_("ERPNext could not assign the credit note."))
     tool.reconcile()
@@ -297,7 +304,10 @@ def journal_shares(company, journals):
     """
     # A reversal has taken the assignment back.
     taken_back = frappe.get_all(JOURNAL, {"reversal_of": ["in", journals], "docstatus": 1}, pluck="reversal_of") if journals else []
-    journals = [name for name in journals if name not in taken_back]
+    # The ledger only has the rows of suppliers. An entry that also books something else is no plain assignment.
+    rows = Counter(frappe.get_all("Journal Entry Account", {"parenttype": JOURNAL, "parent": ["in", journals]}, pluck="parent",
+                                  limit_page_length=0)) if journals else {}  # fmt: skip
+    journals = [name for name in journals if name not in taken_back and rows[name] == 2]
     entries = defaultdict(list)
     for row in frappe.get_all(LEDGER, {
         "company": company, "voucher_type": JOURNAL, "voucher_no": ["in", journals], "delinked": 0,

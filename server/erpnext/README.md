@@ -308,7 +308,8 @@ names, and this invoice is still open. Drafts from BillCraft are listed too, but
 never assigns a credit note by itself. A person enters how much each invoice gets, checks the result and selects **Assign**.
 
 - **What ERPNext books:** its own **Payment Reconciliation** creates one journal entry of the type **Debit Note** for each
-  invoice, with today's date. All of them are booked in one step, so a failure leaves nothing behind.
+  invoice, with today's date. If the exchange rates differ, it also books
+  the difference, with the date from the **Accounts Settings**. All of them are booked in one step, so a failure leaves nothing behind.
 - **Several invoices and parts:** one credit note can go to several invoices, and one invoice can take several credit notes. The
   rest of the credit note stays open.
 - **Refunds:** if the supplier pays the money back, leave the credit note open and match the bank booking in ERPNext. The page shows

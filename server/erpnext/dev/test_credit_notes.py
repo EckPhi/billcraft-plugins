@@ -135,6 +135,14 @@ class CreditNoteTests(unittest.TestCase):
         self.assertEqual(self.undo(next(row[2] for row in rows if row[0] == first.name))[0], 200)
         self.assertEqual((self.outstanding(note), self.outstanding(first), self.outstanding(second)), (-79.95, 10.1, 29.95))
 
+    def test_a_whole_credit_note_without_errors_of_binary_numbers(self):
+        """ERPNext 16 calculates 100.10 - 33.40 = 66.69999999999999."""
+        shares = [(self.posted(33.4), "33.40"), (self.posted(66.7), "66.70")]
+        note = self.credit(100.1)
+        self.assertEqual(self.assign(note, *shares)[0], 200)
+        self.assertEqual((self.outstanding(note), *(self.outstanding(invoice) for invoice, _share in shares)), (0, 0, 0))
+        self.assertEqual([row[1] for row in self.assigned(note)], [Decimal("33.4"), Decimal("66.7")])
+
     def test_several_credit_notes_for_one_invoice(self):
         invoice = self.posted(100)
         one, two = self.credit(30, invoice.bill_no), self.credit(80, invoice.bill_no)
@@ -292,6 +300,21 @@ class CreditNoteTests(unittest.TestCase):
         self.commit()
         self.refused(self.undo(gone.name), "no longer there")
         self.assertEqual(frappe.db.get_value(JOURNAL, gone.name, "docstatus"), 1)
+
+    def test_an_entry_that_also_books_something_else_is_left_alone(self):
+        invoice, note = self.posted(100), self.credit(30)
+        party = {"account": invoice.credit_to, "party_type": "Supplier", "party": self.supplier, "reference_type": "Purchase Invoice"}
+        expense = {"account": frappe.db.get_value("Company", note.company, "default_expense_account"),
+                   "cost_center": frappe.db.get_value("Company", note.company, "cost_center")}
+        cash = {"account": frappe.db.get_value("Account", {"company": note.company, "account_type": "Cash", "is_group": 0})}
+        entry = admin.insert("Journal Entry", voucher_type="Debit Note", company=note.company, posting_date=DATE, accounts=[
+            {**party, "reference_name": invoice.name, "debit_in_account_currency": 30},
+            {**party, "reference_name": note.name, "credit_in_account_currency": 30},
+            {**expense, "debit_in_account_currency": 5}, {**cash, "credit_in_account_currency": 5}])  # fmt: skip
+        entry.submit()
+        self.commit()
+        self.assertEqual((self.outstanding(note), self.outstanding(invoice), self.assigned(note)), (0, 70, []))
+        self.refused(self.undo(entry.name), "no longer there")
 
     def test_a_reversed_entry_assigns_nothing(self):
         from erpnext.accounts.doctype.journal_entry.journal_entry import make_reverse_journal_entry
