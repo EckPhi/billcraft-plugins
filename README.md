@@ -117,6 +117,10 @@ Install Paperless-ngx, sevdesk, and Lexware Office individually from **Settings 
 destinations for your organization. Existing Paperless-ngx, sevdesk, and Lexware Office
 destinations keep their saved settings while waiting for the matching exporter to be installed.
 
+If a vendor's name comes from a company register, BillCraft 2.14.0 and later tell the exporter the source. Lexware
+Office gets it as the remark of the voucher, and sevdesk as the comment of the voucher's position. Paperless-ngx has no
+text field for it in an upload, so it does not show the source.
+
 ## Text recognition
 
 Mistral OCR, Azure Document Intelligence, Google Document AI and Docling read payment slips and invoices
