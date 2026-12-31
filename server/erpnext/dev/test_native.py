@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 
 import admin
 import frappe
+from billcraft_connector import install
 
 SETTINGS = {}
 INVOICE = "Purchase Invoice"
@@ -1545,6 +1546,41 @@ class NativeTests(unittest.TestCase):
         first, again = send("search", query)[1], send("search", query)[1]
         self.assertTrue(first["items"][0]["id"])
         self.assertEqual(first, again)
+
+    def test_the_service_period_has_its_own_fields(self):
+        def dates(sent):
+            invoice = self.doc(sent)
+            return [value and str(value) for value in (invoice.billcraft_service_from, invoice.billcraft_service_through)]
+
+        november, none = {"from": "2026-11-01", "through": "2026-11-30"}, [None, None]
+        draft, sent = self.create(service_period=november)
+        self.assertEqual(dates(sent), ["2026-11-01", "2026-11-30"])
+        status, reply = self.update(draft, sent, service_period=None)
+        self.assertEqual(status, 200, reply)
+        self.assertEqual((dates(sent), self.read(sent)["service_period"]), (none, None))
+
+    def test_invoices_of_older_versions_get_the_dates_of_their_service_period(self):
+        november = {"from": "2026-11-01", "through": "2026-11-30"}
+        _, old = self.create(service_period=november)
+        _, without = self.create()
+        admin.post(old["id"])
+        before = self.read(old)
+        name, other = self.doc(old).name, self.doc(without).name
+        fields = ["billcraft_service_from", "billcraft_service_through", "modified"]
+        frappe.db.set_value(INVOICE, name, dict.fromkeys(fields[:2]), update_modified=False)
+        # Not every invoice comes from BillCraft.
+        frappe.db.set_value(INVOICE, other, "billcraft_reviewed", "", update_modified=False)
+        modified = frappe.db.get_value(INVOICE, name, "modified")
+        install.prepare()
+        self.commit()
+        self.assertEqual([str(value) for value in frappe.db.get_value(INVOICE, name, fields)],
+                         ["2026-11-01", "2026-11-30", str(modified)])
+        self.assertEqual(frappe.db.get_value(INVOICE, other, fields[:2]), (None, None))
+        self.assertEqual(self.read(old), before)
+        found = frappe.get_all(INVOICE, {"billcraft_service_from": ["<=", "2026-11-15"],
+                                         "billcraft_service_through": [">=", "2026-11-15"]}, pluck="name")
+        self.assertIn(name, found)
+        self.assertNotIn(other, found)
 
     def test_copies_and_amendments_get_their_own_id(self):
         draft, sent = self.create()

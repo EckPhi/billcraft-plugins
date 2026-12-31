@@ -98,11 +98,23 @@ def prepare():
             "search_index": 1,
         },
         {
+            "fieldname": "billcraft_service_from",
+            "label": "Service From",
+            "fieldtype": "Date",
+            "insert_after": "billcraft_document",
+        },
+        {
+            "fieldname": "billcraft_service_through",
+            "label": "Service Through",
+            "fieldtype": "Date",
+            "insert_after": "billcraft_service_from",
+        },
+        {
             "fieldname": "billcraft_reviewed",
             "label": "Values Reviewed in BillCraft",
             "fieldtype": "Code",
             "options": "JSON",
-            "insert_after": "billcraft_document",
+            "insert_after": "billcraft_service_through",
         },
     ]
     fields["Payment Entry"] = [
@@ -123,6 +135,15 @@ def prepare():
     for doctype in IDENTIFIED:
         # One statement also handles large tables, and leaves `modified` alone.
         frappe.db.sql(f"update `tab{doctype}` set billcraft_id = uuid() where ifnull(billcraft_id, '') = ''")
+
+    # Older versions kept the service period only in the reviewed values.
+    frappe.db.sql(
+        """update `tabPurchase Invoice`
+           set billcraft_service_from = json_unquote(json_extract(billcraft_reviewed, '$.service_period.from')),
+               billcraft_service_through = json_unquote(json_extract(billcraft_reviewed, '$.service_period.through'))
+           where billcraft_service_from is null and json_valid(billcraft_reviewed)
+             and billcraft_reviewed like '%"service_period": {%'"""
+    )
 
     frappe.db.sql(
         """update `tabBillCraft Bank Retraction`
