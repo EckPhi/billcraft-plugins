@@ -1520,6 +1520,95 @@ class NativeTests(unittest.TestCase):
         self.refused(400, send("draft", body={**other, "expected": None, "tags": draft["tags"]}, key=new("key"),
                                authorization=both))
 
+    def only_center(self):
+        """The one cost center of the other company, and requests to that company."""
+        company, both = SETTINGS["other_company"], self.account_with_both_companies()
+        centers = frappe.get_all("Cost Center", {"company": company, "is_group": 0, "disabled": 0}, pluck="name")
+        self.assertEqual(len(centers), 1)
+
+        def save(draft, expected=None, name="draft", **changes):
+            body = {**draft, "expected": expected, **changes}
+            status, reply = send(name, body=body, key=new("key"), authorization=both)
+            self.assertEqual(status, 200, reply)
+            return reply["invoice"]
+
+        def read(sent):
+            return self.read(sent, {"company": company}, authorization=both)
+
+        taxes = {"total": money("120.00"), "subtotal": money("100.00"), "taxes": [tax("20.00", "100.00")]}
+        return centers[0], self.draft(company=company, tags=[], **taxes), save, read
+
+    @contextlib.contextmanager
+    def second_center(self):
+        company = SETTINGS["other_company"]
+        root = frappe.db.get_value("Cost Center", {"company": company, "is_group": 1})
+        center = admin.insert("Cost Center", cost_center_name=new("House"), parent_cost_center=root, company=company)
+        self.commit()
+        try:
+            yield center
+        finally:
+            frappe.db.rollback()
+            # Drafts can still refer to it.
+            frappe.db.set_value("Cost Center", center.name, "disabled", 1)
+            self.commit()
+
+    def test_the_only_cost_center_is_used_without_a_tag(self):
+        center, draft, save, read = self.only_center()
+        sent = save(draft)
+        invoice = self.doc(sent)
+        self.assertEqual({row.cost_center for row in [*invoice.items, *invoice.taxes]}, {center})
+        found = read(sent)
+        self.assertEqual((found["tags"], found["revision"]), ([], sent["revision"]))
+        # A person can post it as it is, and that is no edit of the tags either.
+        invoice.submit()
+        self.commit()
+        self.assertEqual((read(sent)["state"], read(sent)["tags"]), ("posted", []))
+
+    def test_the_only_cost_center_is_used_for_a_credit_note(self):
+        center, draft, save, read = self.only_center()
+        sent = save({**draft, "credited_invoice": None}, name="credit_note")
+        self.assertEqual(self.doc(sent).items[0].cost_center, center)
+        self.assertEqual(read(sent)["tags"], [])
+
+    def test_a_missing_tag_leaves_the_choice_between_several_cost_centers(self):
+        _, sent = self.create(tags=[])
+        self.assertFalse(self.doc(sent).items[0].cost_center)
+        self.assertEqual(self.read(sent)["tags"], [])
+
+    def test_an_automatic_cost_center_stays_when_a_second_one_is_added(self):
+        center, draft, save, read = self.only_center()
+        sent = save(draft)
+        with self.second_center() as second:
+            sent = save(draft, sent, total=money("60.00"), subtotal=None, taxes=[])
+            self.assertEqual(self.doc(sent).items[0].cost_center, center)
+            self.assertEqual(read(sent)["tags"], [])
+            self.assertFalse(self.doc(save({**draft, "document": new("doc")})).items[0].cost_center)
+            # What a person chooses is an edit, and a tag counts as one.
+            invoice = self.doc(sent)
+            invoice.items[0].cost_center = second.name
+            invoice.save()
+            self.commit()
+            self.assertEqual(read(sent)["tags"], [second.billcraft_id])
+            sent = {"id": sent["id"], "revision": read(sent)["revision"]}
+            tag = frappe.db.get_value("Cost Center", center, "billcraft_id")
+            sent = save(draft, sent, tags=[tag])
+            self.assertEqual((self.doc(sent).items[0].cost_center, read(sent)["tags"]), (center, [tag]))
+
+    def test_the_lines_of_an_accountant_stay_with_the_automatic_cost_center(self):
+        center, draft, save, read = self.only_center()
+        sent = save(draft)
+        invoice = self.doc(sent)
+        invoice.items[0].rate = 40
+        invoice.append("items", {**{name: invoice.items[0].get(name) for name in (
+            "item_name", "uom", "conversion_factor", "expense_account", "cost_center")}, "qty": 1, "rate": 60})
+        invoice.save()
+        self.commit()
+        found = read(sent)
+        self.assertEqual(found["tags"], [])
+        sent = save(draft, {"id": sent["id"], "revision": found["revision"]}, due_date="2026-12-20")
+        self.assertEqual([row.cost_center for row in self.doc(sent).items], [center, center])
+        self.assertEqual(read(sent)["tags"], [])
+
     def account_with_both_companies(self):
         email = f"{new('both')}@example.com"
         authorization = admin.account(email, admin.ROLE)
