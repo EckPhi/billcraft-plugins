@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generation": 19,
+  "generation": 20,
   "plugins": [
     {
       "id": "billcraft-azure-ocr",
@@ -54,6 +54,15 @@
       "id": "billcraft-lexware",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.2.0",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-lexware-v1.2.0/billcraft-lexware.zip",
+          "sha256": "280d15198706aed5eaea155ee9e8cbde42a1d352d6fdfb480d97a44bf3d15aae",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.1.1",
           "minBillCraftVersion": "2.8.0",
@@ -183,6 +192,15 @@
       "id": "billcraft-sevdesk",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.2.0",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-sevdesk-v1.2.0/billcraft-sevdesk.zip",
+          "sha256": "d557607865b669bbfcb6c22efd63d75c8384e657931d5f3fa507aa60820f2ca8",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.1.2",
           "minBillCraftVersion": "2.8.0",
