@@ -346,7 +346,7 @@ def test_paperless(session):
     headers = {"Authorization": f"Token {KEY}", "Accept": "application/json; version=9"}
     probe = {"request": "GET /paperless/api/statistics/", "headers": headers}
     tags = "/paperless/api/tags/"
-    find = {"request": f"GET {tags}?name__iexact=", "headers": headers}
+    find = {"request": f"GET {tags}?name__iexact=BillCraft", "headers": headers}
     session.test_connection("connection test", fields, (200, {"ok": True, "message": "Connected"}),
                             (200, {}), (200, {"results": []}), requests=[probe, find])
     no_tags = ("Connected. Invoices are sent without their tags, because the Paperless user may "
@@ -380,7 +380,10 @@ def test_paperless(session):
     finds = [{"request": f"GET {tags}?name__iexact={name}", "headers": headers}
              for name in ("B%C3%BCro+%26+Co", "House+1")]
     add = {"request": f"POST {tags}", "headers": headers, "json": {"name": "House 1", "matching_algorithm": 0}}
-    found, unknown = (200, {"results": [{"id": 7, "name": names[0]}]}), (200, {"results": []})
+    # Paperless lists the children of a tag too, so a reply can be long.
+    children = [{"id": 1000 + number, "name": "Child " * 40} for number in range(600)]
+    found = (200, {"results": [{"id": 7, "name": names[0], "children": children}]})
+    unknown = (200, {"results": []})
 
     def send_with(*ids):
         return {**send, "form": {**send["form"], "tags": list(ids) if len(ids) > 1 else ids[0]}}
@@ -400,6 +403,11 @@ def test_paperless(session):
                                   send_with("9", "7")],
                         status="failed", code="service_unavailable",
                         error="Paperless request failed with status 503: busy")
+    with session.tags("House 1", "House 2"):
+        # Together, these replies are longer than what the basic fuel of the sandbox is enough for.
+        twice = [{**finds[1], "request": f"GET {tags}?name__iexact=House+{number}"} for number in (1, 2)]
+        session.deliver("tags with many children", fields, found, found, (200, '"task-6"'),
+                        requests=[*twice, send_with("7", "7")], status="completed", reference="task-6")
     many = [f"Tag {number:02}" for number in range(33)]
     with session.tags(*many):
         replies = [reply for number in range(32) for reply in (unknown, (201, {"id": number + 1}))]

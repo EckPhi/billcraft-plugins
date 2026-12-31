@@ -29,7 +29,7 @@ fn redirected(code: u64) -> String {
 fn test_connection() -> Reply {
     match status(&http("probe", Value::Null, Value::Null)?) {
         401 | 403 => Err("Invalid API token".into()),
-        200..=299 => match find_tag("").map(|reply| status(&reply)) {
+        200..=299 => match find_tag("BillCraft").map(|reply| status(&reply)) {
             Ok(403) => Ok(
                 "Connected. Invoices are sent without their tags, because the Paperless user may \
                  not view tags"
@@ -62,14 +62,15 @@ fn paperless_tags(names: &[&str]) -> (Vec<String>, Option<String>) {
                 Ok(reply) => match status(&reply) {
                     200..=299 => {
                         let found = response_json(&reply);
-                        let found = found["results"].as_array();
+                        // A reply that BillCraft had to cut does not say that there is no such tag.
+                        let Some(found) = found["results"].as_array() else {
+                            missing.push(name);
+                            reason = "Paperless did not return a list of tags".into();
+                            continue;
+                        };
                         // Users can have tags of their own whose names only differ in case.
-                        let id = found
-                            .and_then(|tags| {
-                                let exact = tags.iter().find(|tag| tag["name"] == name);
-                                exact.or(tags.first())
-                            })
-                            .and_then(|tag| tag["id"].as_u64());
+                        let exact = found.iter().find(|tag| tag["name"] == name);
+                        let id = exact.or(found.first()).and_then(|tag| tag["id"].as_u64());
                         if let Some(id) = id {
                             ids.push(id.to_string());
                         } else if !may_add {
@@ -310,11 +311,30 @@ mod tests {
                 Value::Null,
                 "tags A, B. Adding tags to Paperless failed: no answer",
             ),
+            (
+                vec![
+                    json!({"status": 200, "text": "{\"results\": [{\"id\": 1"}),
+                    found(json!([{"id": 9, "name": "B"}])),
+                ],
+                json!(["9"]),
+                "tag A. Paperless did not return a list of tags",
+            ),
         ] {
             let (sent, note, _) = deliver_tags(&["A", "B"], replies);
             assert_eq!(sent, tags);
             assert_eq!(note.unwrap(), format!("Sent without the {reason}"));
         }
+    }
+
+    #[test]
+    fn a_long_list_of_missing_tags_keeps_the_reason() {
+        let names = vec!["x".repeat(500); 32];
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let note = deliver_tags(&names, vec![json!({"status": 403})])
+            .1
+            .unwrap();
+        assert!(note.len() < 500);
+        assert!(note.ends_with(", and 27 more. The Paperless user may not view tags"));
     }
 
     #[test]

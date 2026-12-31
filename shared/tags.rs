@@ -1,5 +1,5 @@
 //! For exporters that include this file as a module, like `vendor_credit.rs`.
-use billcraft_guest::exporter::{self, text, Failure, Reply};
+use billcraft_guest::exporter::{self, shortened, text, Failure, Reply};
 use serde_json::{json, Value};
 
 /// The export reference, and what the delivery left out.
@@ -22,9 +22,18 @@ pub fn note(missing: &[&str], reason: &str) -> Option<String> {
         [_] => "tag",
         _ => "tags",
     };
+    // BillCraft cuts long notes, and the reason must stay.
+    let mut names: Vec<_> = missing
+        .iter()
+        .take(5)
+        .map(|name| shortened(name, 60))
+        .collect();
+    if missing.len() > names.len() {
+        names.push(format!("and {} more", missing.len() - names.len()));
+    }
     Some(format!(
         "Sent without the {tags} {}. {reason}",
-        missing.join(", ")
+        names.join(", ")
     ))
 }
 
