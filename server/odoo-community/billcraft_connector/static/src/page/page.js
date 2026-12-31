@@ -30,6 +30,20 @@ export class BillcraftPage extends Component {
                     link: (company, values) => this.call("links/link", { company_id: Number(company), ...values }),
                     address: ({ record }) => `/odoo/account.move/${record}`,
                 },
+                suppliers: {
+                    load: (company) => this.call("suppliers", { company_id: Number(company) }),
+                    search: (company, waiting, billcraft) =>
+                        this.call("suppliers/search", { company_id: Number(company), waiting, billcraft }),
+                    start: (company, chosen) => this.call("suppliers/start", { company_id: Number(company), chosen }),
+                    keep: (company, values) => this.call("suppliers/keep", { company_id: Number(company), ...values }),
+                    save: (company, values) => this.call("suppliers/save", { company_id: Number(company), ...values }),
+                    link: (company, values) => this.call("suppliers/link", { company_id: Number(company), ...values }),
+                    createSupplier: (company, values) =>
+                        this.call("suppliers/create_supplier", { company_id: Number(company), ...values }),
+                    createVendor: (company, values) =>
+                        this.call("suppliers/create_vendor", { company_id: Number(company), ...values }),
+                    address: ({ record }) => `/odoo/res.partner/${record}`,
+                },
                 bank: {
                     load: (company, limit) => this.call("bank", { company_id: Number(company), limit }),
                     prepare: (company, booking, invoices) =>

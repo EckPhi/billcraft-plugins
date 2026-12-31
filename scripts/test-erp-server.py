@@ -566,10 +566,79 @@ class LiveTests(ServerTests):
             self.refused({409}, "read_upload", {"company": SETTINGS["company"], "request": request})
 
 
-# Only its helpers are inherited.
-for name in dir(ServerTests):
-    if name.startswith("test_"):
-        setattr(LiveTests, name, None)
+class VendorTests(LiveTests):
+    """The vendor sync. It uses the live connection, and therefore the same reader."""
+    SYNC = ("find_vendors", "start_vendors", "keep_erp_value", "link_vendor", "create_vendor")
+    ADDRESS = {"street": "Hauptstraße 1", "street2": "Top 2", "postal_code": "4020", "city": "Linz", "region": "", "country": "AT"}
+
+    def vendor(self, id=None):
+        [found] = self.ok("read_vendors", body={"company": SETTINGS["company"], "ids": [id or SETTINGS["vendor"]]})["vendors"]
+        return found["vendor"]
+
+    def change(self, **values):
+        found = self.vendor()
+        body = {"company": SETTINGS["company"], "expected": {"id": found["id"], "revision": found["revision"]}, "values": values}
+        return self.ok("update_vendor", body=body)["vendor"]
+
+    def test_suppliers_are_read_and_listed(self):
+        found = self.vendor()
+        self.assertEqual(set(found), {"id", "revision", "active", "changed_at", "changed_by", "url", "values"})
+        self.assertEqual(set(found["values"]), {"name", "vat_id", "email", "website", "address", "iban", "bic"})
+        self.assertEqual((found["id"], found["active"], set(found["values"]["address"])), (SETTINGS["vendor"], True, set(self.ADDRESS)))
+        self.assertIsNone(self.vendor("999999999"))
+        self.assertIsNone(self.vendor(SETTINGS["other_company_vendor"]))
+        listed, cursor = [], None
+        while True:
+            page = self.ok("list_vendors", {"company": SETTINGS["company"], **({"cursor": cursor} if cursor else {})})
+            listed += [item["id"] for item in page["items"]]
+            if not (cursor := page["next_cursor"]):
+                break
+        self.assertEqual(len(listed), len(set(listed)))
+        self.assertIn(SETTINGS["vendor"], listed)
+        self.assertNotIn(SETTINGS["other_company_vendor"], listed)
+
+    def test_only_synced_details_change_and_only_while_the_sync_is_on(self):
+        self.poll(None, accepts=self.SYNC)
+        name = self.vendor()["values"]["name"]
+        found = self.change(address=self.ADDRESS, email="office@example.com")
+        self.assertEqual((found["values"]["address"], found["values"]["email"], found["values"]["name"]),
+                         (self.ADDRESS, "office@example.com", name))
+        self.assertEqual(self.vendor(), found)
+        # An empty country means that BillCraft does not know it.
+        self.assertEqual(self.change(address={**self.ADDRESS, "city": "Wels", "country": ""})["values"]["address"]["country"], "AT")
+        found = self.vendor()
+        body = {"company": SETTINGS["company"], "expected": {"id": found["id"], "revision": found["revision"]}}
+        for values in ({}, None, {"iban": "AT611904300234573201"}, {"name": "Other", "bic": "BKAUATWW"}, {"active": False}, {"name": 1}):
+            self.refused({400}, "update_vendor", body={**body, "values": values})
+        self.refused({409}, "update_vendor", body={**body, "expected": {**body["expected"], "revision": "x"}, "values": {"email": ""}})
+        self.refused({409}, "update_vendor", body={**body, "expected": {"id": "999999999", "revision": "x"}, "values": {"email": ""}})
+        self.refused({400, 417, 422}, "update_vendor", body={**body, "values": {"address": {**self.ADDRESS, "country": "XX"}}})
+        self.refused({403}, "update_vendor", body={**body, "values": {"email": ""}}, authorization=SETTINGS["readonly_authorization"])
+        self.poll(None, accepts=["upload"])
+        self.refused({403}, "update_vendor", body={**body, "values": {"email": ""}})
+        self.assertEqual(self.vendor(), found)
+
+    def test_a_changed_supplier_is_reported_without_an_echo(self):
+        def settled(position):
+            while (found := self.poll(position, accepts=self.SYNC))["position"] != position:
+                position = found["position"]
+            return position
+        position = settled(self.poll(None, accepts=self.SYNC)["position"])
+        name = new("Supplier")
+        subprocess.run([*SETTINGS["rename_vendor_command"], SETTINGS["other_vendor"], name], check=True, stdout=subprocess.DEVNULL)
+        found = self.poll(position, accepts=self.SYNC)
+        self.assertEqual(found["vendors"], [SETTINGS["other_vendor"]])
+        self.assertEqual(self.vendor(SETTINGS["other_vendor"])["values"]["name"], name)
+        position = settled(found["position"])
+        self.change(website=f"https://{name.lower()}.example.com")
+        self.assertEqual(self.poll(position, accepts=self.SYNC)["position"], position)
+
+
+# Only their helpers are inherited.
+for tests in (LiveTests, VendorTests):
+    for name in dir(tests.__base__):
+        if name.startswith("test_"):
+            setattr(tests, name, None)
 
 
 def main():

@@ -52,6 +52,17 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 			link: (company, values) => call("links.link", { form: form({ company, ...values }) }),
 			address: ({ name }) => frappe.utils.get_form_link("Purchase Invoice", name),
 		},
+		suppliers: {
+			load: (company) => call("supplier_sync.state", { query: { company } }),
+			search: (company, waiting, billcraft) => call("supplier_sync.search", { form: form({ company, waiting, billcraft }) }),
+			start: (company, chosen) => call("supplier_sync.start", { form: form({ company, chosen: JSON.stringify(chosen) }) }),
+			keep: (company, values) => call("supplier_sync.keep", { form: form({ company, ...values }) }),
+			save: (company, values) => call("supplier_sync.save", { form: form({ company, ...values }) }),
+			link: (company, values) => call("supplier_sync.link", { form: form({ company, ...values }) }),
+			createSupplier: (company, values) => call("supplier_sync.create_supplier", { form: form({ company, ...values }) }),
+			createVendor: (company, values) => call("supplier_sync.create_vendor", { form: form({ company, ...values }) }),
+			address: ({ record }) => frappe.utils.get_form_link("Supplier", record),
+		},
 		bank: {
 			load: (company, limit) => call("bank_matching.state", { query: { company, limit } }),
 			prepare: (company, booking, invoices) => call("bank_matching.prepare", { query: { company, booking, invoices: JSON.stringify(invoices) } }),

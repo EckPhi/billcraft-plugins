@@ -30,8 +30,8 @@
 .billcraft-page .bc-bad { --bc-tone: #cf3a3a; }
 
 .billcraft-page .bc-columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.billcraft-page :is(.bc-first, .bc-work, .bc-side) { display: grid; gap: 16px; }
-.billcraft-page :is(.bc-recent, .bc-bank, .bc-matched, .bc-links, .bc-missing):empty { display: none; }
+.billcraft-page :is(.bc-first, .bc-work, .bc-side, .bc-single) { display: grid; gap: 16px; }
+.billcraft-page :is(.bc-recent, .bc-bank, .bc-matched, .bc-links, .bc-missing, .bc-suppliers, .bc-single):empty { display: none; }
 .billcraft-page .bc-card { border: 1px solid var(--bc-line); border-radius: 10px; overflow: hidden; }
 .billcraft-page .bc-card > header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; padding: 12px 14px; }
 .billcraft-page .bc-card > .bc-note { padding: 0 14px 14px; }
@@ -77,6 +77,10 @@
 .billcraft-page .bc-link-recent h3 { margin: 0; padding: 12px 14px 8px; font-size: 14px; font-weight: 600; }
 .billcraft-page .bc-link-file { position: relative; overflow: hidden; margin: 0; }
 .billcraft-page .bc-link-file input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 0; cursor: pointer; }
+
+.billcraft-page .bc-choice > .bc-link-table { background: none; }
+.billcraft-page .bc-supplier-step td { border-top: 0; padding-top: 0; }
+.billcraft-page .bc-supplier-step :is(.bc-actions, .bc-link-confirm) { margin: 6px 0 8px; }
 
 .billcraft-page .bc-button, .billcraft-page .bc-link { min-height: 34px; margin: 0; font-size: 14px; cursor: pointer; }
 .billcraft-page .bc-button { display: inline-flex; align-items: center; padding: 4px 14px; border: 1px solid var(--bc-line); border-radius: 8px; background: none; font-weight: 500; text-decoration: none; }

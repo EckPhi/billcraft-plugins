@@ -12,7 +12,7 @@ from werkzeug.exceptions import BadRequest, Conflict
 from odoo import api, fields, models
 from odoo.tools import config
 
-from .. import client, overview, unlinked
+from .. import client, overview, unlinked, vendors
 
 # Web servers commonly end a request after 30 seconds or more.
 MAX_WAIT = 25
@@ -30,12 +30,13 @@ MAX_AGE = 7 * 24 * 3600
 MAX_ROWS = 10_000
 # After this many failures, a change is no longer sent as a notification.
 ATTEMPTS = 5
-NO_OVERVIEW = {"overview": False, "overview_at": 0, **unlinked.NOTHING}
+NO_OVERVIEW = {"overview": False, "overview_at": 0, **unlinked.NOTHING, **vendors.NOTHING}
 
 
-def batch(position, periods=(), bills=(), requests=(), reset=False):
+def batch(position, periods=(), bills=(), requests=(), suppliers=(), reset=False):
+    # An earlier BillCraft, which does not sync vendors, does not know them.
     return {"position": position, "reset": reset, "bank_periods": list(periods), "invoices": list(bills),
-            "requests": list(requests)}
+            **({"vendors": list(suppliers)} if suppliers else {}), "requests": list(requests)}
 
 
 class BillcraftConnection(models.Model):
@@ -65,6 +66,11 @@ class BillcraftConnection(models.Model):
     unlinked = fields.Text("Bills to Link", readonly=True, prefetch=False)
     unlinked_at = fields.Float("Bills to Link Received", readonly=True, digits=(16, 3))
     unlinked_problem = fields.Char("Problem with the Bills to Link", readonly=True)
+
+    # What needs a person in the vendor sync, see billcraft_vendor_request.py.
+    vendors = fields.Text("Suppliers to Check", readonly=True, prefetch=False)
+    vendors_at = fields.Float("Suppliers to Check Received", readonly=True, digits=(16, 3))
+    vendors_problem = fields.Char("Problem with the Suppliers to Check", readonly=True)
 
     _company_unique = models.Constraint("UNIQUE(company_id)", "The company already has a connection.")
 
@@ -170,11 +176,21 @@ class BillcraftConnection(models.Model):
                  and connection.confirmed <= number <= connection.handed)
         if unlinked.LINK not in accepts:
             self.env["billcraft.link"]._billcraft_give_up(connection.company_id, "not_allowed")
+        if vendors.FIND not in accepts:
+            self.env["billcraft.vendor.request"]._billcraft_give_up(connection.company_id, "not_allowed")
         rows = self.env["billcraft.change"].sudo().search([("company_id", "=", connection.company_id.id)])
         values = {"reader": reader, "accepts": " ".join(accepts), "waiting_until": 0, "seen": time.time()}
         if unlinked.FIND not in accepts:
             # An administrator of BillCraft does not allow it, or no longer.
             values.update(unlinked.NOTHING)
+        if vendors.FIND not in accepts:
+            values.update(vendors.NOTHING)
+            # BillCraft reads all suppliers when the sync is turned on again.
+            off = rows.filtered("vendor_number")
+            rows -= off
+            off.unlink()
+        if connection._billcraft_accepts(vendors.FIND) != (vendors.FIND in accepts):
+            self.env.transaction.invalidate_ormcache()
         if known:
             values.update(turn=turn, confirmed=number)
             done = rows.filtered(lambda row: not row.kind and 0 < row.position <= number)
@@ -234,8 +250,9 @@ class BillcraftConnection(models.Model):
                 row.unlink()
         self.handed += 1
         rows.position = self.handed
-        periods, bills, _covered = rows.filtered(lambda row: not row.kind)._billcraft_combine(ROWS)
-        result = batch(f"{self.epoch}:{self.handed}", periods, bills, requests)
+        periods, bills, _covered = rows.filtered(lambda row: not row.kind and not row.vendor_number)._billcraft_combine(ROWS)
+        suppliers = dict.fromkeys(str(row.vendor_number) for row in rows if row.vendor_number)
+        result = batch(f"{self.epoch}:{self.handed}", periods, bills, requests, suppliers)
         self._billcraft_restart()
         return result
 
@@ -262,6 +279,7 @@ class BillcraftConnection(models.Model):
                     rows = rows.filtered(lambda row: row.attempts >= ATTEMPTS)
                 rows.unlink()
                 self.env["billcraft.link"]._billcraft_give_up(connection.company_id, "unavailable")
+                self.env["billcraft.vendor.request"]._billcraft_give_up(connection.company_id, "unavailable")
                 connection.write({"epoch": False, **NO_OVERVIEW})
                 self.env.transaction.invalidate_ormcache()
         self._billcraft_restart()

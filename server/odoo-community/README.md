@@ -46,6 +46,15 @@ looks for that bill. Otherwise it would take the bill for a deleted one.
 In BillCraft, enter the address, the API key, and as the company the ID of the company in Odoo. The ID is in
 the address of the company's page, for example `1`.
 
+### Rights for the vendor sync
+
+Add the group **BillCraft Vendor Sync** (`billcraft_connector.group_vendor_sync`) to the same user only while the [vendor sync](#vendor-sync)
+is turned on in BillCraft, and remove it when you turn it off. It lets the account change contacts, but not create or delete them, and not
+change bank accounts.
+
+The module itself refuses changes from BillCraft while the sync is off, and any other field than the synced ones. But the API key of the account also opens
+Odoo's external API, where it could change every field of a contact. Keep it as safe as a password.
+
 ## How values map
 
 | BillCraft | Odoo |
@@ -264,6 +273,8 @@ BillCraft's ERP preview. This changes nothing in Odoo.
   See [Match bank bookings](#match-bank-bookings).
 - **Invoices to link:** invoices that BillCraft and Odoo both have, but do not know of each other. See
   [Link existing invoices](#link-existing-invoices).
+- **Suppliers:** what differs between BillCraft and Odoo, and which suppliers only one of them has. See
+  [Vendor sync](#vendor-sync).
 - **The connection:** whether BillCraft is connected, its last contact, why it did not get the last
   [change notification](#notify-billcraft-about-changes), and what is not set up yet.
 
@@ -318,13 +329,41 @@ invoices. It needs BillCraft 2.14.0 or later and the [live connection](#live-con
 - **Rights:** seeing the list needs the right to read vendor bills, and linking also the right to change them. If a record rule hides a bill from a person, the page only says that there is one more. The page acts with the
   rights of the person, never with those of the service account.
 
+### Vendor sync
+
+BillCraft and Odoo can keep the details of linked suppliers the same, in both directions: name, address, VAT ID, email, website and
+bank account. An administrator of BillCraft turns it on with **Sync vendors with the ERP** on the page of the Odoo plugin. It is off
+by default. It needs BillCraft 2.14.0 or later, version 0.9.0 of the plugin, the [live connection](#live-connection), and more rights for the
+[service account](#rights-for-the-vendor-sync).
+
+- **Start:** nothing changes until a person has seen the differences of a supplier and selected **Start the sync**. Suppliers
+  that are the same on both sides can be started together.
+- **After that:** if somebody changes a detail on one side, the other side follows within seconds. If both sides changed it, the page
+  shows both values and a person chooses. Saving a supplier in Odoo never waits for BillCraft. What changes while BillCraft
+  is off is compared when it returns.
+- **Bank accounts:** a new bank account from BillCraft is saved only after a person has compared the old and the new one here
+  and confirmed it. A new one from Odoo waits for a person in BillCraft.
+- **Only on one side:** the page lists them and suggests pairs with the same VAT ID or IBAN. A person links them, or creates the missing
+  one. Nothing is linked or created by itself.
+- **Not synced:** sender addresses, accepted domains and other settings for incoming invoices. They stay in BillCraft. Tax IDs are not synced either, because Odoo has no
+  separate field for them.
+- **What Odoo stores:** the supplier is the contact of the company itself, and not its people or other addresses. The bank account is the first one
+  that this company can use. Odoo does not trust a new one until somebody turns on **Trust Bank Account** for it.
+- **Several companies:** a contact without a company belongs to all of them. If two companies are connected with two BillCraft organizations
+  and both sync it, a change from one also reaches the other.
+- **Merged and archived contacts:** after a merge with Odoo's **Merge** action, BillCraft continues with the contact that is left. An archived or deleted
+  contact is shown and no longer synced. BillCraft never deletes or archives anything.
+- **Rights:** the list needs the right to change all contacts (**Creation** under **Contact**), because it shows bank accounts. A new bank
+  account needs the right to change bank accounts. The page acts with the rights of the
+  person, never with those of the service account.
+
 ## Live connection
 
 BillCraft keeps a request open to Odoo for each connected company, and Odoo answers it as soon as an invoice, a bank
 transaction or a payment changed. BillCraft then reads the change right away instead of with its next scheduled read.
 This needs no settings in Odoo beyond the **BillCraft Connector** group of the service account, and also works with BillCraft's desktop app, because Odoo never calls BillCraft.
 
-It needs version 0.5.0 of the plugin for the open work and the links on the [BillCraft page](#billcraft-page), and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
+It needs version 0.5.0 of the plugin for the open work and the links on the [BillCraft page](#billcraft-page), 0.9.0 for the vendor sync, and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
 The plugin's page in BillCraft shows whether the connection works. **Accounting → Configuration → BillCraft Routing** shows the same in Odoo.
 
 - **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example

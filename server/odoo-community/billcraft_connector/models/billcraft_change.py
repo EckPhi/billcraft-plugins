@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from odoo import api, fields, models
 
-from .. import client, unlinked
+from .. import client, unlinked, vendors
 from ..routing import is_billcraft
 from . import billcraft_connection
 
@@ -33,6 +33,7 @@ class BillcraftChange(models.Model):
     journal_number = fields.Integer()
     booking_date = fields.Date()
     bill_number = fields.Integer()
+    vendor_number = fields.Integer()
     attempts = fields.Integer()
     # The position in the list that BillCraft reads. 0 until the row was sent.
     position = fields.Integer()
@@ -42,6 +43,9 @@ class BillcraftChange(models.Model):
     link_id = fields.Many2one("billcraft.link", index="btree_not_null", ondelete="cascade")
     # How many of BillCraft's invoices to leave out of the list.
     skip = fields.Integer()
+    # The same for its vendors, and what a person asks it to do with one.
+    reference = fields.Char()
+    vendor_request_id = fields.Many2one("billcraft.vendor.request", index="btree_not_null", ondelete="cascade")
     # Row IDs can repeat after a database was restored.
     token = fields.Char(index="btree_not_null")
 
@@ -54,19 +58,38 @@ class BillcraftChange(models.Model):
         return frozenset((routings.company_id | connections.company_id).ids)
 
     @api.model
+    @api.ormcache()
+    def _billcraft_vendor_companies(self):
+        """The companies whose suppliers BillCraft follows."""
+        connections = self.env["billcraft.connection"].sudo().search([("epoch", "!=", False)])
+        return frozenset(connections.filtered(lambda found: found._billcraft_accepts(vendors.FIND)).company_id.ids)
+
+    @api.model
+    def _billcraft_note_vendors(self, partners):
+        """Notes suppliers for every company that can use them."""
+        companies = self._billcraft_vendor_companies()
+        self._billcraft_collect({
+            (company, 0, None, 0, partner.id) for company in companies for partner in partners
+            if not partner.company_id or company in partner.company_id.child_ids.ids + partner.company_id.ids})
+
+    @api.model
     def _billcraft_note(self, *, statements=(), bills=(), periods=()):
         """Notes statement lines, vendor bills, and periods as tuples of company, journal and date."""
         companies = self._billcraft_companies()
         if not companies:
             return
-        found = {(company, journal, day, 0) for company, journal, day in periods if company in companies}
+        found = {(company, journal, day, 0, 0) for company, journal, day in periods if company in companies}
         for line in statements:
             if line.company_id.id in companies and line.journal_id.type == "bank":
-                found.add((line.company_id.id, line.journal_id.id, line.date, 0))
+                found.add((line.company_id.id, line.journal_id.id, line.date, 0, 0))
         # BillCraft's own changes are no news.
         for bill in bills if not is_billcraft(self.env) else ():
             if bill.move_type in ("in_invoice", "in_refund") and bill.company_id.id in companies:
-                found.add((bill.company_id.id, 0, None, bill.id))
+                found.add((bill.company_id.id, 0, None, bill.id, 0))
+        self._billcraft_collect(found)
+
+    @api.model
+    def _billcraft_collect(self, found):
         if not found:
             return
         # Collected until the end of the transaction, because one action writes a record many times. After a rollback
@@ -83,10 +106,11 @@ class BillcraftChange(models.Model):
         found = self.env.cr.precommit.data.pop(KEY, ())
         # Always new rows. Updating a shared one would make simultaneous bookings fail.
         self.create([
-            {"company_id": company, "journal_number": journal, "booking_date": day, "bill_number": bill}
-            for company, journal, day, bill in found])
+            {"company_id": company, "journal_number": journal, "booking_date": day, "bill_number": bill,
+             "vendor_number": vendor}
+            for company, journal, day, bill, vendor in found])
         self.env.flush_all()
-        companies = {company for company, *_ in found}
+        companies = {company for company, *_rest, vendor in found if not vendor}
         if self.env["billcraft.routing"].sudo().search_count(
                 [("notify", "=", True), ("company_id", "in", list(companies))], limit=1):
             self.env.ref("billcraft_connector.cron_notify").sudo()._trigger()
@@ -111,7 +135,12 @@ class BillcraftChange(models.Model):
             return self.upload_id._billcraft_describe() if wanted else None
         if self.kind == unlinked.FIND:
             return self.env["billcraft.link"]._billcraft_describe_search(self)
-        return self.link_id._billcraft_describe() if self.kind == unlinked.LINK else None
+        if self.kind == unlinked.LINK:
+            return self.link_id._billcraft_describe()
+        if self.kind == vendors.FIND:
+            skipped = vendors.skips(self.reference)
+            return {"skip_waiting": skipped["waiting"], "skip_billcraft": skipped["billcraft"]}
+        return self.vendor_request_id._billcraft_describe() if self.vendor_request_id else None
 
     def _billcraft_answered(self, result):
         """Stores the result of this request."""
@@ -124,6 +153,12 @@ class BillcraftChange(models.Model):
                 connection.write(unlinked.received(result))
         elif self.kind == unlinked.LINK:
             self.link_id._billcraft_answered(result)
+        elif self.kind == vendors.FIND:
+            connection = self.env["billcraft.connection"]._billcraft_of(self.company_id)
+            if connection._billcraft_accepts(vendors.FIND):
+                connection.write(vendors.received(self.reference, result))
+        elif self.vendor_request_id:
+            self.vendor_request_id._billcraft_answered(result)
 
     def _billcraft_combine(self, limit):
         return client.combine((
@@ -149,7 +184,7 @@ class BillcraftChange(models.Model):
         if not routing.exists().notify:
             return False
         rows = self.search([("company_id", "=", routing.company_id.id), ("kind", "=", False),
-                            ("attempts", "<", ATTEMPTS)], limit=ROWS)
+                            ("vendor_number", "=", 0), ("attempts", "<", ATTEMPTS)], limit=ROWS)
         if not rows:
             return False
         cron = self.env.ref("billcraft_connector.cron_notify").sudo()

@@ -69,7 +69,7 @@ def wake(company):
 def deliver_waiting():
     """The scheduler sends what is left, for example after a failure."""
     live.tidy()
-    for company in set(frappe.get_all(CHANGE, {"kind": ["is", "not set"]}, pluck="company")):
+    for company in set(frappe.get_all(CHANGE, {"kind": ["is", "not set"], "vendor": ["is", "not set"]}, pluck="company")):
         wake(company)
 
 
@@ -94,7 +94,7 @@ def deliver(company):
         ):
             return
         rows = frappe.get_all(
-            CHANGE, {"company": company, "kind": ["is", "not set"], "attempts": ["<", ATTEMPTS]}, ["name", "account", "booking_date", "invoice", "attempts"],
+            CHANGE, {"company": company, "kind": ["is", "not set"], "vendor": ["is", "not set"], "attempts": ["<", ATTEMPTS]}, ["name", "account", "booking_date", "invoice", "attempts"],
             order_by="creation, name", limit_page_length=ROWS,
         )  # fmt: skip
         if not rows:

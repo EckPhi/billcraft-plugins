@@ -6,6 +6,12 @@
         <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
         <field name="comment">For the service account that BillCraft signs in with.</field>
     </record>
+    <!-- An addition for the same account, only for the vendor sync. -->
+    <record id="group_vendor_sync" model="res.groups">
+        <field name="name">BillCraft Vendor Sync</field>
+        <field name="implied_ids" eval="[(4, ref('group_connector'))]"/>
+        <field name="comment">Lets the service account of BillCraft also change contacts. Only needed while the vendor sync is turned on in BillCraft.</field>
+    </record>
     <!-- Not implied by any other group, because it is meant as an exception. -->
     <record id="group_direct_bills" model="res.groups">
         <field name="name">BillCraft Direct Bills</field>

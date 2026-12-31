@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import frappe
 
-from billcraft_connector import client, overview, unlinked
+from billcraft_connector import client, overview, unlinked, vendors
 from billcraft_connector.errors import Refused
 
 CONNECTION = "BillCraft Connection"
@@ -32,7 +32,7 @@ MAX_AGE = 7 * 24 * 3600
 MAX_ROWS = 10_000
 # After this many failures, a change is no longer sent as a notification.
 ATTEMPTS = 5
-NO_OVERVIEW = {"overview": None, "overview_at": 0, **unlinked.NOTHING}
+NO_OVERVIEW = {"overview": None, "overview_at": 0, **unlinked.NOTHING, **vendors.NOTHING}
 
 
 def state(company):
@@ -117,6 +117,12 @@ def give_up_links(company, reason):
     links.give_up(company, reason)
 
 
+def give_up_suppliers(company, reason):
+    from billcraft_connector import supplier_sync
+
+    supplier_sync.give_up(company, reason)
+
+
 def remove(filters):
     delete(frappe.get_all(CHANGE, filters, pluck="name"))
 
@@ -166,7 +172,7 @@ def read(company, reader, position, wait, accepted, describe):
             frappe.db.rollback()
             left = end - time.monotonic()
             if left <= 0:
-                return batch_of(position, [], [], [])
+                return batch_of(position)
             time.sleep(min(1, left))
     finally:
         frappe.db.rollback()
@@ -196,6 +202,11 @@ def start(company, reader, position, accepted, turn):
     if unlinked.FIND not in accepted:
         # An administrator of BillCraft does not allow it, or no longer.
         values.update(unlinked.NOTHING)
+    if vendors.FIND not in accepted:
+        values.update(vendors.NOTHING)
+        # BillCraft reads all suppliers when the sync is turned on again.
+        remove({"company": company, "vendor": ["is", "set"]})
+        give_up_suppliers(company, "not_allowed")
     if unlinked.LINK not in accepted:
         give_up_links(company, "not_allowed")
     if known:
@@ -242,7 +253,7 @@ def new_rows(company, accepted):
         wanted |= change.kind.isin(accepted)
     return (
         frappe.qb.from_(change)
-        .select(change.name, change.company, change.account, change.booking_date, change.invoice, change.kind, change.reference)
+        .select(change.name, change.company, change.account, change.booking_date, change.invoice, change.vendor, change.kind, change.reference)
         .where((change.company == company) & (change.position == 0) & wanted)
         .orderby(change.creation, change.name)
         .limit(ROWS)
@@ -253,13 +264,13 @@ def take(company, position, turn, accepted, describe):
     """The next batch, or None if there is nothing yet."""
     if state(company).turn != turn:
         # This BillCraft has asked again, so nobody waits for this answer.
-        return batch_of(position, [], [], [])
+        return batch_of(position)
     if not new_rows(company, accepted).limit(1).run():
         return None
     lock(company)
     found = state(company)
     if found.turn != turn:
-        return batch_of(position, [], [], [])
+        return batch_of(position)
     rows = new_rows(company, accepted).run(as_dict=True)
     if not rows:
         return None
@@ -279,13 +290,16 @@ def take(company, position, turn, accepted, describe):
     frappe.db.set_value(CONNECTION, {"company": company}, "handed", handed, update_modified=False)
     frappe.db.commit()
     periods, invoices, _covered = client.combine(
-        ((row.name, row.account, row.booking_date, row.invoice) for row in changes), ROWS)
-    return batch_of(f"{found.epoch}:{handed}", periods, invoices, requests)
+        ((row.name, row.account, row.booking_date, row.invoice) for row in changes if not row.vendor), ROWS)
+    suppliers = list(dict.fromkeys(row.vendor for row in changes if row.vendor))
+    return batch_of(f"{found.epoch}:{handed}", periods, invoices, suppliers, requests)
 
 
-def batch_of(position, periods, invoices, requests):
+def batch_of(position, periods=(), invoices=(), suppliers=(), requests=()):
     return {
-        "position": position, "reset": False, "bank_periods": periods, "invoices": invoices, "requests": requests,
+        "position": position, "reset": False, "bank_periods": list(periods), "invoices": list(invoices), "requests": list(requests),
+        # An earlier BillCraft, which does not sync vendors, does not know them.
+        **({"vendors": list(suppliers)} if suppliers else {}),
     }  # fmt: skip
 
 
@@ -315,6 +329,7 @@ def tidy():
                 changes["attempts"] = [">=", ATTEMPTS]
             remove(changes)
             give_up_links(company, "unavailable")
+            give_up_suppliers(company, "unavailable")
             frappe.db.set_value(
                 CONNECTION, {"company": company}, {"epoch": None, **NO_OVERVIEW}, update_modified=False)
         frappe.db.commit()

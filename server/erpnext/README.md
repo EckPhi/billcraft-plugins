@@ -52,6 +52,21 @@ the account cannot read, it fails with 403, because BillCraft would otherwise ta
 Generate the API key in the user's settings, and enter it in BillCraft as `key:secret`. The company ID in
 BillCraft is the exact company name in ERPNext.
 
+### Rights for the vendor sync
+
+Add these to the same role only while the [vendor sync](#vendor-sync) is turned on in BillCraft, and remove them when you turn it off:
+
+| DocType | Permissions |
+| --- | --- |
+| Supplier | Read, Write |
+| Address | Read, Write, Create |
+| Contact | Read, Write, Create |
+| Bank Account | Read |
+
+The app itself refuses changes from BillCraft while the sync is off, and any other field than the synced ones. A bank account is never changed with these
+rights. But the API key of the account also opens ERPNext's general API, where it could change every field of these records. Keep it as safe
+as a password.
+
 ## How values are stored
 
 | BillCraft | ERPNext |
@@ -261,6 +276,8 @@ The page **BillCraft** is beside **Purchase Invoice**: in the workspace **Payabl
   fit. See [Match bank bookings](#match-bank-bookings).
 - **Invoices to link:** invoices that BillCraft and ERPNext both have, but do not know of each other. See
   [Link existing invoices](#link-existing-invoices).
+- **Suppliers:** what differs between BillCraft and ERPNext, and which suppliers only one of them has. See
+  [Vendor sync](#vendor-sync).
 - **The connection:** whether BillCraft is connected, its last contact, why it did not get the last
   [change notification](#notify-billcraft-about-changes), and what is not set up yet.
 
@@ -319,6 +336,36 @@ invoices. It needs BillCraft 2.14.0 or later and the [live connection](#live-con
 - **Rights:** seeing the list needs the right to read all purchase invoices of the company, and linking also needs **Write**. People whose user permissions limit them to some suppliers or invoices see neither list. The page acts with the
   rights of the person, never with those of the service account.
 
+### Vendor sync
+
+BillCraft and ERPNext can keep the details of linked suppliers the same, in both directions: name, address, VAT ID, email, website and
+bank account. An administrator of BillCraft turns it on with **Sync vendors with the ERP** on the page of the ERPNext plugin. It is off
+by default. It needs BillCraft 2.14.0 or later, version 0.9.0 of the plugin, the [live connection](#live-connection), and more rights for the
+[service account](#rights-for-the-vendor-sync).
+
+- **Start:** nothing changes until a person has seen the differences of a supplier and selected **Start the sync**. Suppliers
+  that are the same on both sides can be started together.
+- **After that:** if somebody changes a detail on one side, the other side follows within seconds. If both sides changed it, the page
+  shows both values and a person chooses. Saving a supplier in ERPNext never waits for BillCraft. What changes while BillCraft
+  is off is compared when it returns.
+- **Bank accounts:** a new bank account from BillCraft is saved only after a person has compared the old and the new one here
+  and confirmed it. A new one from ERPNext waits for a person in BillCraft.
+- **Only on one side:** the page lists them and suggests pairs with the same VAT ID or IBAN. A person links them, or creates the missing
+  one. Nothing is linked or created by itself.
+- **Not synced:** sender addresses, accepted domains and other settings for incoming invoices. They stay in BillCraft. Tax IDs are not synced either, because ERPNext has no
+  separate field for them.
+- **What ERPNext stores:** the VAT ID is the **Tax ID**. The address, the email and the bank account are the ones that the supplier
+  has as primary or default, or else its oldest ones. BillCraft changes these records, and creates one only if there is none. It does not change
+  an address or a contact that also belongs to somebody else, and says so.
+- **Banks:** ERPNext needs a **Bank** for each bank account. The page finds it by the BIC or by the bank code in the IBAN, and otherwise
+  creates it. By default, only a **System Manager** can create banks, so other people may have to ask for it first.
+- **Renamed, merged and disabled suppliers:** a new name goes to BillCraft as any other change. The ID of a supplier in ERPNext stays the same
+  when BillCraft changes its name. After a merge, BillCraft continues with the supplier that is left. A disabled or deleted supplier is
+  shown and no longer synced. BillCraft never deletes or disables anything.
+- **Rights:** the list needs the roles to read and write all suppliers, because it shows bank accounts. Creating a supplier needs **Create** for it,
+  and a new bank account **Write** and **Create** for **Bank Account**. The page acts with the rights of the
+  person, never with those of the service account.
+
 ## Live connection
 
 BillCraft keeps a request open to ERPNext for each connected company, and ERPNext answers it as soon as an invoice, a bank
@@ -327,7 +374,7 @@ This also works with BillCraft's desktop app, because ERPNext never calls BillCr
 [service account](#service-account) needs **Read** and **Write** for **BillCraft Connection**. Add them if you created the
 role before this version. Do not give them to people, because they could then take changes away from BillCraft.
 
-It needs version 0.5.0 of the plugin for the open work and the links on the [BillCraft page](#billcraft-page), and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
+It needs version 0.5.0 of the plugin for the open work and the links on the [BillCraft page](#billcraft-page), 0.9.0 for the vendor sync, and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
 The plugin's page in BillCraft shows whether the connection works. **Check Connection** in **BillCraft Routing** shows the same in ERPNext.
 
 - **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example

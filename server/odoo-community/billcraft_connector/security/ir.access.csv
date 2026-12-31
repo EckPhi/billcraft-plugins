@@ -19,3 +19,6 @@ upload_company_rule,BillCraft uploads: company,billcraft.upload,,crud,"[('compan
 connection_admin,BillCraft connections: administrators read,billcraft.connection,base.group_system,r,
 link_admin,BillCraft links: administrators read,billcraft.link,base.group_system,r,
 change_admin,BillCraft changes: administrators read,billcraft.change,base.group_system,r,
+vendor_sync_partner,BillCraft Vendor Sync: change contacts that are not users,res.partner,group_vendor_sync,u,"[('partner_share', '=', True)]"
+vendor_request_admin,BillCraft vendor requests: administrators read,billcraft.vendor.request,base.group_system,r,
+partner_alias_admin,BillCraft merged contacts: administrators read,billcraft.partner.alias,base.group_system,r,

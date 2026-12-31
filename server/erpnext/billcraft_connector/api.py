@@ -11,7 +11,9 @@ import erpnext
 import frappe
 from werkzeug.wrappers import Response
 
-from billcraft_connector import bank, client, links, live, mapped_records, purchase_invoices, unlinked, uploads
+from billcraft_connector import (
+    bank, client, links, live, mapped_records, purchase_invoices, supplier_sync, suppliers, unlinked, uploads, vendors,
+)  # fmt: skip
 from billcraft_connector.errors import Refused
 
 LOG = "BillCraft Request"
@@ -273,7 +275,10 @@ def live_company(name):
 
 
 # What BillCraft needs to know about each kind of request.
-REQUESTS = {client.UPLOAD_REQUEST: uploads.describe, unlinked.FIND: links.describe_search, unlinked.LINK: links.describe}
+REQUESTS = {
+    client.UPLOAD_REQUEST: uploads.describe, unlinked.FIND: links.describe_search, unlinked.LINK: links.describe,
+    vendors.FIND: supplier_sync.describe_search, **dict.fromkeys(vendors.ACTIONS, supplier_sync.describe),
+}  # fmt: skip
 
 
 @endpoint("POST")
@@ -308,6 +313,8 @@ def results():
         client.UPLOAD_REQUEST: uploads.fetched,
         unlinked.FIND: functools.partial(links.searched, company),
         unlinked.LINK: links.answered,
+        vendors.FIND: functools.partial(supplier_sync.searched, company),
+        **dict.fromkeys(vendors.ACTIONS, supplier_sync.answered),
     })
     return {}
 
@@ -321,6 +328,27 @@ def overview():
         raise Refused(400, "reader or overview is invalid.")
     live.store_overview(company, reader, found)
     return {}
+
+
+@endpoint("POST")
+def read_vendors():
+    data = body()
+    company = allowed_company(data.get("company"))
+    return {"vendors": suppliers.read(company, data.get("ids"))}
+
+
+@endpoint("GET")
+def list_vendors():
+    query = frappe.request.args
+    return suppliers.every(allowed_company(query.get("company")), query.get("cursor"))
+
+
+@endpoint("POST")
+def update_vendor():
+    data = body()
+    # Without the right for the connection, somebody else than BillCraft could use this.
+    company = live_company(data.get("company"))
+    return {"vendor": suppliers.update(company, data.get("expected"), data.get("values"))}
 
 
 @endpoint("GET")

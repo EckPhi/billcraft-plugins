@@ -12,8 +12,22 @@ before_uninstall = "billcraft_connector.install.remove_from_menu"
 ignore_links_on_delete = ["BillCraft Link"]
 
 doc_events = {
-    ("Supplier", "Cost Center", "Bank Account"): {
+    "Cost Center": {"before_validate": "billcraft_connector.mapped_records.keep_id"},
+    "Supplier": {
         "before_validate": "billcraft_connector.mapped_records.keep_id",
+        "on_update": "billcraft_connector.suppliers.supplier_changed",
+        "before_rename": "billcraft_connector.suppliers.before_rename",
+        "after_rename": "billcraft_connector.suppliers.renamed",
+        "on_trash": "billcraft_connector.suppliers.supplier_changed",
+    },
+    "Bank Account": {
+        "before_validate": "billcraft_connector.mapped_records.keep_id",
+        "on_update": "billcraft_connector.suppliers.account_changed",
+        "on_trash": "billcraft_connector.suppliers.account_changed",
+    },
+    ("Address", "Contact"): {
+        "on_update": "billcraft_connector.suppliers.party_changed",
+        "on_trash": "billcraft_connector.suppliers.party_changed",
     },
 }
 

@@ -56,7 +56,7 @@ tag, other_tag = env["account.analytic.account"].create([
 for number in range(30):
     vendor(f"Supplier {number:02}")
 result = {
-    "authorization": account("billcraft", "billcraft_connector.group_connector"),
+    "authorization": account("billcraft", "billcraft_connector.group_vendor_sync"),
     "readonly_authorization": account("readonly", "base.group_user", "account.group_account_readonly"),
     "company": str(company.id),
     "vendor": vendor("Example Energy", vat="ATU12345675", city="Vienna"),
