@@ -7,6 +7,7 @@ other addresses. Every package needs a scenario in SCENARIOS. No real credential
 """
 import argparse
 import base64
+from contextlib import contextmanager
 from email.parser import BytesParser
 from email.policy import HTTP
 import hashlib
@@ -129,16 +130,19 @@ def summary(request, headers):
 
 
 def form(content_type, body):
-    """Return the text fields, and the files as (file name, content type, content)."""
+    """Return the text fields, and the files as (file name, content type, content). A repeated field is a list."""
     message = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + body)
     fields = {}
     for part in message.iter_parts():
         name = part.get_param("name", header="content-disposition")
         content = part.get_payload(decode=True)
+        value = ((part.get_filename(), part.get_content_type(), content)
+                 if part.get_filename() else content.decode())
         if name in fields:
-            raise CheckFailed(f"The form field {name} was sent twice")
-        fields[name] = ((part.get_filename(), part.get_content_type(), content)
-                        if part.get_filename() else content.decode())
+            previous = fields[name]
+            fields[name] = [*(previous if isinstance(previous, list) else [previous]), value]
+        else:
+            fields[name] = value
     return fields
 
 
@@ -209,6 +213,18 @@ class Session:
         self.service.take(what, *requests)
         actual = {key: value for key, value in record.items() if key != "timestamp" and value is not None}
         check(f"{what}: result", actual, expected)
+
+    @contextmanager
+    def tags(self, *names):
+        """The invoice has these tags for a while."""
+        tags = [self.call("POST", "/api/tags", {"name": name})["id"] for name in names]
+        try:
+            for tag in tags:
+                self.call("POST", f"/api/documents/{self.document}/tags", {"tag_id": tag})
+            yield
+        finally:
+            for tag in tags:
+                self.call("DELETE", f"/api/tags/{tag}")
 
     def activation(self, **approvals):
         """BillCraft 2.8.0 rejects unknown fields, so pass the ones for terms and contract version 2 only if needed."""
@@ -307,6 +323,17 @@ def test_sevdesk(session):
                     status="failed", code="temporary_failure", error="sevdesk upload failed: down")
     session.deliver("rejected voucher", fields, uploaded, (422, "bad voucher"), requests=[upload, save],
                     status="failed", code="permanent_failure", error="sevdesk voucher creation failed: bad voucher")
+    tag = {"request": "POST /api/v1/Tag/Factory/create", "headers": headers}
+    saved = (201, {"objects": {"voucher": {"id": "42"}}})
+    voucher = {"id": 42, "objectName": "Voucher"}
+    tags = [{**tag, "json": {"name": name, "object": voucher}} for name in ("House 1", "Office")]
+    with session.tags("House 1", "Office"):
+        session.deliver("tags", fields, uploaded, saved, (201, {}), (201, {}), requests=[upload, save, *tags],
+                        status="completed", reference="42")
+        # The voucher exists, so a tag that fails must not lead to a second one.
+        session.deliver("rejected tag", fields, uploaded, saved, (500, "down"), (201, {}),
+                        requests=[upload, save, *tags], status="completed", reference="42",
+                        note="Sent without the tag House 1. Adding tags failed with status 500")
 
 
 def test_paperless(session):
@@ -318,8 +345,14 @@ def test_paperless(session):
 
     headers = {"Authorization": f"Token {KEY}", "Accept": "application/json; version=9"}
     probe = {"request": "GET /paperless/api/statistics/", "headers": headers}
+    tags = "/paperless/api/tags/"
+    find = {"request": f"GET {tags}?name__iexact=BillCraft", "headers": headers}
     session.test_connection("connection test", fields, (200, {"ok": True, "message": "Connected"}),
-                            (200, {}), requests=[probe])
+                            (200, {}), (200, {"results": []}), requests=[probe, find])
+    no_tags = ("Connected. Invoices are sent without their tags, because the Paperless user may "
+               "not view tags")
+    session.test_connection("connection test without a right for tags", fields,
+                            (200, {"ok": True, "message": no_tags}), (200, {}), (403, {}), requests=[probe, find])
     session.test_connection("connection test with a rejected token", fields,
                             (400, {"error": "Invalid API token"}), (401, {}), requests=[probe])
     redirected = ("Paperless answered with a redirect (status 301). Check the Paperless address: it may need "
@@ -342,6 +375,54 @@ def test_paperless(session):
     session.deliver("unclear upload", fields, (502, "down"), requests=[send],
                     status="failed", code="partial_delivery", existing=[],
                     error="Paperless request failed with status 502: down")
+
+    names = ("Büro & Co", "House 1")
+    finds = [{"request": f"GET {tags}?name__iexact={name}", "headers": headers}
+             for name in ("B%C3%BCro+%26+Co", "House+1")]
+    add = {"request": f"POST {tags}", "headers": headers, "json": {"name": "House 1", "matching_algorithm": 0}}
+    # Paperless lists the children of a tag too, so a reply can be long.
+    children = [{
+        "id": 1000 + number, "slug": f"child-{number}", "name": f"Child {number}", "color": "#a6cee3",
+        "text_color": "#000000", "match": "", "matching_algorithm": 0, "is_insensitive": True,
+        "is_inbox_tag": False, "document_count": 0, "owner": None, "user_can_change": True, "parent": 7,
+        "children": []} for number in range(600)]
+    found = (200, {"results": [{"id": 7, "name": names[0], "children": children}]})
+    unknown = (200, {"results": []})
+
+    def send_with(*ids):
+        return {**send, "form": {**send["form"], "tags": list(ids) if len(ids) > 1 else ids[0]}}
+
+    with session.tags(*names):
+        session.deliver("tags", fields, found, unknown, (201, {"id": 8}), (200, '"task-2"'),
+                        requests=[*finds, add, send_with("7", "8")], status="completed", reference="task-2")
+        session.deliver("user that may not view tags", fields, (403, "no"), (200, '"task-3"'),
+                        requests=[finds[0], send], status="completed", reference="task-3",
+                        note="Sent without the tags Büro & Co, House 1. The Paperless user may not view tags")
+        session.deliver("user that may not add tags", fields, found, unknown, (403, "no"), (200, '"task-4"'),
+                        requests=[*finds, add, send_with("7")], status="completed", reference="task-4",
+                        note="Sent without the tag House 1. The Paperless user may not add new tags")
+        # A new tag is no document, so BillCraft can repeat this upload without asking.
+        session.deliver("rejected upload after a new tag", fields, unknown, (201, {"id": 9}), found, (503, "busy"),
+                        requests=[finds[0], {**add, "json": {**add["json"], "name": names[0]}}, finds[1],
+                                  send_with("9", "7")],
+                        status="failed", code="service_unavailable",
+                        error="Paperless request failed with status 503: busy")
+    houses = range(1, 6)
+    with session.tags(*(f"House {number}" for number in houses)):
+        # Together, these replies are longer than what the basic fuel of the sandbox is enough for.
+        lookups = [{**finds[1], "request": f"GET {tags}?name__iexact=House+{number}"} for number in houses]
+        session.deliver("tags with many children", fields, *[found for _ in houses], (200, '"task-6"'),
+                        requests=[*lookups, send_with(*["7" for _ in houses])], status="completed", reference="task-6")
+    many = [f"Tag {number:02}" for number in range(33)]
+    with session.tags(*many):
+        replies = [reply for number in range(32) for reply in (unknown, (201, {"id": number + 1}))]
+        requests = [request for name in many[:32] for request in (
+            {"request": f"GET {tags}?name__iexact={name.replace(' ', '+')}", "headers": headers},
+            {**add, "json": {**add["json"], "name": name}})]
+        session.deliver("more tags than one export sends", fields, *replies, (200, '"task-5"'),
+                        requests=[*requests, send_with(*(str(number + 1) for number in range(32)))],
+                        status="completed", reference="task-5",
+                        note="Sent without the tag Tag 32. BillCraft sends 32 tags at most")
 
 
 def test_gisa(session):

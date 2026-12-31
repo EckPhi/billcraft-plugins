@@ -2,18 +2,64 @@ use billcraft_guest::exporter::{
     attachment, document, http, response_json, shortened, status, text, Failure, Reply,
 };
 use serde_json::{json, Value};
+use tags::{note, tag_names, Delivery};
 use vendor_credit::vendor_credit;
 
+#[path = "../../../shared/tags.rs"]
+mod tags;
 #[path = "../../../shared/vendor_credit.rs"]
 mod vendor_credit;
 
-billcraft_guest::exporter!(test_connection, deliver);
+billcraft_guest::entry_points!(|operation, input: &[u8]| tags::run(
+    operation,
+    input,
+    test_connection,
+    deliver
+));
+
+/// The `maxCalls` of the endpoint for tags in the manifest.
+const MAX_TAGS: usize = 32;
 
 fn test_connection() -> Reply {
     Ok("API key saved; it is checked on the first export".into())
 }
 
-fn deliver(input: &Value) -> Reply {
+/// Tags the saved voucher. sevdesk adds the tags that it does not have. The voucher exists already, so
+/// a failure only leads to a note.
+fn tag_voucher(voucher: &Value, names: &[&str]) -> Option<String> {
+    let id = &voucher["id"];
+    let id = id.as_u64().or_else(|| text(id).parse().ok());
+    let Some(id) = id else {
+        return note(names, "sevdesk did not return the ID of the voucher");
+    };
+    let mut missing = vec![];
+    let mut reason = String::new();
+    for (index, &name) in names.iter().enumerate() {
+        let tag = json!({"name": name, "object": {"id": id, "objectName": "Voucher"}});
+        let failure = if index == MAX_TAGS {
+            format!("BillCraft sends {MAX_TAGS} tags at most")
+        } else {
+            match http("tag", tag, Value::Null) {
+                Err(failure) => format!("Adding tags failed: {}", failure.message()),
+                Ok(reply) => match status(&reply) {
+                    200..=299 => continue,
+                    code @ (401 | 403 | 429) => format!("Adding tags failed with status {code}"),
+                    code => {
+                        reason = format!("Adding tags failed with status {code}");
+                        missing.push(name);
+                        continue;
+                    }
+                },
+            }
+        };
+        missing.extend(&names[index..]);
+        reason = failure;
+        break;
+    }
+    note(&missing, &reason)
+}
+
+fn deliver(input: &Value) -> Delivery {
     let (doc, id) = document(input);
     // The upload is temporary, so a failure before the voucher is saved never leaves a record.
     let uploaded = http("upload", Value::Null, attachment(&doc["filename"]))
@@ -77,11 +123,12 @@ fn deliver(input: &Value) -> Reply {
         });
     }
     let result = response_json(&saved);
-    Ok(result["objects"]["voucher"]["voucherNumber"]
+    let voucher = &result["objects"]["voucher"];
+    let reference = voucher["voucherNumber"]
         .as_str()
-        .or(result["objects"]["voucher"]["id"].as_str())
-        .unwrap_or("created")
-        .into())
+        .or(voucher["id"].as_str())
+        .unwrap_or("created");
+    Ok((reference.into(), tag_voucher(voucher, &tag_names(doc))))
 }
 
 fn sevdesk_tax_rate(amount: Option<f64>, tax: Option<f64>, default_rate: f64) -> f64 {
@@ -137,7 +184,7 @@ mod tests {
             ],
             || deliver(&input()),
         );
-        assert_eq!(result, Ok("42".into()));
+        assert_eq!(result, Ok(("42".into(), None)));
         assert_eq!(requests[0]["endpoint"], "upload");
         assert_eq!(
             requests[0]["multipart"],
@@ -176,6 +223,80 @@ mod tests {
         );
         // Nothing else changes.
         assert_eq!(credited, plain);
+    }
+
+    /// Saves a voucher with these tags. Returns the note and the requests for tags.
+    fn tagged(names: &[&str], voucher: &str, replies: Vec<Value>) -> (Option<String>, Vec<Value>) {
+        let mut input = input();
+        let tags: Vec<_> = names.iter().map(|name| json!({"name": name})).collect();
+        input["documents"][0]["classification"] = json!({"tags": tags});
+        let saved = format!(r#"{{"objects":{{"voucher":{voucher}}}}}"#);
+        let replies = [
+            json!({"status": 200, "text": r#"{"objects":{"filename":"stored.pdf"}}"#}),
+            json!({"status": 201, "text": saved}),
+        ]
+        .into_iter()
+        .chain(replies);
+        let (result, requests) = with_host(replies, || deliver(&input));
+        (result.unwrap().1, requests[2..].to_vec())
+    }
+
+    #[test]
+    fn the_voucher_gets_the_tags_of_the_invoice() {
+        let ok = json!({"status": 201, "text": "{}"});
+        for voucher in [r#"{"id":"42"}"#, r#"{"id":42}"#] {
+            let (note, requests) = tagged(&["A", "B"], voucher, vec![ok.clone(), ok.clone()]);
+            assert_eq!(note, None);
+            for (request, name) in requests.iter().zip(["A", "B"]) {
+                assert_eq!(request["endpoint"], "tag");
+                let voucher = json!({"id": 42, "objectName": "Voucher"});
+                assert_eq!(request["json"], json!({"name": name, "object": voucher}));
+            }
+        }
+    }
+
+    #[test]
+    fn failed_tags_do_not_fail_the_voucher() {
+        let voucher = r#"{"id":"42"}"#;
+        let ok = json!({"status": 201, "text": "{}"});
+        for (replies, expected) in [
+            (
+                vec![json!({"status": 403})],
+                "tags A, B. Adding tags failed with status 403",
+            ),
+            (
+                vec![json!({"status": 500}), ok.clone()],
+                "tag A. Adding tags failed with status 500",
+            ),
+            (
+                vec![
+                    ok,
+                    json!({"error": "no answer", "code": "partial_delivery"}),
+                ],
+                "tag B. Adding tags failed: no answer",
+            ),
+        ] {
+            let (note, _) = tagged(&["A", "B"], voucher, replies);
+            assert_eq!(note.unwrap(), format!("Sent without the {expected}"));
+        }
+        let (note, _) = tagged(&["A"], "{}", vec![]);
+        assert_eq!(
+            note.unwrap(),
+            "Sent without the tag A. sevdesk did not return the ID of the voucher"
+        );
+    }
+
+    #[test]
+    fn many_tags_stay_within_the_limit_of_the_manifest() {
+        let manifest: Value = serde_json::from_str(include_str!("../manifest.json")).unwrap();
+        let endpoint = &manifest["hostCapability"]["endpoints"]["tag"];
+        assert_eq!(endpoint["maxCalls"], MAX_TAGS);
+        let replies = vec![json!({"status": 201}); MAX_TAGS];
+        let (note, _) = tagged(&["T"; MAX_TAGS + 1], r#"{"id":"42"}"#, replies);
+        assert_eq!(
+            note.unwrap(),
+            "Sent without the tag T. BillCraft sends 32 tags at most"
+        );
     }
 
     fn failure(replies: impl IntoIterator<Item = Value>) -> Failure {
