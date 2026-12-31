@@ -358,6 +358,13 @@ class LiveTests(unittest.TestCase):
         told = frappe.get_doc("Notification Log", {"document_name": sent["name"]})
         self.assertEqual(told.for_user, frappe.db.get_value(UPLOAD, sent["name"], "owner"))
         self.assertIn("Only PDFs", told.subject)
+        # The person can be gone by then.
+        _, sent = self.upload(self.content())
+        frappe.db.set_value(UPLOAD, sent["name"], "owner", "nobody@example.com")
+        self.commit()
+        [request] = self.poll(self.connect(["upload"]), accepts=["upload"])["requests"]
+        self.answer(request, "refused", None, "rejected")
+        self.assertEqual(frappe.db.get_value(UPLOAD, sent["name"], "status"), "Failed")
 
     def test_another_attempt_does_not_overwrite_a_result(self):
         self.route(address="", credential="")

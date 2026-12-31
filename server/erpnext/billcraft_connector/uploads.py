@@ -137,10 +137,10 @@ def fetched(name, answer):
     """BillCraft's result for a waiting upload."""
     doc = frappe.db.exists(UPLOAD, name) and frappe.get_doc(UPLOAD, name, for_update=True)
     if doc and doc.status in ("Not Sent", "Failed"):
-        # The dialog shows results for a minute. Later, the person has closed it.
+        # The dialog shows results for a minute, unless the person closes it.
         late = time_diff_in_seconds(now(), doc.sent_at) > 50
         store_result(doc, *client.result(answer))
-        if late:
+        if (late or doc.status == "Failed") and frappe.db.get_value("User", doc.owner, "enabled"):
             tell(doc)
 
 

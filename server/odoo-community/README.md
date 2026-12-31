@@ -34,7 +34,7 @@ Create an internal user for BillCraft:
 
 The group is enough for Odoo's `account` module. Another module can read its own records when a bill is
 created. If BillCraft then reports missing rights, give the account read access to those records. Odoo's
-own **Invoicing** group would also work, but lets the account post and pay bills.
+own **Invoicing** group adds them, but also lets the account post and pay bills. Never use it instead of the group above.
 
 An Odoo API key also opens Odoo's general external API with the rights of its user. There, the account can
 change any draft vendor bill or credit note in its companies, but it cannot post, schedule, cancel or reset a bill, move a
