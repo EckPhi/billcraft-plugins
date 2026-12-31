@@ -1,8 +1,11 @@
 use billcraft_guest::exporter::{
-    attachment, document, http, response_json, shortened, status, text, vendor_credit, Failure,
-    Reply,
+    attachment, document, http, response_json, shortened, status, text, Failure, Reply,
 };
 use serde_json::{json, Value};
+use vendor_credit::vendor_credit;
+
+#[path = "../../../shared/vendor_credit.rs"]
+mod vendor_credit;
 
 billcraft_guest::exporter!(test_connection, deliver);
 
