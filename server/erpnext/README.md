@@ -50,8 +50,8 @@ that BillCraft may use. Without one, the account can use every company. Further 
 example for suppliers, also apply. They must not hide invoices of the company: if a lookup finds one that
 the account cannot read, it fails with 403, because BillCraft would otherwise take it for missing.
 
-Generate the API key in the user's settings, and enter it in BillCraft as `key:secret`. The company ID in
-BillCraft is the exact company name in ERPNext.
+Generate the API key in the user's settings, and enter it in BillCraft as `key:secret`. In BillCraft, **Load
+companies** lists the companies that the account can use (BillCraft 2.15.0 and version 0.10.0 of the plugin). You can also type the exact company name in ERPNext.
 
 ### Rights for the vendor sync
 

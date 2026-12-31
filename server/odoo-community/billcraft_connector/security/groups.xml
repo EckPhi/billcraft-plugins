@@ -5,6 +5,8 @@
         <field name="name">BillCraft Connector</field>
         <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
         <field name="comment">For the service account that BillCraft signs in with.</field>
+        <!-- Odoo allows keys of normal users for 90 days only, and the connection stops when the key expires. -->
+        <field name="api_key_duration">365.0</field>
     </record>
     <!-- An addition for the same account, only for the vendor sync. -->
     <record id="group_vendor_sync" model="res.groups">

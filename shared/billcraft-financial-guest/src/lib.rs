@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 pub type Exchanged = Result<String, String>;
 
 /// The endpoint names that a plugin's manifest declares.
-const OPERATIONS: [&str; 20] = [
+const OPERATIONS: [&str; 21] = [
     "health",
     "upsert_invoice",
     "upsert_credit_note",
@@ -36,6 +36,7 @@ const OPERATIONS: [&str; 20] = [
     "read_vendors",
     "list_vendors",
     "update_vendor",
+    "list_companies",
 ];
 
 /// Exports the Wasm entry points of a financial integration.
@@ -101,6 +102,14 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
         "health" => {
             let found = get(json!({"company": company}))?;
             Ok(pick(&found, &["state", "provider_version", "observed_at"]))
+        }
+        // For the setup, so the company in the scope means nothing.
+        "list_companies" => {
+            let found = get(json!({}))?;
+            list(&found["companies"])?
+                .iter()
+                .map(|company| Ok(json!({"id": company["id"], "label": one_line(&company["name"])})))
+                .collect()
         }
         "upsert_invoice" | "upsert_credit_note" => {
             let mut body = pick(
@@ -1131,6 +1140,15 @@ mod tests {
             json!({"company": "ACME", "expected": {"id": "v2", "revision": "r1"},
                 "values": {"name": "Example Energy"}})
         );
+    }
+
+    #[test]
+    fn companies_are_listed_without_a_company() {
+        let reply = json!({"companies": [{"id": "3", "name": "Third\n Ltd"}]});
+        let (found, calls) = ask(json!({"operation": "list_companies"}), Value::Null, &[ok(reply)]);
+        let expected = json!([{"id": "3", "label": "Third Ltd"}]);
+        assert_eq!(found, data("list_companies", expected));
+        assert_eq!(calls[0]["query"], json!({}));
     }
 
     #[test]

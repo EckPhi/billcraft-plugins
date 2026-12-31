@@ -151,7 +151,7 @@ BillCraft's inbox, refuses new ones that did not come from BillCraft, and tells 
 in the ERP has the uploads, what is open in BillCraft, the bank bookings to match with supplier invoices, the credit notes
 to assign to them, and the invoices that both sides already have, to link them. Each one consists of two parts:
 
-- the package that you install in BillCraft 2.14.0 or later, from `src/erpnext` or `src/odoo-community`
+- the package that you install in BillCraft 2.15.0 or later, from `src/erpnext` or `src/odoo-community`
 - a module for the ERP, which accepts nothing but drafts from the service account. See the instructions
   for [ERPNext 15 and 16](server/erpnext/README.md) and [Odoo Community 20.0](server/odoo-community/README.md).
 

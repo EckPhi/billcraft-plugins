@@ -29,8 +29,8 @@ Create an internal user for BillCraft:
   User**. It can read journals, accounts, fiscal positions and analytic accounts, and can write vendor
   bills and vendor credit notes. It cannot use Odoo's **Confirm** action, see payments or customer invoices, or change vendors.
 - Allowed companies: only those that BillCraft may use.
-- API key: sign in as this user and create one in **Preferences → Account Security**. Note its expiry
-  date. BillCraft disables the connection when Odoo rejects the key.
+- API key: sign in as this user and create one in **Preferences → Account Security**. The
+  group allows a key to last up to a year, and a key that already exists keeps its date. Note its expiry date. BillCraft disables the connection when Odoo rejects the key.
 
 The group is enough for Odoo's `account` module. Another module can read its own records when a bill is
 created. If BillCraft then reports missing rights, give the account read access to those records. Odoo's
@@ -43,8 +43,9 @@ line to another bill, or change a posted one. Keep the key as safe as a password
 If a record rule hides one of the company's bills from the account, BillCraft gets an error (403) when it
 looks for that bill. Otherwise it would take the bill for a deleted one.
 
-In BillCraft, enter the address, the API key, and as the company the ID of the company in Odoo. The ID is in
-the address of the company's page, for example `1`.
+In BillCraft, enter the address and the API key. **Load companies** then lists the companies that the account can
+use, and fills in the ID (BillCraft 2.15.0 and version 0.10.0 of the plugin). You can also type it. It is in the address of the company's page, for example `1`. Odoo
+does not accept the name here.
 
 ### Rights for the vendor sync
 

@@ -34,16 +34,25 @@ def route(name, method, max_content_length=1024 * 1024):
         max_content_length=max_content_length, bearer_scope="rpc")
 
 
-def env_for(company):
-    """The environment of the service account, limited to one company."""
+class UnusableCompany(Forbidden):
+    """Tells BillCraft the reason, see ir_http.py."""
+    billcraft_code = "company"
+
+
+def signed_in():
     # A repeated attempt starts again.
     request.billcraft_done = False
     # Without this header, auth="bearer" falls back to a browser session.
     if not request.httprequest.headers.get("Authorization", "").lower().startswith("bearer "):
         raise Unauthorized("The API key is missing.")
+
+
+def env_for(company):
+    """The environment of the service account, limited to one company."""
+    signed_in()
     allowed = {str(found): found for found in request.env.user.company_ids.ids}
     if not isinstance(company, str) or company not in allowed:
-        raise Forbidden("The account cannot use this company.")
+        raise UnusableCompany("The account cannot use this company.")
     request.update_context(allowed_company_ids=[allowed[company]])
     return request.env
 
@@ -110,6 +119,13 @@ class BillcraftController(http.Controller):
             "provider_version": f"Odoo {release.version}",
             "observed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         })
+
+    @route("companies", "GET")
+    def companies(self, **_query):
+        """For the setup in BillCraft, before it knows the company."""
+        signed_in()
+        return reply({"companies": [
+            {"id": str(company.id), "name": company.name} for company in request.env.user.company_ids[:500]]})
 
     @route("draft", "POST")
     def draft(self, **_query):

@@ -1324,6 +1324,19 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
             self.call("GET", name, params={**company, **params}, key=employee, status=403,
                       headers={"Idempotency-Key": "k"})
 
+    def test_the_setup_lists_companies_and_explains_a_refused_one(self):
+        self.assertEqual(self.call("GET", "companies")["companies"], [
+            {"id": str(self.company.id), "name": self.company.name}])
+        self.call("GET", "companies", headers={"Authorization": None}, status=401)
+        for company in (str(self.other_company.id), self.company.name, "999999"):
+            self.assertEqual(self.call("GET", "health", params={"company": company}, status=403)["code"], "company")
+        employee = self._key(self._user("without_rights", "base.group_user"))
+        refused = self.call("GET", "invoice", params={"company": str(self.company.id), "id": "1"}, key=employee, status=403)
+        self.assertNotIn("code", refused)
+
+    def test_the_key_of_the_service_account_can_last_a_year(self):
+        self.assertEqual(self.env.ref("billcraft_connector.group_connector").api_key_duration, 365)
+
     def test_a_browser_session_is_not_enough(self):
         company = {"company": str(self.company.id)}
         self.call("GET", "health", params=company, headers={"Authorization": None}, status=401)

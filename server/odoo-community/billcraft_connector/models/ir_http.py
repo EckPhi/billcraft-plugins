@@ -28,9 +28,11 @@ class IrHttp(models.AbstractModel):
             # The transaction may already be committed, and BillCraft takes a 4xx as proof that it is not.
             _logger.info("BillCraft request failed after its action: %s", exception)
             status, error = 500, "Odoo failed after the action. Its log has the reason."
+            code = None
         else:
             status, error = _describe(exception)
-        return request.make_json_response({"error": error}, status=status)
+            code = getattr(exception, "billcraft_code", None)
+        return request.make_json_response({"error": error, **({"code": code} if code else {})}, status=status)
 
 
 def _describe(exception):
