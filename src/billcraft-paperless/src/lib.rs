@@ -7,7 +7,8 @@ billcraft_guest::exporter!(test_connection, deliver);
 fn redirected(code: u64) -> String {
     format!(
         "Paperless answered with a redirect (status {code}). Check the Paperless address: it may need \
-         https:// instead of http://, or a login page in front of Paperless may block the request"
+         https:// instead of http://, or contain an extra path such as /dashboard. A login page in \
+         front of Paperless can also cause this"
     )
 }
 

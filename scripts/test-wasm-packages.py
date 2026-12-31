@@ -317,7 +317,8 @@ def test_paperless(session):
     session.test_connection("connection test with a rejected token", fields,
                             (400, {"error": "Invalid API token"}), (401, {}), requests=[probe])
     redirected = ("Paperless answered with a redirect (status 301). Check the Paperless address: it may need "
-                  "https:// instead of http://, or a login page in front of Paperless may block the request")
+                  "https:// instead of http://, or contain an extra path such as /dashboard. A login page in "
+                  "front of Paperless can also cause this")
     # BillCraft must not follow the redirect, so there is only one request.
     redirect = (301, "", {"Location": f"{session.service.origin}/elsewhere"})
     session.test_connection("connection test with a redirect", fields, (400, {"error": redirected}),
