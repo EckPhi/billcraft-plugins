@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generation": 24,
+  "generation": 25,
   "plugins": [
     {
       "id": "billcraft-azure-ocr",
@@ -132,6 +132,15 @@
       "kind": "exporter",
       "releases": [
         {
+          "version": "1.2.0",
+          "minBillCraftVersion": "2.15.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-paperless-v1.2.0/billcraft-paperless.zip",
+          "sha256": "4204713894605f1276f602f434c670116d36b829bce0a6164d9a8fa238b578cc",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "1.1.2",
           "minBillCraftVersion": "2.8.0",
           "packageSchemaVersion": 1,
@@ -192,6 +201,15 @@
       "id": "billcraft-sevdesk",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.3.0",
+          "minBillCraftVersion": "2.15.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-sevdesk-v1.3.0/billcraft-sevdesk.zip",
+          "sha256": "65f023d157e5e3c00bd4fcc9bbc1d25bd2339439c00412720e605593eae4fd4d",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.2.0",
           "minBillCraftVersion": "2.8.0",
