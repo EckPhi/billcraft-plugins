@@ -14,7 +14,7 @@ from frappe.utils import cstr, flt, getdate, nowdate, nowtime, to_timedelta
 from frappe.utils.pdf import pdf_contains_js
 
 from billcraft_connector.errors import Refused
-from billcraft_connector.mapped_records import containing, name_of, record_id, supplier_of, url
+from billcraft_connector.mapped_records import containing, name_of, record_id, supplier_of, url, usable
 from billcraft_connector.routing import FROM_BILLCRAFT
 
 INVOICE = "Purchase Invoice"
@@ -84,7 +84,7 @@ def fill(invoice, current, company, draft):
     tags = sorted(set(draft["tags"]))
     if len(tags) > 1:
         raise Refused(400, "ERPNext can assign the invoice to one cost center only.")
-    cost_center = name_of(company, "tag_target", tags[0]) if tags else ""
+    cost_center = name_of(company, "tag_target", tags[0]) if tags else automatic_cost_center(invoice)
     if cost_center is None:
         raise Refused(400, "The cost center does not exist.")
 
@@ -146,12 +146,34 @@ def fill(invoice, current, company, draft):
         if due_date:
             # Payment terms of the supplier would replace the reviewed date.
             invoice.payment_terms_template = ""
-    if current and current["tags"] == tags and all(current[name] == reviewed[name] for name in reviewed):
+    same_center = current and (current["tags"] == tags or (cost_center and cost_centers(invoice) == {cost_center}))
+    if same_center and all(current[name] == reviewed[name] for name in reviewed):
         # Keep what an accountant has already entered on the lines.
         return
     if len(invoice.items) > 1:
         raise Refused(409, "The invoice was split into several lines in ERPNext.")
     set_lines(invoice, reviewed, cost_center)
+
+
+def automatic_cost_center(invoice):
+    """The cost center of an invoice without a tag. Empty if a person has to choose between several."""
+    # The account may see fewer cost centers than there are.
+    found = frappe.get_all("Cost Center", usable("Cost Center", invoice.company), pluck="name")
+    # Another one can have been added since the draft was created.
+    earlier = earlier_cost_center(invoice)
+    if earlier in found and cost_centers(invoice) == {earlier}:
+        return earlier
+    return found[0] if len(found) == 1 else ""
+
+
+def earlier_cost_center(invoice):
+    """The cost center that the last draft got without a tag, even if it cannot be used now."""
+    id = kept(invoice).get("automatic_cost_center")
+    return id and frappe.db.get_value("Cost Center", {"billcraft_id": id})
+
+
+def cost_centers(invoice):
+    return {row.cost_center for row in invoice.items if row.cost_center}
 
 
 def credited_number(draft):
@@ -248,7 +270,7 @@ def set_lines(invoice, reviewed, cost_center):
             "price_list_rate": 0,
             "discount_percentage": 0,
             "discount_amount": 0,
-            # An empty string stops ERPNext from choosing the default cost center.
+            # An empty string stops ERPNext from choosing the default one of several cost centers.
             "cost_center": cost_center,
         }
     )
@@ -340,6 +362,10 @@ def keep_reviewed(invoice, draft):
         # The reviewed subtotal and taxes hold for a draft with this vendor and these amounts.
         "applies_to": erp_amounts(invoice),
     }
+    if not draft["tags"] and len(used := cost_centers(invoice)) == 1:
+        [cost_center] = used
+        if cost_center in (automatic_cost_center(invoice), earlier_cost_center(invoice)):
+            values["automatic_cost_center"] = record_id("Cost Center", cost_center)
     if invoice.is_return:
         # ERPNext itself can only refer to an invoice that it has.
         number = credited_number(draft)
@@ -401,7 +427,10 @@ def content(invoice):
     vendor = record_id("Supplier", invoice.supplier)
     if invoice.docstatus == 0 and reviewed.get("vendor") == vendor and reviewed.get("applies_to") == current:
         current.update(subtotal=reviewed["subtotal"], taxes=reviewed["taxes"])
-    cost_centers = {row.cost_center for row in invoice.items if row.cost_center}
+    tags = sorted(record_id("Cost Center", name) for name in cost_centers(invoice))
+    if tags == [reviewed.get("automatic_cost_center")]:
+        # Nobody has chosen this cost center, so it is no edit of the tags.
+        tags = []
     # ERPNext moves this date to today on each save until someone fixes it or submits the invoice.
     open_date = invoice.docstatus == 0 and not invoice.set_posting_time
     values = {
@@ -409,7 +438,7 @@ def content(invoice):
         "state": STATES[invoice.docstatus],
         "document": invoice.billcraft_document or None,
         "vendor": vendor,
-        "tags": sorted(record_id("Cost Center", name) for name in cost_centers),
+        "tags": tags,
         "invoice_number": invoice.bill_no or None,
         "invoice_date": iso(invoice.bill_date),
         "posting_date": None if open_date else iso(invoice.posting_date),
