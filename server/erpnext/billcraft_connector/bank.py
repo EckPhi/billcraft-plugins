@@ -145,23 +145,45 @@ def cash_deductions(rows, cross_currency):
     return [value for value in amounts if value]
 
 
-def cash_pair(references, deductions, allocated, total, unallocated, currency):
+def cash_pair(shares, deductions, allocated, total, unallocated, currency):
     """What the bank paid for the only invoice of a payment with a discount, write-off or fee."""
-    if len({row.reference_name for row in references}) != 1 or min(deductions) < 0 < max(deductions):
+    if len(shares) != 1 or min(deductions) < 0 < max(deductions):
         return []
     # A discount settles more than the bank paid, and a fee less.
-    referenced = sum(amount(row.allocated_amount) for row in references)
+    [(invoice, referenced)] = shares.items()
     if unallocated and referenced + unallocated > total:
         # The unallocated amount could have used some of the cash or the discount.
         return []
     cash = min(total, referenced)
     if allocated != total and cash != total:
         return []
-    return [(references[0], min(allocated, cash), min(allocated, cash), currency)]
+    return [(invoice, min(allocated, cash), min(allocated, cash), currency)]
+
+
+def referenced_amounts(payment_type, references):
+    """What a payment settles of each invoice that it pays or credit note that it refunds, and what it offsets.
+
+    ERPNext has a negative amount for a credit note. A payment to the supplier can take credit notes off its
+    invoices. These are the offsets.
+    """
+    amounts = defaultdict(Decimal)
+    for row in references:
+        amounts[row.reference_name] += amount(row.allocated_amount)
+    positive = {name: value for name, value in amounts.items() if value > 0}
+    negative = {name: -value for name, value in amounts.items() if value < 0}
+    return (negative, positive) if payment_type == "Receive" and negative else (positive, negative)
+
+
+def are_credit_notes(names):
+    """ERPNext can also have a negative amount for an invoice that somebody overpaid."""
+    return all(frappe.db.get_value(INVOICE, name, "is_return") for name in names)
 
 
 def payment_pairs(booking, link, payment, signed_bank_amount):
-    """Derive pairs whose two amounts are determined by the recorded voucher."""
+    """Derive pairs whose two amounts are determined by the recorded voucher.
+
+    Each has the name of an invoice or credit note, the bank amount, and the amount in the payable currency.
+    """
     if payment.docstatus != 1 or payment.company != booking.company:
         return []
     bank_ledger = frappe.db.get_value(ACCOUNT, booking.bank_account, "account")
@@ -178,34 +200,42 @@ def payment_pairs(booking, link, payment, signed_bank_amount):
     if not 0 < allocated <= total:
         return []
     references = [row for row in payment.references if amount(row.allocated_amount)]
-    if not references or any(row.reference_doctype != INVOICE or amount(row.allocated_amount) <= 0
-                             for row in references):
+    if any(row.reference_doctype != INVOICE for row in references) or not are_credit_notes(
+            {row.reference_name for row in references if amount(row.allocated_amount) < 0}):
         return []
+    shares, offsets = referenced_amounts(payment.payment_type, references)
+    if not shares:
+        return []
+    if offsets:
+        # Only one invoice or credit note certainly has all the money that the offsets leave.
+        if len(shares) != 1 or cash_deductions(payment.deductions, bank_currency != party_currency):
+            return []
+        [(name, value)] = shares.items()
+        shares = {name: value - sum(offsets.values())}
+        if shares[name] <= 0:
+            return []
     if deductions := cash_deductions(payment.deductions, bank_currency != party_currency):
         if bank_currency != party_currency:
             return []
-        return cash_pair(references, deductions, allocated, total, amount(payment.unallocated_amount), party_currency)
+        return cash_pair(shares, deductions, allocated, total, amount(payment.unallocated_amount), party_currency)
     party_amount = amount(payment.received_amount if paying else payment.paid_amount)
-    referenced = sum(amount(row.allocated_amount) for row in references)
+    referenced = sum(shares.values())
+    split = [(name, value, value, party_currency) for name, value in shares.items()]
     if referenced != party_amount:
         # A fully booked same-currency payment can include an unapplied remainder.
         if booking.currency != party_currency or allocated != total or total != party_amount or referenced > total:
             return []
-        return [(row, amount(row.allocated_amount), amount(row.allocated_amount), party_currency)
-                for row in references]
-    if len(references) == 1 and allocated == total:
-        return [(references[0], allocated, party_amount, party_currency)]
+        return split
+    if len(shares) == 1 and allocated == total:
+        return [(*shares, allocated, party_amount, party_currency)]
     if booking.currency != party_currency or total != party_amount:
         return []
-    if len({row.reference_name for row in references}) == 1:
-        return [(references[0], allocated, allocated, party_currency)]
-    if allocated == total:
-        return [(row, amount(row.allocated_amount), amount(row.allocated_amount), party_currency)
-                for row in references]
-    return []
+    if len(shares) == 1:
+        return [(*shares, allocated, allocated, party_currency)]
+    return split if allocated == total else []
 
 
-def allocation_facts(booking, *, check_access=False):
+def allocation_facts(booking, *, check_access=False, credit_notes=True):
     if booking.docstatus != 1 or not (posted := booking_fact(booking)):
         return {}
     signed = Decimal(posted["amount"]["amount"])
@@ -222,10 +252,10 @@ def allocation_facts(booking, *, check_access=False):
             continue
         if check_access:
             payment.check_permission("read")
-        for reference, bank_amount, invoice_amount, currency in payment_pairs(booking, link, payment, signed):
-            if not frappe.db.exists(INVOICE, reference.reference_name):
+        for name, bank_amount, invoice_amount, currency in payment_pairs(booking, link, payment, signed):
+            if not frappe.db.exists(INVOICE, name):
                 continue
-            invoice = frappe.get_doc(INVOICE, reference.reference_name)
+            invoice = frappe.get_doc(INVOICE, name)
             if invoice.company != booking.company or invoice.docstatus != 1 or invoice.currency != currency:
                 continue
             if check_access:
@@ -238,11 +268,15 @@ def allocation_facts(booking, *, check_access=False):
     if sum(abs(bank_amount) for bank_amount, _ in totals.values()) > abs(signed):
         return result
     for invoice, (bank_amount, invoice_amount) in totals.items():
+        if invoices[invoice].is_return and not credit_notes:
+            continue
         id = purchase_invoices.digest([posted["id"], invoice])
         result[id] = fact(
             id, booking, "confirmed", "bank_transaction_payment_entry_reference", transaction=posted["id"],
             invoice=invoice, bank_amount=money(bank_amount, booking.currency, posted["amount"]["scale"]),
             invoice_amount=purchase_invoices.money(invoices[invoice], invoice_amount),
+            # Invoices keep the revision that they had before the connector reported refunds.
+            **({"kind": purchase_invoices.CREDIT_NOTE} if invoices[invoice].is_return else {}),
         )
     return result
 
@@ -261,11 +295,13 @@ def read_position(cursor, start, end, allocations):
     return day, booking, fact
 
 
-def saved_facts(company, account, kind, day, booking, after, room):
+def saved_facts(company, account, kind, day, booking, after, room, credit_notes):
     items = {}
     filters = {"company": company, "account": account, "kind": kind, "booking_date": day, "booking_id": booking}
     if after:
         filters["name"] = [">", f"{kind}-{after}"]
+    if kind == "allocation" and not credit_notes:
+        filters["payload"] = ["not like", f'%"kind": "{purchase_invoices.CREDIT_NOTE}"%']
     for payload in frappe.get_all(RETRACTION, filters=filters, order_by="name",
                                   pluck="payload", limit_page_length=room + 1):
         item = json.loads(payload)
@@ -277,7 +313,8 @@ def saved_facts(company, account, kind, day, booking, after, room):
     return items
 
 
-def page(company, account, start, end, cursor, *, allocations):
+def page(company, account, start, end, cursor, *, allocations, credit_notes=False):
+    """One page of the evidence. Only an adapter that asks for credit notes knows their refunds."""
     frappe.has_permission(BOOKING, "read", throw=True)
     if allocations:
         frappe.has_permission(PAYMENT, "read", throw=True)
@@ -294,12 +331,12 @@ def page(company, account, start, end, cursor, *, allocations):
         day, id = key
         after = position[2] if position and key == position[:2] else ""
         room = PAGE_SIZE - len(result)
-        items = saved_facts(company, account_id, kind, day, id, after, room) if key in saved else {}
+        items = saved_facts(company, account_id, kind, day, id, after, room, credit_notes) if key in saved else {}
         if key in live:
             booking = frappe.get_doc(BOOKING, live[key])
             booking.check_permission("read")
             if allocations:
-                items.update(allocation_facts(booking, check_access=True))
+                items.update(allocation_facts(booking, check_access=True, credit_notes=credit_notes))
             elif item := booking_fact(booking):
                 items[item["id"]] = item
         ids = sorted(fact for fact in items if fact > after)
@@ -387,7 +424,10 @@ def after_payment_change(payment, _method):
 
 
 def assigns_credit_note(journal, invoice):
-    """Whether ERPNext's Payment Reconciliation wrote this entry to assign a posted credit note to the invoice."""
+    """Whether ERPNext's Payment Reconciliation wrote this entry to assign a posted credit note to an invoice.
+
+    The given record can be either of the two.
+    """
     if not frappe.db.exists("Journal Entry", {
         "name": journal, "company": invoice.company, "docstatus": 1, "voucher_type": "Debit Note",
     }):
@@ -397,14 +437,39 @@ def assigns_credit_note(journal, invoice):
     others = [row for row in rows if (row.reference_type, row.reference_name) != (INVOICE, invoice.name)]
     return bool(others) and all(
         row.reference_type == INVOICE and frappe.db.get_value(
-            INVOICE, {"name": row.reference_name, "company": invoice.company, "docstatus": 1}, "is_return")
+            INVOICE, {"name": row.reference_name, "company": invoice.company, "docstatus": 1}, "is_return",
+        ) == int(not invoice.is_return)
         for row in others
     )
 
 
+def offset_in(payment, invoice):
+    """How much of the invoice or credit note this payment takes off others, or None if that is not certain."""
+    references = frappe.get_all("Payment Entry Reference", filters={
+        "parent": payment, "parenttype": PAYMENT, "allocated_amount": ["!=", 0],
+    }, fields=["reference_doctype", "reference_name", "allocated_amount"])
+    shares, offsets = referenced_amounts(frappe.db.get_value(PAYMENT, payment, "payment_type"), references)
+    if not offsets:
+        return Decimal(0)
+    if any(row.reference_doctype != INVOICE for row in references) or not are_credit_notes(
+            {row.reference_name for row in references if amount(row.allocated_amount) < 0}):
+        return None
+    if invoice.name in offsets:
+        return offsets[invoice.name]
+    return sum(offsets.values()) if list(shares) == [invoice.name] else None
+
+
+def credited_at_once(note):
+    """What ERPNext takes off the invoice on posting, if the credit note has no open amount of its own."""
+    return -sum(amount(value) for value in frappe.get_list("Payment Ledger Entry", filters={
+        "company": note.company, "account": note.credit_to, "voucher_type": INVOICE, "voucher_no": note.name,
+        "against_voucher_type": INVOICE, "against_voucher_no": ["!=", note.name], "delinked": 0,
+    }, pluck="amount_in_account_currency", limit_page_length=0))
+
+
 def settlement(invoice):
     """Use the accounting ledger for confirmed credits and the invoice's own open balance."""
-    if invoice.docstatus != 1 or invoice.is_return or invoice.party_account_currency != invoice.currency:
+    if invoice.docstatus != 1 or invoice.party_account_currency != invoice.currency:
         # ERPNext stores outstanding_amount in the party account's currency.
         return None
     if not frappe.has_permission("Payment Ledger Entry", "read"):
@@ -414,8 +479,11 @@ def settlement(invoice):
         "against_voucher_no": invoice.name, "delinked": 0,
     }, fields=["voucher_type", "voucher_no", "account_currency", "amount_in_account_currency"],
         limit_page_length=0)
-    # A credit reduces what is owed. A reversal of its assignment has the opposite sign.
-    credited = Decimal(0)
+    # A credit reduces what is owed, or what the supplier still has to pay back. A reversal of its assignment
+    # has the opposite sign.
+    side = -1 if invoice.is_return else 1
+    credited = credited_at_once(invoice) if invoice.is_return else Decimal(0)
+    payments = set()
     for row in rows:
         if row.voucher_type == INVOICE and row.voucher_no == invoice.name:
             continue
@@ -430,6 +498,12 @@ def settlement(invoice):
                 )
                 if not currencies or cash_deductions(deductions, currencies[0] != currencies[1]):
                     return None
+            if row.voucher_no not in payments:
+                payments.add(row.voucher_no)
+                offset = offset_in(row.voucher_no, invoice)
+                if offset is None:
+                    return None
+                credited += offset
             continue
         if (row.voucher_type == "Journal Entry" and row.account_currency == invoice.currency
                 and amount(row.amount_in_account_currency) == 0
@@ -440,14 +514,15 @@ def settlement(invoice):
             continue
         if (row.voucher_type == "Journal Entry" and row.account_currency == invoice.currency
                 and assigns_credit_note(row.voucher_no, invoice)):
-            credited -= amount(row.amount_in_account_currency)
+            credited -= side * amount(row.amount_in_account_currency)
             continue
-        if row.voucher_type != INVOICE or row.account_currency != invoice.currency:
+        if row.voucher_type != INVOICE or invoice.is_return or row.account_currency != invoice.currency:
             return None
         if not frappe.db.get_value(INVOICE, {"name": row.voucher_no, "company": invoice.company}, "is_return"):
             return None
-        credited -= amount(row.amount_in_account_currency)
-    if credited < 0:
+        credited -= side * amount(row.amount_in_account_currency)
+    open_amount = side * amount(invoice.outstanding_amount)
+    if credited < 0 or (invoice.is_return and open_amount < 0):
         return None
-    return {"open": purchase_invoices.money(invoice, invoice.outstanding_amount),
+    return {"open": purchase_invoices.money(invoice, open_amount),
             "credited": purchase_invoices.money(invoice, credited)}

@@ -125,7 +125,10 @@ reported separately, with its own date and amount.
 | Several bookings with a payment of several bills | No, because Odoo does not record which booking paid which bill |
 | A payment or booking with a discount or write-off | Yes, for one bill in the same currency, with the amount that the bank paid |
 | A discount for several bills, or a discount together with a fee, an advance or an unmatched amount | No, because the share of each bill is not recorded |
-| A booking with a journal entry, or a refund | Not as a payment of a bill |
+| An incoming booking with one or more credit notes, or with their payment | Yes, as a refund of each credit note, by the same rules as for bills |
+| A booking for one bill minus credit notes, such as 100 − 30 = 70 | Yes, 70 for the bill. The credit notes count as assigned and not as refunded |
+| A booking with lines for several bills minus credit notes | No, because Odoo does not record which bill the credit note reduces. Reconcile the credit note with its bill first |
+| A booking with a journal entry | No |
 
 If a share is not reported, the payment status of the bill stays unknown in
 BillCraft. To correct this, undo the match, remove the payment, and match each
@@ -141,6 +144,10 @@ own bank statement line.
 Posted invoices report the open amount and explicit vendor
 credits. A discount or write-off is not reported as a credit. Settlement is
 omitted if a journal entry or an early payment discount reduces the bill.
+
+A posted credit note reports what is still open and what is assigned to bills
+in the same way. Refunds need version 0.7.0 of the plugin. Update the module
+before the plugin. BillCraft asks to approve the changed requests once.
 
 ### Matching in Odoo Community
 

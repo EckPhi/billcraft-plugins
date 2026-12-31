@@ -14,6 +14,9 @@ from .models.account_move import _exact, _money
 PAGE_SIZE = 50
 STATEMENT = "account.bank.statement.line"
 RETRACTION = "billcraft.bank.retraction"
+CREDIT_NOTE = "in_refund"
+# A bill and a credit note can be settled with each other.
+OPPOSITE = {"in_invoice": CREDIT_NOTE, CREDIT_NOTE: "in_invoice"}
 
 
 def journal_for(env, id):
@@ -87,7 +90,7 @@ def offsetting(lines):
 
 
 def payment_matches(statement, partial, outstanding):
-    """The bill lines that this booking pays through a payment, with the bank and bill amount of each.
+    """The bill or credit note lines that this booking settles through a payment, with both amounts of each.
 
     A booking of the whole payment covers every bill of it. A booking of a part, or a payment with a
     discount, has a certain share only if one bill in the same currency uses all of the payment.
@@ -107,7 +110,7 @@ def payment_matches(statement, partial, outstanding):
     result = []
     for applied, invoice_line in matches(terms):
         value = side_amount(applied, terms, bank_currency)
-        if value and invoice_line.move_id.move_type == "in_invoice":
+        if value and invoice_line.move_id.move_type in OPPOSITE:
             bill_amount = side_amount(applied, invoice_line, invoice_line.move_id.currency_id)
             result.append((invoice_line, value, bill_amount))
     total = abs(_exact(outstanding.amount_currency, bank_currency))
@@ -123,7 +126,7 @@ def payment_matches(statement, partial, outstanding):
     return [(result[0][0], paid, paid)]
 
 
-def allocation_facts(statement, *, user_env=None):
+def allocation_facts(statement, *, user_env=None, credit_notes=True):
     if not booking_fact(statement):
         return {}
     currency = statement.currency_id
@@ -132,10 +135,14 @@ def allocation_facts(statement, *, user_env=None):
     invoices = {}
     _, suspense, counterparts = statement._seek_for_lines()
     for line in counterparts:
+        # A line on the other side is a discount or a fee, or it takes credit notes off the paid bill. The money
+        # of the bank is not for its records.
+        if line.balance * statement.amount > 0:
+            continue
         for partial, other in matches(line):
             if other.company_id != statement.company_id or other.move_id.state != "posted":
                 continue
-            if other.move_id.move_type == "in_invoice" and payable(other):
+            if other.move_id.move_type in OPPOSITE and payable(other):
                 sources = [(other, side_amount(partial, line, currency),
                             side_amount(partial, other, other.move_id.currency_id))]
             else:
@@ -168,20 +175,57 @@ def allocation_facts(statement, *, user_env=None):
         totals[id] = [booked, booked]
     result = {}
     for invoice, (bank_amount, invoice_amount) in totals.items():
+        refund = invoices[invoice].move_type == CREDIT_NOTE
+        if refund and not credit_notes:
+            continue
         id = f"{statement.id}-{invoice}"
         result[id] = fact(
             id, statement, "explicit_partial_reconciliation", invoice=str(invoice), transaction=str(statement.id),
             bank_amount=_money(bank_amount, currency), invoice_amount=_money(invoice_amount, invoices[invoice].currency_id),
+            # Bills keep the revision that they had before the module reported refunds.
+            **({"kind": "credit_note"} if refund else {}),
         )
     return result
 
 
+def offset_in(statement, bill):
+    """How much of this bill or credit note the booking takes off others, or None if that is not certain.
+
+    A booking of 70 can have a line of 100 for a bill and one of -30 for a credit note.
+    """
+    currency = bill.currency_id
+    _, suspense, counterparts = statement._seek_for_lines()
+    lines = counterparts | suspense
+    against = lines.filtered(lambda line: line.balance * statement.amount > 0)
+
+    def settled_by(line):
+        return [(side_amount(partial, line, currency), other.move_id)
+                for partial, other in matches(line)
+                if payable(other) and other.move_id.move_type in OPPOSITE and other.move_id.state == "posted"]
+
+    offsets = [match for line in against for match in settled_by(line)]
+    if not offsets:
+        return Decimal(0)
+    shares = [match for line in lines - against for match in settled_by(line)]
+    moves = [move for _, move in offsets + shares]
+    # Each line must be used up by bills and credit notes, or a discount or advance has an unknown part in it.
+    if lines.currency_id != currency or any(move.company_id != bill.company_id for move in moves) or any(
+            sum(value for value, _ in settled_by(line)) != abs(_exact(line.amount_currency, currency))
+            for line in lines):
+        return None
+    own = sum((value for value, move in offsets if move == bill), Decimal(0))
+    if own:
+        return own
+    return sum(value for value, _ in offsets) if all(move == bill for _, move in shares) else None
+
+
 def settlement(bill):
-    """Use residuals and distinguish explicit vendor credits from bank and payment links."""
-    if bill.state != "posted" or bill.move_type != "in_invoice":
+    """Use residuals and distinguish what bills and credit notes settle of each other from bank and payment links."""
+    if bill.state != "posted" or bill.move_type not in OPPOSITE:
         return None
     credited = Decimal(0)
     currency = bill.currency_id
+    statements = bill.env[STATEMENT].sudo()
     for term in bill.sudo().line_ids.filtered(payable):
         exchange_moves = (term.matched_debit_ids | term.matched_credit_ids).exchange_move_id
         for partial, other in matches(term):
@@ -190,7 +234,7 @@ def settlement(bill):
                 return None
             if move in exchange_moves:
                 continue
-            if move.move_type == "in_refund":
+            if move.move_type == OPPOSITE[bill.move_type]:
                 value = side_amount(partial, term, currency)
                 if value is None:
                     return None
@@ -201,6 +245,13 @@ def settlement(bill):
             elif move.line_ids.filtered(lambda line: line.display_type == "epd"):
                 # The payment can include a discount. Its invoice-specific share needs proof.
                 return None
+            else:
+                statements |= move.statement_line_ids
+    for statement in statements:
+        offset = offset_in(statement, bill)
+        if offset is None:
+            return None
+        credited += offset
     return {"open": _money(bill.amount_residual, currency), "credited": _money(credited, currency)}
 
 
@@ -250,14 +301,16 @@ def live_bookings(env, journal, start, end, position):
             for line in env[STATEMENT].sudo().search(domain, order="date, id", limit=PAGE_SIZE + 1)}
 
 
-def saved_facts(env, journal, kind, day, booking, after, room):
+def saved_facts(env, journal, kind, day, booking, after, room, credit_notes):
     domain = [
         ("company_id", "=", env.company.id), ("journal_number", "=", journal.id), ("kind", "=", kind),
         ("booking_date", "=", day), ("booking_number", "=", booking),
     ]
     if after:
         domain.append(("evidence_id", ">", after))
-    rows = env[RETRACTION].sudo().search(domain, order="evidence_id", limit=room + 1)
+    rows = env[RETRACTION].sudo().search(domain, order="evidence_id", limit=room + 1 if credit_notes else None)
+    if not credit_notes:
+        rows = rows.filtered(lambda row: row.payload.get("kind") != "credit_note")[:room + 1]
     items = {}
     for row in rows:
         if kind == "allocation":
@@ -268,7 +321,8 @@ def saved_facts(env, journal, kind, day, booking, after, room):
     return items
 
 
-def page(env, journal, start, end, cursor, *, allocations):
+def page(env, journal, start, end, cursor, *, allocations, credit_notes=False):
+    """One page of the evidence. Only an adapter that asks for credit notes knows their refunds."""
     position = read_position(cursor, start, end, allocations)
     kind = "allocation" if allocations else "bank_transaction"
     saved = saved_booking_keys(env, journal, kind, start, end, position)
@@ -280,11 +334,11 @@ def page(env, journal, start, end, cursor, *, allocations):
         day, id = key
         after = position[2] if position and key == position[:2] else ""
         room = PAGE_SIZE - len(result)
-        items = saved_facts(env, journal, kind, day, id, after, room) if key in saved else {}
+        items = saved_facts(env, journal, kind, day, id, after, room, credit_notes) if key in saved else {}
         if key in live:
             line = live[key]
             if allocations:
-                items.update(allocation_facts(line, user_env=env))
+                items.update(allocation_facts(line, user_env=env, credit_notes=credit_notes))
             elif item := booking_fact(line):
                 items[item["id"]] = item
         ids = sorted(fact for fact in items if fact > after)

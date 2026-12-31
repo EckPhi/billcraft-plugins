@@ -100,8 +100,8 @@ class ServerTests(unittest.TestCase):
         draft = self.draft(**{"credited_invoice": None, **changes})
         return draft, self.ok("upsert_credit_note", body=draft, key=new("key"))["invoice"]
 
-    def read(self, invoice):
-        return self.ok("read_invoice", {"company": SETTINGS["company"], "id": invoice})["invoice"]
+    def read(self, invoice, **query):
+        return self.ok("read_invoice", {"company": SETTINGS["company"], "id": invoice, **query})["invoice"]
 
     def upload(self, draft, invoice, content, key=None, digest=None, **query):
         digest = digest or hashlib.sha256(content).digest()
@@ -346,7 +346,9 @@ class ServerTests(unittest.TestCase):
         self.accountant("post", sent["id"])
         posted = self.read(sent["id"])
         self.assertEqual((posted["kind"], posted["state"], posted["total"]), ("credit_note", "posted", update["total"]))
-        # Open and credited amounts belong to an invoice.
+        settlement = {"open": update["total"], "credited": self.money("0.00")}
+        self.assertEqual(self.read(sent["id"], credit_notes="1")["settlement"], settlement)
+        # An adapter that does not ask for credit notes doesn't know refunds.
         self.assertNotIn("settlement", posted)
         late = {**number, "expected": {"id": sent["id"], "revision": posted["revision"]}}
         self.refused({409}, "upsert_credit_note", body=late, key=new("key"))

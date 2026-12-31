@@ -171,7 +171,9 @@ def bank_payment(id, date):
     payment.reference_date = date
     payment.insert().submit()
     booking = insert("Bank Transaction", bank_account=account.name, date=date, currency=invoice.currency,
-                     withdrawal=invoice.outstanding_amount or payment.paid_amount, description="BillCraft test payment")
+                     description="BillCraft test payment",
+                     # The supplier pays a credit note back.
+                     **{"deposit" if invoice.is_return else "withdrawal": payment.paid_amount})
     booking.submit()
     booking.append("payment_entries", {"payment_document": "Payment Entry", "payment_entry": payment.name,
                                        "allocated_amount": 0})

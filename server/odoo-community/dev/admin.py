@@ -21,12 +21,14 @@ def rpc(model, method, *args, **kwargs):
 
 
 if action == "bank_payment":
-    bill, = rpc("account.move", "read", [int(record)], ["company_id", "amount_residual", "partner_id"])
+    bill, = rpc("account.move", "read", [int(record)], ["company_id", "amount_residual", "partner_id", "move_type"])
     company = bill["company_id"][0]
     journal, = rpc("account.journal", "search_read", [("type", "=", "bank"), ("company_id", "=", company)],
                    fields=["id", "suspense_account_id"], limit=1)
+    # The supplier pays a credit note back.
+    sign = 1 if bill["move_type"] == "in_refund" else -1
     booking = rpc("account.bank.statement.line", "create", {
-        "date": values[0], "journal_id": journal["id"], "amount": -bill["amount_residual"],
+        "date": values[0], "journal_id": journal["id"], "amount": sign * bill["amount_residual"],
         "partner_id": bill["partner_id"][0], "payment_ref": "BillCraft test payment"})
     statement, = rpc("account.bank.statement.line", "read", [booking], ["move_id"])
     payable, = rpc("account.move.line", "search_read",
