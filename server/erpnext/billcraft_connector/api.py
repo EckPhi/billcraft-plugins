@@ -59,7 +59,7 @@ def answer(action):
 
 def failure(error):
     if isinstance(error, Refused):
-        return error.status, {"error": str(error)}
+        return error.status, {"error": str(error), **({"code": error.code} if error.code else {})}
     if isinstance(error, (frappe.DuplicateEntryError, frappe.TimestampMismatchError)):
         return 409, {"error": "Another request changed the same record."}
     if isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError)):
@@ -88,7 +88,7 @@ def body():
 def allowed_company(name):
     # get_list applies the account's User Permissions.
     if not isinstance(name, str) or name not in frappe.get_list("Company", {"name": name}, pluck="name"):
-        raise Refused(403, "The account cannot use this company.")
+        raise Refused(403, "The account cannot use this company.", "company")
     return name
 
 
@@ -138,6 +138,13 @@ def health():
         "provider_version": f"ERPNext {erpnext.__version__}",
         "observed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
+
+
+@endpoint("GET")
+def companies():
+    # For the setup in BillCraft, before it knows the company. get_list applies the User Permissions.
+    names = frappe.get_list("Company", pluck="name", order_by="name", limit_page_length=500)
+    return {"companies": [{"id": name, "name": name} for name in names]}
 
 
 @endpoint("POST")

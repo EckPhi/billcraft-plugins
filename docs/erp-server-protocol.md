@@ -11,7 +11,7 @@ speak this protocol. The Wasm adapters share one translation of it to the contra
 - The service account signs in with the `Authorization` header. The module applies the ERP's own access
   rules of that account and never raises its rights. The account needs no right to post or pay.
 - Every request names the `company`, by the ERP's own ID. Reject a company that is unknown or that
-  the account cannot use with 403. Never return or change a record of another company. Treat such a
+  the account cannot use with 403. Only `list_companies` names none. Never return or change a record of another company. Treat such a
   record like one that does not exist.
 - An invoice of this company that the account may not read is a 403, for lookups by ID as well as for
   matches. BillCraft takes null, or a missing match, as proof that there is no such invoice.
@@ -25,6 +25,8 @@ speak this protocol. The Wasm adapters share one translation of it to the contra
   use 5xx for an error after the commit. Any other failure leaves nothing behind. Do not send 404 for a
   record that does not exist, because it means that the module is missing. The body can hold a short
   `error` for the ERP's administrator, without credentials or record contents. BillCraft does not show it.
+- Add `"code": "company"` next to `error` in the 403 for a company that is unknown or that the account cannot
+  use, so that BillCraft can tell it from a missing right. Send no other codes.
 - Never post an invoice, register a payment or change bank data.
 
 ## Endpoints
@@ -34,6 +36,7 @@ The manifests assign a path to each operation.
 | Operation | Method | Request | Reply |
 | --- | --- | --- | --- |
 | `health` | GET | query `company` | `state` (`ready`, `degraded`, `unavailable`), `provider_version`, `observed_at` (UTC, RFC 3339) |
+| `list_companies` | GET | nothing | `{"companies": [{"id", "name"}]}`, up to 500 that the account can use |
 | `upsert_invoice` | POST | `Idempotency-Key` header and a [draft](#drafts) | `{"invoice": {"id", "revision"}}` |
 | `upsert_credit_note` | POST | `Idempotency-Key` header and a [credit note](#credit-notes) | `{"invoice": {"id", "revision"}}` |
 | `lookup_invoice_write` | GET | `Idempotency-Key` header, query `company`, `document` | `{"invoice": {"id", "revision"}}` or `{"invoice": null}` |

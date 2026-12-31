@@ -126,13 +126,22 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(found["provider_version"])
         self.assertRegex(found["observed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|\+00:00)$")
 
+    def test_the_companies_of_the_account_are_listed(self):
+        found = self.ok("list_companies")["companies"]
+        self.assertTrue(all(company["name"] for company in found))
+        ids = [company["id"] for company in found]
+        self.assertIn(SETTINGS["company"], ids)
+        self.assertNotIn(SETTINGS["other_company"], ids)
+        self.refused({401, 403}, "list_companies", authorization="")
+
     def test_accounts_and_companies_are_checked(self):
         query = {"company": SETTINGS["company"]}
         for authorization in ["", SETTINGS["authorization"] + "x"]:
             self.refused({401, 403}, "health", query, authorization=authorization)
             self.refused({401, 403}, "upsert_invoice", body=self.draft(), key=new("key"), authorization=authorization)
         for company in [SETTINGS["other_company"], "no-such-company", "999999"]:
-            self.refused({403}, "health", {"company": company})
+            status, reply = send("health", {"company": company})
+            self.assertEqual((status, json.loads(reply)["code"]), (403, "company"))
             self.refused({403}, "upsert_invoice", body=self.draft(company=company), key=new("key"))
             self.refused({403}, "search_records", {"company": company, "kind": "vendor", "text": ""})
         self.refused({403}, "upsert_invoice", body=self.draft(), key=new("key"),
