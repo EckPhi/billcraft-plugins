@@ -1,7 +1,7 @@
 {
   "id": "billcraft-paperless",
   "name": "Paperless-ngx",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "minBillCraftVersion": "2.8.0",
   "kind": "exporter",
   "schemaVersion": 1,
@@ -30,7 +30,7 @@
       "probe": {
         "method": "GET",
         "body": "none",
-        "suffix": "/api/",
+        "suffix": "/api/statistics/",
         "urlField": "url",
         "credentialField": "apiToken",
         "credentialPrefix": "Token ",
