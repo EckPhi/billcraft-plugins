@@ -64,6 +64,17 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 			createVendor: (company, values) => call("supplier_sync.create_vendor", { json: { company, ...values } }),
 			address: ({ record }) => frappe.utils.get_form_link("Supplier", record),
 		},
+		credits: {
+			load: (company, limit, recent) => call("credit_notes.state", { query: { company, limit, recent } }),
+			prepare: (company, note, shares) => call("credit_notes.prepare", { query: { company, note, shares: JSON.stringify(shares) } }),
+			assign: (company, note, shares, token) =>
+				call("credit_notes.assign", { form: form({ company, note, shares: JSON.stringify(shares), token }) }),
+			undo: (company, assignment) => call("credit_notes.undo", { form: form({ company, assignment }) }),
+			address: (id) => frappe.utils.get_form_link("Purchase Invoice", id),
+			booking: ({ id }) => frappe.utils.get_form_link("Bank Transaction", id),
+			assignNote: __("ERPNext books a journal entry dated today for each invoice, with its Payment Reconciliation. If the exchange rates differ, it also books the difference."),
+			undoNote: __("ERPNext cancels the journal entry. The credit note and the invoice are open again."),
+		},
 		bank: {
 			load: (company, limit) => call("bank_matching.state", { query: { company, limit } }),
 			prepare: (company, booking, invoices) => call("bank_matching.prepare", { query: { company, booking, invoices: JSON.stringify(invoices) } }),

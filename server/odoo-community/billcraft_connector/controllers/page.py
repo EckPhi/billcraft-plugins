@@ -57,6 +57,30 @@ class PageController(http.Controller):
         matching, company = self.matching(company_ids, company_id)
         return matching._billcraft_find(company, booking).om_action_reconcile()
 
+    def crediting(self, company_ids, company_id):
+        env = env_for(company_ids)
+        return env["billcraft.credit.note"], env["res.company"].browse(int(company_id))
+
+    @http.route("/billcraft/page/credits", type="jsonrpc", auth="user")
+    def credits(self, company_ids, company_id, limit, recent):
+        notes, company = self.crediting(company_ids, company_id)
+        return notes._billcraft_state(company, limit, recent)
+
+    @http.route("/billcraft/page/credits/prepare", type="jsonrpc", auth="user")
+    def credits_prepare(self, company_ids, company_id, note, shares):
+        notes, company = self.crediting(company_ids, company_id)
+        return notes._billcraft_prepare(company, note, shares)
+
+    @http.route("/billcraft/page/credits/assign", type="jsonrpc", auth="user")
+    def credits_assign(self, company_ids, company_id, note, shares, token):
+        notes, company = self.crediting(company_ids, company_id)
+        return notes._billcraft_assign(company, note, shares, token)
+
+    @http.route("/billcraft/page/credits/undo", type="jsonrpc", auth="user")
+    def credits_undo(self, company_ids, company_id, assignment):
+        notes, company = self.crediting(company_ids, company_id)
+        return notes._billcraft_undo(company, assignment)
+
     def linking(self, company_ids, company_id):
         env = env_for(company_ids)
         return env["billcraft.link"], env["res.company"].browse(int(company_id))

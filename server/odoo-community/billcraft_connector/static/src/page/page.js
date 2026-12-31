@@ -44,6 +44,17 @@ export class BillcraftPage extends Component {
                         this.call("suppliers/create_vendor", { company_id: Number(company), ...values }),
                     address: ({ record }) => `/odoo/res.partner/${record}`,
                 },
+                credits: {
+                    load: (company, limit, recent) => this.call("credits", { company_id: Number(company), limit, recent }),
+                    prepare: (company, note, shares) => this.call("credits/prepare", { company_id: Number(company), note, shares }),
+                    assign: (company, note, shares, token) =>
+                        this.call("credits/assign", { company_id: Number(company), note, shares, token }),
+                    undo: (company, assignment) => this.call("credits/undo", { company_id: Number(company), assignment }),
+                    address: (id) => `/odoo/account.move/${id}`,
+                    booking: ({ entry }) => `/odoo/account.move/${entry}`,
+                    assignNote: _t("Odoo reconciles the credit note with these bills."),
+                    undoNote: _t("Odoo removes everything that this credit note settles of this bill. Both are open again."),
+                },
                 bank: {
                     load: (company, limit) => this.call("bank", { company_id: Number(company), limit }),
                     prepare: (company, booking, invoices) =>

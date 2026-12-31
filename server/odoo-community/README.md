@@ -102,7 +102,7 @@ are positive in both programs.
 
 - If the document names the credited bill, the **BillCraft** tab shows its number as **Credited Bill**. The module
   does not link the bill, because Odoo would reconcile a linked bill as soon as somebody posts the credit note.
-  An accountant assigns it on the posted bill, under **Outstanding debits**. BillCraft then shows the credited
+  A person assigns it on the [BillCraft page](#assign-credit-notes), or on the posted bill under **Outstanding debits**. BillCraft then shows the credited
   amount on the bill.
 - For a credit note that somebody has created with **Reverse**, BillCraft gets the number of the reversed bill.
 - A draft never changes between bill and credit note. If the type was corrected in BillCraft, delete the draft in
@@ -271,6 +271,8 @@ BillCraft's ERP preview. This changes nothing in Odoo.
   **Accept PDFs uploaded in the ERP** in BillCraft.
 - **Bank bookings to match:** outgoing bookings that are not reconciled yet, with the open vendor bills that may fit.
   See [Match bank bookings](#match-bank-bookings).
+- **Credit notes to assign:** posted credit notes with an open amount, and drafts from BillCraft. See
+  [Assign credit notes](#assign-credit-notes).
 - **Invoices to link:** invoices that BillCraft and Odoo both have, but do not know of each other. See
   [Link existing invoices](#link-existing-invoices).
 - **Suppliers:** what differs between BillCraft and Odoo, and which suppliers only one of them has. See
@@ -307,6 +309,26 @@ belongs to it. Nothing is booked until a person has checked the amounts and sele
   with those of the service account.
 - **With `om_account_reconcile`:** if this module of Odoo Mates is installed, the button **Match in Odoo** opens its screen for
   the booking instead. The connector does not depend on it.
+
+### Assign credit notes
+
+The page lists the posted credit notes that still have an open amount, with the open bills of the vendor. It chooses a bill in
+advance only if exactly one posted bill of the vendor has the number that the credit note names, and this bill is still open.
+Drafts from BillCraft are listed too, but have to be posted first. The connector never assigns a credit note by itself. A
+person enters how much each bill gets, checks the result and selects **Assign**.
+
+- **What Odoo books:** Odoo reconciles the credit note with the bill, the same as under **Outstanding debits**, but only with the amount
+  that was entered. All bills are reconciled in one step, so a failure changes nothing.
+- **Several bills and parts:** one credit note can go to several bills, and one bill can take several credit notes. The rest of the
+  credit note stays open.
+- **Refunds:** if the vendor pays the money back, leave the credit note open and match the bank booking in Odoo. The page shows
+  incoming bookings and payments that look like the refund, and then chooses nothing in advance.
+- **Undo:** removes the reconciliation of this credit note with this bill, also if somebody made it elsewhere in Odoo. Others stay.
+- **Linked credit notes:** Odoo reconciles a credit note that somebody created with **Reverse** as soon as it is posted. The page says so on
+  drafts from BillCraft.
+- **Currencies:** the credit note and the bill need the same currency and payable account. Assign others in Odoo.
+- **Rights:** people who can edit vendor bills and reconcile them can assign and undo. The page acts with the rights of the person,
+  never with those of the service account.
 
 ### Link existing invoices
 
@@ -414,7 +436,7 @@ above.
 ## Not supported
 
 - Receipts. BillCraft neither creates nor finds them.
-- Assigning a credit note to a bill.
+- Assigning a credit note to a bill without a person.
 - Invoice lines, products and split amounts.
 - A warning about another bill with the same reference. Odoo shows it on the bill, and BillCraft searches
   for the number before it sends an invoice.
