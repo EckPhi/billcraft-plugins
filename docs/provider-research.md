@@ -58,6 +58,12 @@ public entry page at https://portal.gogreenenergy.at/.
   `userAgentOverride: false` to use the installed browser's actual identity.
   This removes a compatibility mismatch; resolution of the reported Friendly
   Captcha browser warning still requires an authenticated retry.
+- Login checked live on 2026-12-31: the form on `login.gogreenenergy.at` uses
+  `#emailInput`, `#passwordInput` and `button.cta-button`. The submit button is
+  enabled before FriendlyCaptcha finishes, but an early submit is dropped.
+  `.frc-captcha-solution` holds a dot-prefixed state (such as `.UNSTARTED`)
+  until solved. Version 0.1.4 waits for the solution, then clicks; sign-in from
+  a logged-out session completed without interaction.
 - Authenticated navigation includes `/rechnungen`.
 - Account service posts to `/api/v1/get-accounts` and treats its response as an
   array whose records contain `CustomerNo` and `AccountId`.

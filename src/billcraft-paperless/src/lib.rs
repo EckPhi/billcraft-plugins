@@ -3,10 +3,20 @@ use serde_json::{json, Value};
 
 billcraft_guest::exporter!(test_connection, deliver);
 
+/// BillCraft does not follow redirects, so that the token only goes to the saved address.
+fn redirected(code: u64) -> String {
+    format!(
+        "Paperless answered with a redirect (status {code}). Check the Paperless address: it may need \
+         https:// instead of http://, or contain an extra path such as /dashboard. A login page in \
+         front of Paperless can also cause this"
+    )
+}
+
 fn test_connection() -> Reply {
     match status(&http("probe", Value::Null, Value::Null)?) {
         401 | 403 => Err("Invalid API token".into()),
         200..=299 => Ok("Connected".into()),
+        code @ 300..=399 => Err(redirected(code).into()),
         code => Err(format!("Connection failed with status {code}").into()),
     }
 }
@@ -31,13 +41,14 @@ fn deliver(input: &Value) -> Reply {
     let body = text(&response["text"]);
     let code = status(&response);
     if !(200..300).contains(&code) {
-        return Err(Failure::rejected(
-            code,
-            format!(
+        let message = match code {
+            300..=399 => redirected(code),
+            _ => format!(
                 "Paperless request failed with status {code}: {}",
                 shortened(body, 500)
             ),
-        ));
+        };
+        return Err(Failure::rejected(code, message));
     }
     Ok(body.trim_matches('"').into())
 }
@@ -52,6 +63,8 @@ mod tests {
         for (code, expected) in [
             (200, Ok("Connected".into())),
             (401, Err("Invalid API token".into())),
+            (301, Err(redirected(301).into())),
+            (302, Err(redirected(302).into())),
             (500, Err("Connection failed with status 500".into())),
         ] {
             let (result, requests) = with_host([json!({"status": code})], test_connection);
@@ -86,7 +99,6 @@ mod tests {
             with_host([reply], || deliver(&input)).0.unwrap_err()
         };
         for (status, code) in [
-            (302, "invalid_configuration"),
             (400, "permanent_failure"),
             (401, "authentication_failed"),
             (429, "rate_limited"),
@@ -104,6 +116,10 @@ mod tests {
                 )
             );
         }
+        assert_eq!(
+            failure(json!({"status": 301, "text": "<html>"})),
+            Failure::new("invalid_configuration", redirected(301))
+        );
         for code in ["service_unavailable", "partial_delivery"] {
             assert_eq!(
                 failure(json!({"error": "no answer", "code": code})),
