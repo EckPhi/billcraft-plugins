@@ -1,0 +1,99 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-31 16:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "kind",
+  "title",
+  "input",
+  "person",
+  "status",
+  "reason",
+  "changed_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Data",
+   "label": "Company",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Data",
+   "label": "Request",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Supplier",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "input",
+   "fieldtype": "Code",
+   "label": "Input",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "person",
+   "fieldtype": "Link",
+   "label": "Asked By",
+   "read_only": 1,
+   "options": "User",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "options": "Waiting\nDone\nFailed",
+   "default": "Waiting",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Data",
+   "label": "Reason",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "changed_at",
+   "fieldtype": "Float",
+   "label": "Changed At (Unix Time)",
+   "read_only": 1,
+   "default": "0"
+  }
+ ],
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-31 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "BillCraft Connector",
+ "name": "BillCraft Vendor Request",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

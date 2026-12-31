@@ -18,7 +18,9 @@ FIXTURE_YEAR = 2026
 ROLE = "BillCraft Service"
 PERMISSIONS = {
     "Company": ["read"],
-    "Supplier": ["read"],
+    "Supplier": ["read", "write"],
+    "Address": ["read", "write", "create"],
+    "Contact": ["read", "write", "create"],
     "Cost Center": ["read"],
     "Account": ["select"],
     "Purchase Invoice": ["read", "write", "create"],
@@ -248,6 +250,18 @@ def upload_state(name):
     return {"accepted": doc.status == "Accepted", "document": doc.document}
 
 
+def suppliers(company, method, values):
+    """What a person does with the vendor sync on the BillCraft page."""
+    from billcraft_connector import supplier_sync
+    from frappe.utils import set_request
+
+    # Links have the address of the request.
+    set_request(method="POST", path="/")
+    result = getattr(supplier_sync, method)(company, **json.loads(values))
+    frappe.db.commit()
+    return {"result": result}
+
+
 def root():
     """A connection that sees the transactions of all others."""
     from frappe.database import get_db
@@ -266,7 +280,7 @@ if __name__ == "__main__":
     connect()
     action, *values = sys.argv[1:]
     actions = [seed, post, edit, cancel, delete, rename_vendor, bank_payment, bank_undo, assign, unassign, upload,
-               upload_state]
+               upload_state, suppliers]
     result = {function.__name__: function for function in actions}[action](*values)
     if result:
         # The last line, because ERPNext prints while it sets up.

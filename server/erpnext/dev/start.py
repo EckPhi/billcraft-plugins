@@ -44,6 +44,7 @@ def main():
         "assign_command": [*ADMIN, "assign"],
         "unassign_command": [*ADMIN, "unassign"],
         "rename_vendor_command": [*ADMIN, "rename_vendor"],
+        "suppliers_command": [*ADMIN, "suppliers"],
         "upload_command": [*ADMIN, "upload"],
         "upload_state_command": [*ADMIN, "upload_state"],
     }

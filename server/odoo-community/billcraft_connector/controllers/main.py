@@ -10,9 +10,10 @@ from odoo import http, release
 from odoo.http import request
 from odoo.tools.sql import escape_psql
 
-from .. import bank, draft, records
+from .. import bank, draft, records, vendors
 from ..client import UPLOAD_REQUEST
 from ..models.billcraft_connection import MAX_WAIT, ROWS
+from ..routing import as_billcraft
 
 MAX_ORIGINAL = 25 * 1024 * 1024
 MAX_MATCHES = 50
@@ -21,6 +22,8 @@ PAGE = 25
 RANKED = 4 * PAGE
 # What BillCraft accepts. The longest cursor has 101 IDs of ten digits, so 1110 characters.
 MAX_CURSOR = 2048
+# BillCraft asks for up to 50 suppliers, and reads up to 100 pages of all of them.
+MAX_VENDORS, VENDOR_PAGE = 50, 100
 
 
 def route(name, method, max_content_length=1024 * 1024):
@@ -307,6 +310,47 @@ class BillcraftController(http.Controller):
             # Not a 404, because that would mean that this module is missing.
             raise Conflict("The file is no longer there.")
         return request.make_response(bytes(content), [("Content-Type", "application/pdf")])
+
+    @route("read_vendors", "POST")
+    def read_vendors(self, **_query):
+        data = body()
+        env = self._live_env(data.get("company"))
+        ids = data.get("ids")
+        if not isinstance(ids, list) or len(ids) > MAX_VENDORS or not all(isinstance(id, str) for id in ids):
+            raise BadRequest("ids is invalid.")
+        found = {id: env["res.partner"]._billcraft_vendor(id) for id in ids}
+        return reply({"vendors": [
+            {"requested": id, "vendor": partner._billcraft_vendor_snapshot() if partner else None} for id, partner in found.items()]})
+
+    @route("list_vendors", "GET")
+    def list_vendors(self, **_query):
+        env = self._live_env(query("company"))
+        after = records.number(query("cursor")) if "cursor" in request.httprequest.args else 0
+        partners = env["res.partner"]
+        found = partners.search([*partners._billcraft_vendor_domain(), ("id", ">", after)], order="id", limit=VENDOR_PAGE + 1)
+        page = found[:VENDOR_PAGE]
+        return reply({"items": [partner._billcraft_vendor_snapshot() for partner in page],
+                      "next_cursor": str(page[-1].id) if len(found) > VENDOR_PAGE else None})
+
+    @route("update_vendor", "POST")
+    def update_vendor(self, **_query):
+        data = body()
+        env = self._live_env(data.get("company"))
+        values, expected = vendors.checked_update(data.get("values")), data.get("expected")
+        if values is None or not isinstance(expected, dict) or not isinstance(expected.get("id"), str):
+            raise BadRequest("expected or values is invalid. Only the synced details can be changed.")
+        if not env["billcraft.connection"]._billcraft_of(env.company)._billcraft_accepts(vendors.FIND):
+            raise Forbidden("The vendor sync is not turned on in BillCraft.")
+        partner = env["res.partner"]._billcraft_vendor(expected["id"])
+        if not partner:
+            raise Conflict("The supplier no longer exists.")
+        partner.check_access("write")
+        if partner._billcraft_vendor_snapshot()["revision"] != expected.get("revision"):
+            raise Conflict("The supplier has changed.")
+        # If somebody else changes the supplier now, PostgreSQL refuses this change, and Odoo repeats the request.
+        as_billcraft(partner)._billcraft_vendor_save(values)
+        env.cr.flush()
+        return reply({"vendor": partner._billcraft_vendor_snapshot()})
 
     @route("records", "POST")
     def records(self, **_query):

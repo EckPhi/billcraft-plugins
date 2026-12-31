@@ -1127,7 +1127,8 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(self.read(sent)["revision"], sent["revision"])
         seen = {sent["revision"]}
         for edit in [{"bill_no": "X-1"}, {"due_date": "2026-12-20", "payment_schedule": []},
-                     {"set_posting_time": 1, "posting_date": "2026-12-28"}, {"supplier": self.supplier("other_vendor")}]:
+                     {"set_posting_time": 1, "posting_date": "2026-12-28"},
+                     {"supplier": self.supplier("other_vendor"), "supplier_address": None, "contact_person": None}]:
             invoice = self.doc(sent)
             invoice.update(edit)
             invoice.save()
@@ -1449,7 +1450,8 @@ class NativeTests(unittest.TestCase):
 
     def change_vendor(self, sent):
         invoice = self.doc(sent)
-        invoice.supplier = self.supplier("other_vendor")
+        # The page of ERPNext removes the address of the previous supplier too.
+        invoice.update({"supplier": self.supplier("other_vendor"), "supplier_address": None, "contact_person": None})
         invoice.save()
         frappe.db.commit()
 

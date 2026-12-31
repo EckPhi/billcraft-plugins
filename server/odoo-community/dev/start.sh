@@ -57,6 +57,7 @@ with open(path, "w") as file:
                "assign_command": [*command, "assign"], "unassign_command": [*command, "unassign"],
                "invoice_edit_command": [*command, "edit"], "invoice_cancel_command": [*command, "cancel"],
                "invoice_delete_command": [*command, "delete"], "rename_vendor_command": [*command, "rename_vendor"],
+               "suppliers_command": [*command, "suppliers"],
                "upload_command": [*command, "upload"], "upload_state_command": [*command, "upload_state"],
                "sql_command": ["docker", "exec", "-i", database, "psql", "-U", "odoo", "-d", "billcraft", "-qAt",
                                "-v", "ON_ERROR_STOP=1"]},

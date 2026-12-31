@@ -4,13 +4,14 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("BillCraft"), single_column: true });
 	const METHOD = "/api/method/billcraft_connector.";
 
-	async function call(method, { query, form } = {}) {
+	async function call(method, { query, form, json } = {}) {
 		let response, reply;
 		try {
 			response = await fetch(METHOD + method + (query ? `?${new URLSearchParams(query)}` : ""), {
-				method: form ? "POST" : "GET",
-				headers: { "X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json" },
-				body: form,
+				method: form || json ? "POST" : "GET",
+				headers: { "X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json", ...(json && { "Content-Type": "application/json" }) },
+				// A form would change the line breaks of the values.
+				body: json ? JSON.stringify(json) : form,
 			});
 			reply = await response.json();
 		} catch {
@@ -51,6 +52,17 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 			search: (company, skip) => call("links.search", { form: form({ company, skip }) }),
 			link: (company, values) => call("links.link", { form: form({ company, ...values }) }),
 			address: ({ name }) => frappe.utils.get_form_link("Purchase Invoice", name),
+		},
+		suppliers: {
+			load: (company) => call("supplier_sync.state", { query: { company } }),
+			search: (company, waiting, billcraft) => call("supplier_sync.search", { json: { company, waiting, billcraft } }),
+			start: (company, chosen) => call("supplier_sync.start", { json: { company, chosen } }),
+			keep: (company, values) => call("supplier_sync.keep", { json: { company, ...values } }),
+			save: (company, values) => call("supplier_sync.save", { json: { company, ...values } }),
+			link: (company, values) => call("supplier_sync.link", { json: { company, ...values } }),
+			createSupplier: (company, values) => call("supplier_sync.create_supplier", { json: { company, ...values } }),
+			createVendor: (company, values) => call("supplier_sync.create_vendor", { json: { company, ...values } }),
+			address: ({ record }) => frappe.utils.get_form_link("Supplier", record),
 		},
 		credits: {
 			load: (company, limit, recent) => call("credit_notes.state", { query: { company, limit, recent } }),

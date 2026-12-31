@@ -20,7 +20,7 @@
 			else if (value !== false && value !== null && value !== undefined) node.setAttribute(name, value);
 		}
 		// Text always stays text, because the names come from outside.
-		node.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+		node.append(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false));
 		return node;
 	}
 
@@ -38,9 +38,13 @@
 	 *   booking(booking): the address of a bank booking, and assignNote and undoNote: what the ERP does.
 	 *   links: links between invoices that both sides have, with load(company), search(company, skip),
 	 *   link(company, { document, version, record, revision }), and address(invoice).
+	 *   suppliers: the vendor sync, with load(company), search(company, waiting, billcraft): how many entries to skip,
+	 *   start(company, [{ vendor, version }]), keep and save(company, { vendor, field, billcraft, erp }),
+	 *   link(company, { vendor, version, record }), createSupplier(company, { vendor, version }),
+	 *   createVendor(company, { record, version }), and address({ record }).
 	 * Returns the functions `show(company)`, `refresh()` and `close()`. Nothing is loaded before the first call.
 	 */
-	function mount(root, { erp, locale, _t: translate, load, upload, retry, uploadLink, bank, credits: crediting, links: linking }) {
+	function mount(root, { erp, locale, _t: translate, load, upload, retry, uploadLink, bank, credits: crediting, links: linking, suppliers: syncer }) {
 		// `%s` stands for the value.
 		const _t = (text, value) => String(translate(text)).replace("%s", () => value);
 		let company = null, data = null, problem = null, turn = 0, timer = null, tries = 0, closed = false, busy = false;
@@ -57,12 +61,15 @@
 		let allCredits = false, creditsSaid = null, assigning = null, unassigning = null;
 		// BillCraft's invoices without a record in the ERP, and the match that the person looks at. `confirm` is its record.
 		let links = null, linksProblem = null, linksTurn = 0, linksAt = 0, allLinks = false, allMissing = false, linksSaid = null, comparing = null, searching = false;
+		// Suppliers that differ or that only one side has, and the row that the person has opened, with its `kind`, `id` and `version`.
+		let suppliers = null, suppliersProblem = null, suppliersTurn = 0, suppliersAt = 0, suppliersSaid = null, deciding = null, searchingSuppliers = false;
+		const allSuppliers = new Set();
 		const drawn = new Map();
 
 		const live = element("div", { class: "bc-hidden", role: "status" });
-		const parts = Object.fromEntries(["top", "notes", "links", "missing", "bank", "matched", "credits", "assigned", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
+		const parts = Object.fromEntries(["top", "notes", "links", "missing", "suppliers", "single", "bank", "matched", "credits", "assigned", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
 		const page = element("div", { class: "billcraft-page" }, live, parts.top, parts.notes,
-			element("div", { class: "bc-columns" }, element("div", { class: "bc-first" }, parts.work, parts.links, parts.bank, parts.matched, parts.credits, parts.assigned, parts.missing), element("div", { class: "bc-side" }, parts.upload, parts.recent)));
+			element("div", { class: "bc-columns" }, element("div", { class: "bc-first" }, parts.work, parts.links, parts.suppliers, parts.bank, parts.matched, parts.credits, parts.assigned, parts.missing, parts.single), element("div", { class: "bc-side" }, parts.upload, parts.recent)));
 		root.replaceChildren(page);
 
 		// ---------- formats ----------
@@ -1047,6 +1054,360 @@
 			if (comparing === own) focus(`links/${found.id}/${match.record}/link`);
 		}
 
+		// ---------- suppliers ----------
+
+		// While BillCraft works on something that a person asked for here.
+		const syncing = () => Boolean(suppliers?.waiting || suppliers?.requests?.some(({ state }) => state === "waiting"));
+		const fieldText = (field) => ({
+			name: _t("Name"), postal_address: _t("Address"), vat_id: _t("VAT ID"), tax_id: _t("Tax ID"), contact_email: _t("Email"), website: _t("Website"), bank: _t("Bank account"),
+		})[field] || field;
+		const conditionText = ({ condition, problem: failed, details }) => failed ? [_t("Problem"), "bad"] : ({
+			start: [_t("Not started"), "warn"],
+			decide: details.length && details.every(({ changed }) => changed) ? [_t("Waiting for BillCraft"), "warn"] : [_t("Needs a decision"), "warn"],
+			waiting: [_t("Waiting for BillCraft"), "warn"],
+			shared: [_t("Linked twice"), "warn"],
+			missing: [_t("Not found"), "bad"],
+			inactive: [_t("Disabled"), "warn"],
+		})[condition] || [_t("Open"), "warn"];
+		const conditionNote = ({ condition, details }) => ({
+			start: details.length ? _t("Nothing has changed yet. This is what happens after the start. BillCraft and %s then keep the supplier the same.", erp)
+				: _t("Both sides are the same. After the start, BillCraft and %s keep them the same.", erp),
+			shared: _t("Several vendors in BillCraft are linked to this supplier. Merge them in BillCraft, or link them with other suppliers."),
+			missing: _t("BillCraft no longer finds this supplier in %s. Link another one in BillCraft.", erp),
+			inactive: _t("The supplier is disabled in %s, so nothing is synced.", erp),
+		})[condition];
+		const syncProblem = (reason) => reason && (({
+			missing: _t("BillCraft did not find the supplier in %s.", erp),
+			not_allowed: _t("The BillCraft account may not change suppliers in %s. An administrator can give it the right. You can also save the values here.", erp),
+			refused: _t("%s did not accept the values of BillCraft. Correct them on one side.", erp),
+		})[reason] || _t("BillCraft could not save the values in %s. It tries again later.", erp));
+		const requestProblem = (reason) => ({
+			changed: _t("Something has changed in the meantime. Look at the present values."),
+			missing: _t("BillCraft did not find the supplier any more."),
+			vendor_linked: _t("The vendor in BillCraft is already linked to another supplier."),
+			record_linked: _t("The supplier is already linked to another vendor in BillCraft."),
+			same_name: _t("BillCraft already has a vendor with this name. Link the two instead."),
+			no_right: _t("The person who asked for it no longer has the right."),
+			not_allowed: _t("The vendor sync is off in BillCraft."),
+			unsupported: _t("This version of BillCraft does not fit to this page. Update both."),
+		})[reason] || _t("BillCraft could not do it. Try again later.");
+		const searchProblem = (reason) => ({
+			not_allowed: _t("The vendor sync is off in BillCraft."),
+			unsupported: _t("This version of BillCraft does not fit to this page. Update both."),
+		})[reason] || _t("BillCraft could not compare the suppliers. Check again later.");
+		const matchText = (reason) => ({ vat_id: _t("Same VAT ID"), iban: _t("Same IBAN"), tried: _t("Chosen here before") })[reason] || reason;
+		const inCard = (text, tone, ...more) => element("div", { class: "bc-inside" }, note(text, tone, ...more));
+		const linkButton = (text, key, onclick, attributes) => button(text, key, onclick, { class: "bc-link", ...attributes });
+
+		function suppliersPart() {
+			const waits = searchingSuppliers || suppliers?.waiting;
+			const card = (...content) => [element("section", { class: "bc-card", "aria-label": _t("Suppliers to compare") },
+				element("header", {}, element("h2", {}, _t("Suppliers to compare"),
+					typeof suppliers?.count === "number" && [" ", element("span", { class: "bc-count" }, number(suppliers.count))]),
+				suppliers?.state === "on" && linkButton(waits ? _t("Checking…") : _t("Check again"), "suppliers/check", () => compare(0, 0), { "aria-disabled": waits && "true" })),
+				...content.flat().filter(Boolean))];
+			const failed = suppliersProblem && inCard(suppliersProblem, "bad", " ", linkButton(_t("Try again"), "suppliers/again", () => refreshSuppliers()));
+			if (!suppliers) return card(failed || note(_t("Loading…")));
+			if (suppliers.state === "hidden") return [];
+			if (suppliers.state === "off") return card(note(_t("BillCraft and %s can keep the details of suppliers the same. An administrator can turn on “Sync vendors with the ERP” on the page of the plugin in BillCraft.", erp)));
+			if (suppliers.state === "limited") return card(note(_t("You need the right to change all suppliers to see what is different in BillCraft.")));
+			const { entries } = suppliers;
+			const same = entries.filter(({ condition, details, asked }) => condition === "start" && !details.length && !asked);
+			return card(failed,
+				suppliers.problem && inCard(searchProblem(suppliers.problem), "bad"),
+				suppliersSaid && inCard(suppliersSaid.text, suppliersSaid.tone),
+				!suppliers.active && inCard(_t("BillCraft is not connected right now. This list can have changed."), "warn"),
+				suppliers.checked && note([entries.length || suppliers.count ? _t("These suppliers are linked with BillCraft and need a person.") : _t("All linked suppliers are the same in BillCraft."),
+					_t("Checked %s.", time(suppliers.checked)), suppliers.skipped.waiting > 0 && _t("The first %s are left out.", number(suppliers.skipped.waiting))].filter(Boolean).join(" ")),
+				!suppliers.checked && !suppliers.problem && note(suppliers.active ? _t("BillCraft compares the suppliers now.") : _t("BillCraft has not compared the suppliers yet.")),
+				same.length > 1 && element("div", { class: "bc-inside bc-actions" }, element("span", { class: "bc-detail" }, _t("%s suppliers are the same on both sides.", number(same.length))),
+					button(_t("Start their sync"), "suppliers/same", () => startSame(same), { "aria-disabled": deciding?.busy && "true" })),
+				deciding?.kind === "same" && deciding.error && inCard(deciding.error, "bad"),
+				list("waiting", entries, entryRow),
+				suppliers.requests.length > 0 && element("div", { class: "bc-link-recent" }, element("h3", {}, _t("Asked for on this page")),
+					element("ul", { class: "bc-list" }, suppliers.requests.map(requestRow))));
+		}
+
+		/** The first rows, all of them on demand, and the way to the next part of BillCraft's list. */
+		function list(name, rows, row) {
+			const all = allSuppliers.has(name);
+			const more = rows.length - FIRST;
+			const next = suppliers.next[name], skipped = suppliers.skipped[name];
+			const other = (value) => (name === "waiting" ? [value, suppliers.skipped.billcraft] : [suppliers.skipped.waiting, value]);
+			const waits = (searchingSuppliers || suppliers.waiting) && "true";
+			return [
+				rows.length > 0 && element("ul", { class: "bc-list" }, (all ? rows : rows.slice(0, FIRST)).map(row)),
+				more > 0 && element("button", {
+					type: "button", class: "bc-link bc-more", "aria-expanded": String(all), "data-key": `suppliers/${name}/more`,
+					onclick: () => { if (!allSuppliers.delete(name)) allSuppliers.add(name); draw(); },
+				}, all ? _t("Show fewer") : _t("Show %s more", number(more))),
+				(all || more <= 0) && (next || skipped > 0) && element("div", { class: "bc-inside bc-actions" },
+					next && button(_t("Next suppliers"), `suppliers/${name}/next`, () => compare(...other(next)), { "aria-disabled": waits }),
+					skipped > 0 && button(_t("Back to the first ones"), `suppliers/${name}/first`, () => compare(...other(0)), { "aria-disabled": waits })),
+			];
+		}
+
+		function requestRow({ id, kind, title, state, reason, person, at }) {
+			const text = { start_vendors: _t("Start the sync"), keep_erp_value: _t("Keep the value of %s", erp), link_vendor: _t("Link"), create_vendor: _t("Create in BillCraft") }[kind] || kind;
+			const shown = { waiting: [_t("Waiting for BillCraft"), "warn"], done: [_t("Done"), "good"] }[state] || [_t("Not done"), "bad"];
+			return element("li", { class: "bc-row", "data-request": id }, element("span", { class: "bc-cells" },
+				element("span", { class: "bc-main" }, element("span", { class: "bc-title" }, title),
+					element("span", { class: "bc-detail" }, [text, state === "failed" && requestProblem(reason), person, time(at)].filter(Boolean).join(" · "))),
+				chip(shown)));
+		}
+
+		/** One row that opens what a person can do with it. */
+		function supplierRow({ kind, id, version, asked, title, name, detail, state, content, open: text }) {
+			const key = `suppliers/${kind}/${id}`;
+			const opened = deciding?.kind === kind && deciding.id === id;
+			return element("li", { class: "bc-row" },
+				element("span", { class: "bc-cells" },
+					element("span", { class: "bc-main" }, title, element("span", { class: "bc-detail" }, detail)),
+					chip(asked ? [_t("Waiting for BillCraft"), "warn"] : state)),
+				!asked && element("button", {
+					type: "button", class: "bc-link", "data-key": key, "aria-expanded": String(opened), "aria-label": `${text}: ${name}`,
+					onclick: () => { if (deciding?.busy) return; deciding = opened ? null : { kind, id, version, confirm: null, error: null, busy: false }; suppliersSaid = null; draw(); },
+				}, opened ? _t("Close") : text),
+				opened && !asked && element("div", { class: "bc-choice", role: "group", "aria-label": name }, deciding.error && note(deciding.error, "bad"), content(key)));
+		}
+
+		const inErp = (supplier, key, attributes) => element("a", { href: syncer.address(supplier), "data-key": key, ...attributes }, supplier.name);
+		const inBillcraft = (url, key) => url && element("p", {}, outside(url, _t("Open in BillCraft"), { "data-key": key }));
+
+		function entryRow(entry) {
+			const { vendor, supplier, condition, details } = entry;
+			const name = entry.title;
+			return supplierRow({
+				kind: "waiting", id: vendor, version: entry.version, asked: entry.asked, name, state: conditionText(entry), open: details.length ? _t("Compare") : _t("Details"),
+				title: supplier ? inErp(supplier, `suppliers/waiting/${vendor}/erp`, { class: "bc-title" }) : element("span", { class: "bc-title" }, entry.label),
+				detail: [(supplier?.name || entry.label) !== name && _t("%s in BillCraft", name), details.map(({ field }) => fieldText(field)).join(", "),
+					entry.changed_by && _t("Last changed by %s", entry.changed_by)].filter(Boolean).join(" · "),
+				content: (key) => [
+					conditionNote(entry) && note(conditionNote(entry)),
+					entry.problem && note(syncProblem(entry.problem), "bad"),
+					details.length > 0 && element("table", { class: "bc-link-table" },
+						element("thead", {}, element("tr", {}, element("td", {}), element("th", { scope: "col" }, "BillCraft"), element("th", { scope: "col" }, erp))),
+						details.map((detail) => detailRows(entry, detail, `${key}/${detail.field}`))),
+					condition === "start" && element("div", { class: "bc-actions" }, button(deciding.busy ? _t("Starting…") : _t("Start the sync"), `${key}/start`,
+						() => act(() => syncer.start(company, [{ vendor, version: entry.version }]), _t("BillCraft starts the sync now.")), { class: "bc-button bc-primary", "aria-disabled": deciding.busy && "true" })),
+					inBillcraft(entry.url, `${key}/open`),
+				],
+			});
+		}
+
+		/** What happens with one detail, and what the person can do about it. */
+		function detailRows(entry, detail, key) {
+			const { field, step: way, billcraft, erp: own, changed, savable } = detail;
+			const bankAccount = field === "bank";
+			const decides = ["decide", "waiting"].includes(entry.condition) && !changed;
+			const saves = decides && way !== "from_erp", keeps = decides && way !== "from_erp" && !detail.name_taken;
+			const values = { vendor: entry.vendor, field, billcraft, erp: own };
+			// A bank account is only saved after a second look at exactly these values.
+			const confirmed = JSON.stringify(values);
+			const may = !bankAccount || suppliers.bank, checking = searchingSuppliers || suppliers.waiting;
+			const text = changed ? _t("Changed in %s. BillCraft compares it again.", erp)
+				: detail.name_taken ? _t("Another vendor in BillCraft already has this name. Merge the two there, or rename one.")
+					: way === "conflict" ? (entry.condition === "start" ? _t("Different on both sides. After the start, a person chooses.") : _t("Different on both sides. Please choose."))
+						: way === "from_erp" ? (bankAccount ? _t("Goes to BillCraft after a person confirms it there.") : _t("Goes to BillCraft."))
+							: bankAccount ? _t("Goes to %s after a person confirms it here.", erp)
+								: detail.by_hand ? _t("A person has to enter it in %s.", erp) : _t("Goes to %s.", erp);
+			const save = () => act(() => syncer.save(company, values), _t("%s was saved.", fieldText(field)));
+			const disabled = { "aria-disabled": deciding.busy && "true" };
+			const actions = deciding.confirm === confirmed && saves && may ? element("div", { class: "bc-link-confirm", role: "group", "aria-label": _t("Confirm the bank account") },
+				note(_t("Payments then go to %s.", billcraft), "warn", " ", own && _t("Until now it was %s.", own), " ",
+					_t("Ask the supplier first, with a phone number that you already know. Changed bank details are a common fraud.")),
+				element("div", { class: "bc-actions" }, button(deciding.busy ? _t("Saving…") : checking ? _t("Checking…") : _t("Save this bank account"), `${key}/yes`, () => { if (!checking) save(); },
+						{ class: "bc-button bc-primary", "aria-disabled": (deciding.busy || checking) && "true" }),
+					button(_t("Back"), `${key}/no`, () => { if (deciding.busy) return; deciding.confirm = null; draw(); focus(`${key}/save`); }, disabled)))
+				: (saves || keeps) && element("div", { class: "bc-actions" },
+					saves && savable && may && (!bankAccount || suppliers.active) && button(bankAccount ? _t("Check the bank account") : _t("Use the value of BillCraft"), `${key}/save`, () => {
+						if (deciding.busy) return;
+						if (!bankAccount) return save();
+						Object.assign(deciding, { confirm: confirmed, error: null });
+						draw();
+						focus(`${key}/no`);
+						// BillCraft can have another account by now. The button waits for the answer.
+						compare(suppliers.skipped.waiting, suppliers.skipped.billcraft, true);
+					}, { "aria-label": `${bankAccount ? _t("Check the bank account") : _t("Use the value of BillCraft")}: ${fieldText(field)}`, ...disabled }),
+					keeps && button(_t("Keep the value of %s", erp), `${key}/keep`, () => act(() => syncer.keep(company, values), _t("BillCraft takes the value of %s now.", erp)),
+						{ "aria-label": `${_t("Keep the value of %s", erp)}: ${fieldText(field)}`, ...disabled }));
+			return element("tbody", {},
+				element("tr", { class: way === "conflict" && "bc-link-differs bc-warn" }, element("th", { scope: "row" }, fieldText(field)), element("td", {}, billcraft || "–"), element("td", {}, own || "–")),
+				element("tr", { class: "bc-supplier-step" }, element("td", { colspan: 3 }, element("span", { class: "bc-detail" }, text,
+					saves && !savable && ` ${_t("Enter it on the supplier in %s.", erp)}`, saves && savable && !may && ` ${_t("You need the right to change bank accounts to save it.")}`,
+					saves && savable && may && bankAccount && !suppliers.active && ` ${_t("You can check it when BillCraft is connected again.")}`), actions)));
+		}
+
+		/** Suppliers that only one side has. */
+		function singlePart() {
+			if (suppliers?.state !== "on" || !suppliers.checked) return [];
+			const { without } = suppliers;
+			const card = (title, count, ...content) => element("section", { class: "bc-card", "aria-label": title },
+				element("header", {}, element("h2", {}, title, " ", element("span", { class: "bc-count" }, number(count)))), ...content.flat().filter(Boolean));
+			return [
+				suppliers.vendor_count > 0 && card(_t("Suppliers only in BillCraft"), suppliers.vendor_count,
+					note(_t("Link them with a supplier of %s, or create them. BillCraft then compares both.", erp)), list("billcraft", suppliers.vendors, vendorRow)),
+				without?.count > 0 && card(_t("Suppliers only in %s", erp), without.count,
+					note(_t("Create a vendor in BillCraft only if you get invoices from this supplier.")),
+					list("erp", without.suppliers, ownRow),
+					(allSuppliers.has("erp") || without.suppliers.length <= FIRST) && without.count > without.suppliers.length && note(_t("%s more are not shown.", number(without.count - without.suppliers.length)))),
+			];
+		}
+
+		const detailList = (details) => element("table", { class: "bc-link-table" }, element("tbody", {}, details.filter(([, value]) => value).map(([field, value]) =>
+			element("tr", {}, element("th", { scope: "row" }, fieldText(field)), element("td", { colspan: 2 }, value)))));
+		const matchState = (matches) => (matches.length ? [_t("Possible match"), "good"] : [_t("No match"), "plain"]);
+		const summary = (details) => details.filter(([field, value]) => value && ["vat_id", "postal_address"].includes(field)).map(([, value]) => value).join(" · ");
+		const linkNow = (vendor, record) => act(() => syncer.link(company, { vendor: vendor.id, version: vendor.version, record }), _t("BillCraft links the supplier now."));
+
+		function vendorRow(vendor) {
+			const { id, name, details, matches } = vendor;
+			return supplierRow({
+				kind: "vendor", id, version: vendor.version, asked: vendor.asked, name, state: matchState(matches), open: _t("Link or create"),
+				title: vendor.url ? outside(vendor.url, name, { class: "bc-title", "data-key": `suppliers/vendor/${id}/open` }) : element("span", { class: "bc-title" }, name),
+				detail: summary(details),
+				content: (key) => {
+					const disabled = { "aria-disabled": deciding.busy && "true" };
+					const others = suppliers.without?.suppliers.filter((supplier) => !supplier.asked && !matches.some((match) => match.id === supplier.id)) || [];
+					const choice = others.length > 0 && element("select", {
+						"data-key": `${key}/other`, disabled: deciding.busy, onchange: (event) => { deciding.other = event.target.value; draw(); },
+					}, element("option", { value: "" }, _t("Choose…")), others.map((supplier) => element("option", { value: supplier.id, selected: deciding.other === supplier.id }, supplier.name)));
+					return [
+						detailList(details),
+						matches.map((match) => element("div", { class: "bc-actions" }, element("span", {}, inErp(match, `${key}/${match.id}`), ` · ${matchText(match.reason)}`),
+							button(_t("Link"), `${key}/${match.id}/link`, () => linkNow(vendor, match.id), { class: "bc-button bc-primary", "aria-label": `${_t("Link")}: ${match.name}`, ...disabled }))),
+						choice && suppliers.without.count > suppliers.without.suppliers.length && note(_t("Only %s suppliers are listed here, the newest first. Link older ones in BillCraft.", number(suppliers.without.suppliers.length))),
+						choice && element("div", { class: "bc-actions" }, element("label", { class: "bc-company" }, element("span", {}, _t("Supplier in %s", erp)), choice),
+							others.some((supplier) => supplier.id === deciding.other) && button(_t("Link"), `${key}/link`, () => linkNow(vendor, deciding.other), disabled)),
+						suppliers.create ? element("div", { class: "bc-actions" }, button(_t("Create in %s", erp), `${key}/create`, () => createSupplier(vendor), disabled))
+							: note(_t("You need the right to create suppliers to add it to %s.", erp)),
+					];
+				},
+			});
+		}
+
+		function ownRow(supplier) {
+			const { id, name, details, version } = supplier;
+			return supplierRow({
+				kind: "erp", id, version, asked: supplier.asked, name, state: matchState(supplier.matches), open: _t("Link or create"),
+				title: inErp(supplier, `suppliers/erp/${id}/open`, { class: "bc-title" }), detail: summary(details),
+				content: (key) => {
+					const disabled = { "aria-disabled": deciding.busy && "true" };
+					return [
+						supplier.matches.map((match) => {
+							const vendor = suppliers.vendors.find((other) => other.id === match.id);
+							return element("div", { class: "bc-actions" }, element("span", {}, `${match.name} · ${matchText(match.reason)}`),
+								vendor && !vendor.asked && button(_t("Link"), `${key}/${match.id}/link`, () => linkNow(vendor, id), { class: "bc-button bc-primary", "aria-label": `${_t("Link")}: ${match.name}`, ...disabled }));
+						}),
+						element("div", { class: "bc-actions" }, button(_t("Create in BillCraft"), `${key}/create`,
+							() => act(() => syncer.createVendor(company, { record: id, version }), _t("BillCraft creates the vendor now.")), disabled)),
+						note(_t("Its bank account then waits for a confirmation in BillCraft.")),
+					];
+				},
+			});
+		}
+
+		function forgetSuppliers() {
+			suppliers = suppliersProblem = suppliersSaid = deciding = null;
+			searchingSuppliers = false;
+			allSuppliers.clear();
+			suppliersTurn++;
+		}
+
+		const rowOf = ({ kind, id }) => ({ waiting: suppliers.entries?.find(({ vendor }) => vendor === id), vendor: suppliers.vendors?.find((vendor) => vendor.id === id),
+			erp: suppliers.without?.suppliers.find((supplier) => supplier.id === id) })[kind];
+
+		async function refreshSuppliers() {
+			if (!syncer || !company) return;
+			const own = ++suppliersTurn, target = company;
+			suppliersAt = Date.now();
+			let found = null, failure = null;
+			try {
+				found = await syncer.load(target);
+			} catch (error) {
+				failure = interrupted(error);
+				if (error.refused) forgetSuppliers();
+			}
+			if (closed || target !== company || (own !== suppliersTurn && suppliers)) return;
+			suppliersProblem = failure;
+			if (found) {
+				for (const { id, title, reason, state } of found.requests || []) {
+					if (state === "waiting" || !suppliers?.requests?.some((before) => before.id === id && before.state === "waiting")) continue;
+					suppliersSaid = state === "done" ? { text: _t("%s: BillCraft has done it.", title), tone: "good" } : { text: `${title}: ${requestProblem(reason)}`, tone: "bad" };
+					live.textContent = suppliersSaid.text;
+				}
+				suppliers = found;
+				const current = deciding && rowOf(deciding);
+				if (deciding?.own && !deciding.busy && current && current.version !== deciding.version) {
+					// The first new version is the result of what the person has just done.
+					deciding = { ...deciding, version: current.version, own: false };
+				} else if (deciding && !deciding.busy && current?.version !== deciding.version) {
+					// The person decides on what they have seen.
+					deciding = current ? { ...deciding, version: current.version, confirm: null, error: _t("Something has changed in the meantime. These are the present values.") } : null;
+				}
+			}
+			draw();
+			plan();
+			// Older lists are renewed when somebody opens the page.
+			if (found?.due && !searchingSuppliers) await compare(found.skipped.waiting, found.skipped.billcraft, true);
+		}
+
+		/** Asks BillCraft to compare the suppliers. */
+		async function compare(waiting, billcraft, quiet = false) {
+			if (searchingSuppliers || suppliers?.waiting) return;
+			const target = company;
+			searchingSuppliers = true;
+			if (!quiet) suppliersSaid = null;
+			draw();
+			let failure = null;
+			try {
+				await syncer.search(target, waiting, billcraft);
+			} catch (error) {
+				failure = interrupted(error);
+			}
+			if (closed || target !== company) return;
+			searchingSuppliers = false;
+			tries = 0;
+			if (failure) {
+				suppliersProblem = failure;
+				draw();
+			} else {
+				await refreshSuppliers();
+			}
+		}
+
+		/** Does what the person chose for the open row. `said` can depend on the answer. */
+		async function act(action, said) {
+			const own = deciding, target = company;
+			if (own.busy) return;
+			const done = await step(own, action);
+			if (closed || target !== company) return;
+			own.confirm = null;
+			if (done?.[0].changed) {
+				own.error = _t("Something has changed in the meantime. BillCraft compares the supplier again.");
+				live.textContent = own.error;
+			} else if (done) {
+				suppliersSaid = { text: typeof said === "function" ? said(done[0]) : said, tone: "good" };
+				live.textContent = suppliersSaid.text;
+				own.own = true;
+				if (own.kind !== "waiting" && deciding === own) deciding = null;
+			}
+			tries = 0;
+			draw();
+			await refreshSuppliers();
+			if (done?.[0].changed) await compare(suppliers?.skipped?.waiting || 0, suppliers?.skipped?.billcraft || 0, true);
+		}
+
+		function startSame(same) {
+			if (deciding?.busy) return;
+			deciding = { kind: "same", id: null, version: undefined, confirm: null, error: null, busy: false };
+			act(() => syncer.start(company, same.map(({ vendor, version }) => ({ vendor, version }))), _t("BillCraft starts the sync now."));
+		}
+
+		const createSupplier = (vendor) => act(() => syncer.createSupplier(company, { vendor: vendor.id, version: vendor.version }), ({ left }) =>
+			[_t("%s was created.", vendor.name), left.includes("bank") && _t("After the start of the sync, its bank account waits here for a confirmation."),
+				left.some((field) => field !== "bank") && _t("Enter these details yourself: %s.", left.filter((field) => field !== "bank").map(fieldText).join(", "))].filter(Boolean).join(" "));
+
 		// ---------- drawing ----------
 
 		/** Replaces the parts that changed. The focus stays where it was. */
@@ -1071,6 +1432,10 @@
 						links: [links, linksProblem, linksSaid, allLinks, comparing, searching, data.company],
 						missing: [links?.missing, allMissing, data.uploads.allowed, data.uploads.possible, data.company],
 					}),
+					...(syncer && {
+						suppliers: [suppliers, suppliersProblem, suppliersSaid, [...allSuppliers], deciding, searchingSuppliers, data.company],
+						single: [suppliers, [...allSuppliers], deciding, searchingSuppliers, data.company],
+					}),
 					...(bank && {
 						bank: [bookings, bankProblem, bankSaid, allBookings, choice, data.company],
 						matched: [bookings?.matched, bookings?.undo, undoing, data.company],
@@ -1081,7 +1446,7 @@
 					}),
 				}),
 			};
-			for (const [name, build] of Object.entries({ top, notes, links: linksPart, missing: missingPart, bank: bankPart, matched: matchedPart, credits: creditsPart, assigned: assignedPart, work, upload: uploadPart, recent })) {
+			for (const [name, build] of Object.entries({ top, notes, links: linksPart, missing: missingPart, suppliers: suppliersPart, single: singlePart, bank: bankPart, matched: matchedPart, credits: creditsPart, assigned: assignedPart, work, upload: uploadPart, recent })) {
 				// Until the data of another company is there, only the company can be chosen.
 				const content = JSON.stringify(contents[name] || null);
 				if (drawn.get(name) === content) continue;
@@ -1115,10 +1480,12 @@
 				forgetBank();
 				forgetCredits();
 				forgetLinks();
+				forgetSuppliers();
 			}
 			draw();
 			plan();
 			if (found && (!quiet || links?.waiting || linked() || Date.now() - linksAt >= LATER)) await refreshLinks();
+			if (found && (!quiet || syncing() || Date.now() - suppliersAt >= LATER)) await refreshSuppliers();
 			// The result of an upload changes no booking.
 			if (found && (!quiet || Date.now() - bankAt >= LATER)) await refreshBank();
 			if (found && (!quiet || Date.now() - creditsAt >= LATER)) await refreshCredits();
@@ -1126,7 +1493,7 @@
 
 		function plan() {
 			clearTimeout(timer);
-			const waits = data?.connection?.state === "active" && (data.uploads.recent.some((file) => file.state === "waiting") || links?.waiting || linked());
+			const waits = data?.connection?.state === "active" && (data.uploads.recent.some((file) => file.state === "waiting") || links?.waiting || linked() || syncing());
 			const soon = waits && tries++ < SOON_TRIES;
 			// A page in the background asks again when somebody looks at it.
 			timer = setTimeout(visible, soon ? SOON : LATER);
@@ -1143,6 +1510,7 @@
 			forgetBank();
 			forgetCredits();
 			forgetLinks();
+			forgetSuppliers();
 			tries = 0;
 			open.clear();
 			draw();

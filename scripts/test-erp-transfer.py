@@ -291,6 +291,94 @@ class Transfer:
               (len(inbox["entries"]), True))
 
 
+    def vendors(self, vendor):
+        """The vendor stays the same on both sides, and people decide what they have to."""
+        record, mine = self.settings["vendor"], f"/api/vendors/{vendor}"
+
+        def in_erp(name=None):
+            status, reply = erp_server.send("read_vendors", body={"company": self.settings["company"], "ids": [record]})
+            check("suppliers of the ERP: status", status, 200)
+            values = reply["vendors"][0]["vendor"]["values"]
+            return values[name] if name else values
+
+        def soon(description, read, expected):
+            deadline = time.monotonic() + 60
+            while (found := read()) != expected and time.monotonic() < deadline:
+                time.sleep(0.3)
+            check(description, found, expected)
+
+        def in_billcraft(name):
+            return next(row for row in self.call("GET", "/api/vendors") if row["id"] == vendor)[name]
+
+        def page(method, **values):
+            output = self.accountant("suppliers_command", self.settings["company"], method, json.dumps(values), capture=True)
+            return json.loads(output.splitlines()[-1])["result"]
+
+        def compared():
+            """What a person sees on the page of the ERP after a new comparison."""
+            page("search", waiting=0, billcraft=0)
+            deadline = time.monotonic() + 60
+            while (found := page("state"))["waiting"] and time.monotonic() < deadline:
+                time.sleep(0.3)
+            check("list of BillCraft", (found["state"], found["problem"], found["waiting"]), ("on", None, False))
+            return found
+
+        before = in_erp("name")
+        # An earlier run can have left one of them.
+        iban, other_iban = sorted(("AT611904300234573201", "DE89370400440532013000"), key=lambda one: one == in_erp("iban"))
+        email = f"{erp_server.new('office')}@example.com"
+        self.call("PATCH", mine, {"name": "Example vendor", "contact_email": email, "iban": iban, "postal_address": "Hauptstraße 1, 4020 Linz"})
+        self.call("PUT", "/api/erp-connection/requests", {"revision": self.revision(), "vendors": True})
+        soon("vendor sync on the page of the ERP", lambda: page("state")["state"], "on")
+        check("ERP before the start", in_erp("email") == email, False)
+        [entry] = compared()["entries"]
+        check("vendor before the start", (entry["condition"], entry["supplier"]["id"]), ("start", record))
+        asked = json.dumps([{"vendor": vendor, "version": entry["version"]}]) if self.plugin.endswith("erpnext") else [
+            {"vendor": vendor, "version": entry["version"]}]
+        check("start in the ERP", page("start", chosen=asked), {"changed": False})
+        # Both sides had other values before. A person takes the email from BillCraft, and the rest from the ERP.
+        def conflicts():
+            return [detail for entry in compared()["entries"] for detail in entry["details"] if detail["step"] == "conflict"]
+
+        soon("start in BillCraft", lambda: [entry["condition"] for entry in compared()["entries"]], ["decide"])
+        for detail in conflicts():
+            chosen = {name: detail[name] for name in ("field", "billcraft", "erp")}
+            saved = page("save" if detail["field"] == "contact_email" else "keep", vendor=vendor, **chosen)
+            check(f"decision about {detail['field']}", saved, {"changed": False})
+            soon(f"{detail['field']} after the decision", lambda: detail["field"] in [left["field"] for left in conflicts()], False)
+        soon("email of BillCraft in the ERP", lambda: in_erp("email"), email)
+        soon("name of the ERP in BillCraft", lambda: in_billcraft("name"), in_erp("name"))
+
+        name = erp_server.new("Energy")
+        self.accountant("rename_vendor_command", record, name)
+        soon("new name in BillCraft", lambda: in_billcraft("name"), name)
+        self.proxy.requests.clear()
+        self.call("PATCH", mine, {"website": f"https://{name.lower()}.example.com"})
+        soon("new website in the ERP", lambda: in_erp("website"), f"https://{name.lower()}.example.com")
+        time.sleep(3)
+        check("updates of the ERP", len(self.proxy.keys(self.paths["update_vendor"])), 1)
+
+        check("bank account before a person confirms it", in_erp("iban") == iban, False)
+        [entry] = compared()["entries"]
+        [detail] = entry["details"]
+        check("bank account to confirm", (detail["field"], detail["step"], detail["billcraft"]), ("bank", "to_erp", iban))
+        page("save", vendor=vendor, **{name: detail[name] for name in ("field", "billcraft", "erp")})
+        check("confirmed bank account", in_erp("iban"), iban)
+        soon("nothing left to decide", lambda: compared()["entries"], [])
+
+        # A vendor and a supplier that only one side has.
+        third = self.call("POST", "/api/vendors", {"name": erp_server.new("Water"), "iban": other_iban})
+        [loose] = [row for row in compared()["vendors"] if row["name"] == third["name"]]
+        created = page("create_supplier", vendor=loose["id"], version=loose["version"])
+        check("supplier created in the ERP", (created["changed"], created["left"]), (False, ["bank"]))
+        soon("link of the new supplier", lambda: [row["condition"] for row in compared()["entries"] if row["vendor"] == loose["id"]], ["start"])
+        single = page("state")["without"]["suppliers"][0]
+        check("create in BillCraft", page("create_vendor", record=single["id"], version=single["version"]), {"changed": False})
+        soon("vendor created in BillCraft", lambda: single["name"] in [row["name"] for row in self.call("GET", "/api/vendors")], True)
+        # The next run searches for it.
+        self.accountant("rename_vendor_command", record, before)
+
+
 def run(transfer):
     settings, proxy, paths = transfer.settings, transfer.proxy, transfer.paths
     transfer.connect()
@@ -380,6 +468,10 @@ def run(transfer):
     if "read_changes" in paths:
         transfer.from_the_erp(document, record)
         print("live connection: passed", flush=True)
+
+    if "update_vendor" in paths:
+        transfer.vendors(vendor)
+        print("vendor sync: passed", flush=True)
 
 
 def main():

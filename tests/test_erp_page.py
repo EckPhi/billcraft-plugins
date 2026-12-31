@@ -19,7 +19,7 @@ PAGE = ERPNEXT / "billcraft_connector/page/billcraft"
 # A package without its own code, because that needs ERPNext.
 sys.modules["erp_files"] = types.ModuleType("erp_files")
 sys.modules["erp_files"].__path__ = [str(ERPNEXT)]
-overview, unlinked = (importlib.import_module(f"erp_files.{name}") for name in ("overview", "unlinked"))
+overview, unlinked, vendors = (importlib.import_module(f"erp_files.{name}") for name in ("overview", "unlinked", "vendors"))
 BROWSER = os.environ.get("CHROME_PATH") or next(
     filter(None, map(shutil.which, ("google-chrome", "chromium", "chromium-browser"))), None)
 
@@ -70,11 +70,85 @@ RECORD = {"record": "e1", "revision": "r1", "state": "posted", "name": "PINV-1",
           "invoice_number": " r-1", "invoice_date": "2026-12-01", "due_date": "2026-12-15", "total": {**TOTAL, "amount": "120.1"}}
 
 
+IBAN, OTHER_IBAN = "AT611904300234573201", "DE89370400440532013000"
+PARTS = {"street": "Hauptstraße 1", "street2": "", "postal_code": "4020", "city": "Linz", "region": "", "country": "AT"}
+DETAIL = {"field": "vat_id", "step": "conflict", "billcraft": "ATU1", "erp": "ATU2", "by_hand": False, "name_taken": False, "address": None}
+ENTRY_OF_VENDOR = {"vendor": "v1", "name": "<b>Energy</b>", "record": "s1", "label": "Energy", "condition": "decide", "problem": None, "version": "1",
+                   "url": "https://bc.example.com/#/open/o/vendors", "changed_at": 1798711200, "changed_by": "Ada", "details": [DETAIL]}
+VENDOR = {"id": "v2", "name": "Water", "version": "1", "url": None, "details": [["name", "Water"], ["postal_address", "Hauptstraße 1, 4020 Linz, AT"],
+          ["tax_id", "12"], ["bank", IBAN]], "address": PARTS, "matches": [{"id": "s2", "name": "Water Ltd", "reason": "iban"}]}
+COMPARED = {"version": 1, "url": "https://bc.example.com/#/open/o/vendors", "waiting_count": 60, "waiting": [ENTRY_OF_VENDOR],
+            "billcraft_count": 1, "billcraft": [VENDOR], "suggested": [{"id": "s2", "matches": [{"id": "v2", "name": "Water", "reason": "iban"}]}],
+            "linked": ["s1"]}
+
+
+class VendorTests(unittest.TestCase):
+    def stored(self, asked="", **changes):
+        return vendors.received(asked, {"outcome": "done", "data": {**COMPARED, **changes}})["vendors"]
+
+    def describe(self, stored, requests=(), vat_id="ATU2"):
+        values = {"name": "Energy", "vat_id": vat_id, "email": "", "website": "", "address": PARTS, "iban": "", "bic": ""}
+        return vendors.describe(stored, None, time.time(), False, True, list(requests), lambda ids: {
+            id: {"id": id, "record": id, "name": id, "values": values, "revision": "1"} for id in ids if id != "gone"})
+
+    def test_only_a_list_of_this_version_is_stored(self):
+        stored = json.loads(self.stored("50 0", secret=1, waiting=[{**ENTRY_OF_VENDOR, "acceptance": "auto"}]))
+        self.assertNotIn("secret", stored)
+        self.assertEqual((stored["waiting"], stored["skipped"]), ([ENTRY_OF_VENDOR], {"waiting": 50, "billcraft": 0}))
+        for changes in ({"version": 2}, {"waiting_count": -1}, {"billcraft_count": True}, {"waiting": None}, {"linked": [1]},
+                        {"waiting": [{**ENTRY_OF_VENDOR, "version": ""}]}, {"waiting": [{**ENTRY_OF_VENDOR, "url": "javascript:x"}]},
+                        {"waiting": [{**ENTRY_OF_VENDOR, "details": [{**DETAIL, "by_hand": 1}]}]},
+                        {"billcraft": [{**VENDOR, "details": [["name"]]}]}, {"billcraft": [{**VENDOR, "address": {"street": 1}}]}):
+            result = vendors.received("", {"outcome": "done", "data": {**COMPARED, **changes}})
+            self.assertEqual((result.get("vendors"), result["vendors_problem"]), (None, "unsupported"), changes)
+        self.assertEqual(vendors.received("", {"outcome": "refused"})["vendors_problem"], "unavailable")
+
+    def test_only_synced_details_can_be_changed_by_billcraft(self):
+        self.assertEqual(vendors.checked_update({"name": " Energy\n Ltd "}), {"name": "Energy Ltd"})
+        self.assertEqual(vendors.checked_update({"address": PARTS}), {"address": PARTS})
+        for values in (None, {}, {"iban": IBAN}, {"name": "x", "bic": ""}, {"name": 1}, {"name": "x" * 5000}, {"address": "x"},
+                       {"address": {**PARTS, "state": "x"}}, {"address": {**PARTS, "city": None}}, {"disabled": "1"}):
+            self.assertIsNone(vendors.checked_update(values), values)
+
+    def test_values_are_written_as_billcraft_writes_them(self):
+        values = {"name": " A\u00a0 B ", "address": PARTS, "iban": "at61 1904 3002 3457 3201", "bic": "bkauatww"}
+        self.assertEqual(vendors.value("postal_address", values), "Hauptstraße 1, 4020 Linz, AT")
+        self.assertEqual(vendors.value("bank", values), f"{IBAN} BKAUATWW")
+        self.assertEqual(vendors.value("bank", {"iban": "", "bic": ""}), "")
+        self.assertEqual(vendors.value("name", values), "A B")
+        self.assertTrue(vendors.same_bic("BKAUATWWXXX", "bkauatww"))
+
+    def test_a_new_supplier_gets_what_can_be_saved(self):
+        self.assertEqual(vendors.new_supplier(VENDOR), ({"name": "Water", "address": PARTS}, ["tax_id", "bank"]))
+        self.assertEqual(vendors.new_supplier({**VENDOR, "address": None})[1], ["postal_address", "tax_id", "bank"])
+
+    def test_the_page_shows_the_present_values_and_what_is_asked_for(self):
+        found = self.describe(self.stored())
+        [entry], [vendor] = found["entries"], found["vendors"]
+        self.assertEqual((entry["details"][0]["changed"], entry["supplier"]["record"], entry["asked"]), (False, "s1", False))
+        self.assertEqual((found["next"], vendor["matches"][0]["record"]), ({"waiting": 1, "billcraft": None}, "s2"))
+        [entry] = self.describe(self.stored(), vat_id="ATU3")["entries"]
+        self.assertEqual((entry["details"][0]["erp"], entry["details"][0]["changed"]), ("ATU3", True))
+        asked = {"kind": vendors.KEEP, "input": json.dumps({"vendor": "v1"}), "state": "waiting", "at": time.time()}
+        self.assertTrue(self.describe(self.stored(), [asked])["entries"][0]["asked"])
+        [entry] = self.describe(self.stored(waiting=[{**ENTRY_OF_VENDOR, "record": "gone"}]))["entries"]
+        self.assertEqual((entry["supplier"], entry["label"]), (None, "Energy"))
+
+    def test_suppliers_without_a_vendor(self):
+        stored = self.stored()
+        self.assertEqual(vendors.without_vendor(stored, [], ["s1", "s3", "s2"])[0], ["s2", "s3"])
+        created = {"kind": vendors.CREATE, "input": json.dumps({"record": "s3"}), "state": "done", "at": time.time() + 1}
+        self.assertEqual(vendors.without_vendor(stored, [created], ["s1", "s3", "s2"])[0], ["s2"])
+        # The vendor can be gone again since an older request.
+        self.assertEqual(vendors.without_vendor(stored, [{**created, "at": 1}], ["s3"])[0], ["s3"])
+
+
 class SharedFileTests(unittest.TestCase):
     def test_both_modules_have_the_same_files(self):
         static = ODOO / "static/src/page"
         for one, other in ((ERPNEXT / "overview.py", ODOO / "overview.py"), (PAGE / "shared.js", static / "shared.js"),
-                           (ERPNEXT / "unlinked.py", ODOO / "unlinked.py"), (ERPNEXT / "assignments.py", ODOO / "assignments.py"),
+                           (ERPNEXT / "unlinked.py", ODOO / "unlinked.py"), (ERPNEXT / "vendors.py", ODOO / "vendors.py"),
+                           (ERPNEXT / "assignments.py", ODOO / "assignments.py"),
                            (PAGE / "billcraft.css", static / "billcraft.css")):
             self.assertEqual(one.read_bytes(), other.read_bytes(), one)
 
@@ -175,7 +249,7 @@ class UnlinkedTests(unittest.TestCase):
 class PageTests(unittest.TestCase):
     """Each test runs a script on the page. It returns what to compare."""
 
-    def run_page(self, script, state=STATE, bank=None, links=None, credits=None):
+    def run_page(self, script, state=STATE, bank=None, links=None, suppliers=None, credits=None):
         page = f"""<!doctype html><meta charset="utf-8"><style>{(PAGE / "billcraft.css").read_text()}</style><div id="root"></div>
 <pre id="result"></pre><script>{(PAGE / "shared.js").read_text()}</script><script>
 const state = {json.dumps(state).replace("<", chr(92) + "u003c")}, calls = [];
@@ -196,6 +270,13 @@ if (links) erp.links = {{ address: ({{ name }}) => "/invoice/" + name,
   load: async (company) => {{ calls.push(["links", company]); return structuredClone(links); }},
   search: async (...given) => {{ calls.push(["search", ...given]); links.due = false; return {{}}; }},
   link: async (...given) => {{ calls.push(["link", ...given]); return {{ changed: false }}; }} }};
+const suppliers = {json.dumps(suppliers).replace("<", chr(92) + "u003c")};
+if (suppliers) {{
+  const answer = (name, reply = {{ changed: false }}) => async (...given) => {{ calls.push([name, ...given]); return reply; }};
+  erp.suppliers = {{ address: ({{ record }}) => "/supplier/" + record, search: answer("compare"), start: answer("start"), keep: answer("keep"),
+    save: answer("save"), link: answer("connect"), createSupplier: answer("create", {{ changed: false, left: ["bank", "tax_id"] }}),
+    createVendor: answer("createVendor"), load: async () => structuredClone(suppliers) }};
+}}
 const credits = {json.dumps(credits).replace("<", chr(92) + "u003c")};
 if (credits) erp.credits = {{ address: (id) => "/record/" + id, booking: ({{ id }}) => "/booking/" + id, assignNote: "Books it.", undoNote: "Cancels it.",
   load: async (...given) => {{ calls.push(["credits", ...given]); return structuredClone(credits); }},
@@ -374,6 +455,160 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
             text, buttons, sections, _other = self.run_page(script, links={"state": state})
             self.assertIn(part, text)
             self.assertEqual((buttons, sections), (0, count))
+
+    def suppliers(self, *entries, **changes):
+        shown = {"field": "vat_id", "step": "conflict", "billcraft": "ATU1", "erp": "ATU2", "by_hand": False, "name_taken": False,
+                 "changed": False, "savable": True}
+        entry = {"vendor": "v1", "version": "1", "title": "<b>Energy</b>", "label": "Energy", "condition": "decide", "problem": None,
+                 "url": "https://bc.example.com/", "changed_by": "Ada", "changed_at": None, "asked": False,
+                 "supplier": {"id": "s1", "record": "s1", "name": "Energy"}, "details": [shown]}
+        entries = [{**entry, "vendor": f"v{number}", **{**given, **({"details": [{**shown, **detail} for detail in given["details"]]} if "details" in given else {})}}
+                   for number, given in enumerate(entries or [{}], 1)]
+        match = {"id": "s2", "record": "s2", "name": "Water Ltd", "reason": "iban"}
+        return {"state": "on", "active": True, "checked": "2026-12-31T10:00:00Z", "problem": None, "waiting": False, "url": None, "due": False,
+                "count": len(entries), "vendor_count": 1, "skipped": {"waiting": 0, "billcraft": 0}, "next": {"waiting": None, "billcraft": None},
+                "entries": entries, "bank": True, "create": True, "requests": [],
+                "vendors": [{"id": "w1", "name": "Water", "version": "1", "url": None, "details": [["bank", IBAN]], "asked": False, "matches": [match]}],
+                "without": {"count": 60, "suppliers": [
+                    {"id": "s2", "record": "s2", "name": "Water Ltd", "version": "r2", "asked": False, "details": [["vat_id", ""]],
+                     "matches": [{"id": "w1", "name": "Water", "reason": "iban"}]},
+                    {"id": "s3", "record": "s3", "name": "Paper", "version": "r3", "asked": False, "details": [["vat_id", "ATU3"]], "matches": []}]},
+                **changes}
+
+    SUPPLIERS = """
+        const page = billcraftPage.mount(root, erp);
+        await page.refresh();
+        const click = async (key) => {
+            const node = $(`[data-key="suppliers/${key}"]`);
+            if (!node) throw new Error(`No ${key}`);
+            node.click(); await wait();
+        };
+        const has = (key) => !!$(`[data-key="suppliers/${key}"]`), said = () => $("[role=status]").textContent;
+        const did = () => calls.filter(([name]) => !["load", "compare"].includes(name));
+    """
+
+    def test_a_person_decides_which_value_is_right(self):
+        found = self.run_page(self.SUPPLIERS + """
+            const chip = $(".bc-suppliers .bc-chip").textContent;
+            await click("waiting/v1");
+            const row = [...$(".bc-link-differs").children].map((cell) => cell.textContent);
+            await click("waiting/v1/vat_id/save");
+            const saved = said();
+            await click("waiting/v1/vat_id/keep");
+            // The supplier has changed since the page was loaded.
+            erp.suppliers.save = async () => ({ changed: true });
+            await click("waiting/v1/vat_id/save");
+            const changed = [said(), calls.filter(([name]) => name === "compare")];
+            // The first new version comes from the person's own decision.
+            suppliers.entries[0].version = "2";
+            await page.refresh();
+            const own = !$(".bc-choice .bc-bad")?.textContent.includes("present values");
+            suppliers.entries[0].version = "3";
+            await page.refresh();
+            const newer = $(".bc-choice .bc-bad").textContent;
+            suppliers.entries[0].details[0].changed = true;
+            await page.refresh();
+            return { chip, row, saved, changed, own, newer, did: did(), later: [$(".bc-suppliers .bc-chip").textContent, has("waiting/v1/vat_id/save")], bold: $$("b").length };
+        """, suppliers=self.suppliers())
+        values = {"vendor": "v1", "field": "vat_id", "billcraft": "ATU1", "erp": "ATU2"}
+        self.assertEqual(found, {
+            "chip": "Needs a decision", "row": ["VAT ID", "ATU1", "ATU2"], "saved": "VAT ID was saved.",
+            "changed": ["Something has changed in the meantime. BillCraft compares the supplier again.", [["compare", "a", 0, 0]]],
+            "own": True, "newer": "Something has changed in the meantime. These are the present values.",
+            "did": [["save", "a", values], ["keep", "a", values]], "later": ["Waiting for BillCraft", False], "bold": 0})
+
+    def test_a_bank_account_needs_a_second_look(self):
+        bank = {"details": [{"field": "bank", "step": "to_erp", "billcraft": IBAN, "erp": OTHER_IBAN}]}
+        script = self.SUPPLIERS + """
+            await click("waiting/v1");
+            const text = $(".bc-choice").textContent;
+            if (!has("waiting/v1/bank/save")) return [text];
+            await click("waiting/v1/bank/save");
+            const asked = [$(".bc-link-confirm").textContent, document.activeElement.dataset.key, did().length];
+            const before = suppliers.entries[0].details[0].billcraft;
+            // Another account does not take over the confirmation.
+            suppliers.entries[0].details[0].billcraft = "AT99";
+            await page.refresh();
+            const other = has("waiting/v1/bank/yes");
+            suppliers.entries[0].details[0].billcraft = before;
+            await page.refresh();
+            await click("waiting/v1/bank/yes");
+            return [text, asked, other, did()];
+        """
+        text, asked, other, did = self.run_page(script, suppliers=self.suppliers(bank))
+        self.assertIn("after a person confirms it here", text)
+        self.assertIn(f"Payments then go to {IBAN}", asked[0])
+        self.assertIn(OTHER_IBAN, asked[0])
+        self.assertEqual((asked[1:], other), (["suppliers/waiting/v1/bank/no", 0], False))
+        self.assertEqual(did, [["save", "a", {"vendor": "v1", "field": "bank", "billcraft": IBAN, "erp": OTHER_IBAN}]])
+        [text] = self.run_page(script, suppliers=self.suppliers(bank, bank=False))
+        self.assertIn("You need the right to change bank accounts", text)
+
+    def test_nothing_starts_before_the_preview(self):
+        found = self.run_page(self.SUPPLIERS + """
+            const chips = $$(".bc-suppliers .bc-chip").map((node) => node.textContent);
+            await click("waiting/v1");
+            const preview = [$$(".bc-supplier-step").map((node) => node.textContent), $$(".bc-supplier-step button").length, did().length];
+            await click("waiting/v1/start"); await click("same");
+            return { chips, preview, did: did() };
+        """, suppliers=self.suppliers(
+            {"condition": "start", "details": [
+                {"step": "to_erp"}, {"field": "name", "step": "from_erp"}, {"field": "bank", "step": "from_erp"}, {"field": "website"}]},
+            {"condition": "start", "details": []}, {"condition": "start", "details": []},
+            {"condition": "missing", "details": [], "supplier": None}))
+        self.assertEqual(found["chips"], ["Not started"] * 3 + ["Not found"])
+        self.assertEqual(found["preview"], [[
+            "Goes to Example ERP.", "Goes to BillCraft.", "Goes to BillCraft after a person confirms it there.",
+            "Different on both sides. After the start, a person chooses."], 0, 0])
+        self.assertEqual(found["did"], [["start", "a", [{"vendor": "v1", "version": "1"}]],
+                                        ["start", "a", [{"vendor": "v2", "version": "1"}, {"vendor": "v3", "version": "1"}]]])
+
+    def test_suppliers_on_one_side_are_linked_or_created(self):
+        found = self.run_page(self.SUPPLIERS + """
+            const titles = $$(".bc-single h2").map((node) => node.textContent);
+            await click("vendor/w1"); await click("vendor/w1/s2/link");
+            await click("vendor/w1");
+            const select = $('[data-key="suppliers/vendor/w1/other"]');
+            select.value = "s3"; select.dispatchEvent(new Event("change")); await click("vendor/w1/link");
+            await click("vendor/w1"); await click("vendor/w1/create");
+            const created = said();
+            await click("erp/s2"); await click("erp/s2/w1/link");
+            await click("erp/s3"); await click("erp/s3/create");
+            suppliers.requests = [{ id: "r1", kind: "create_vendor", title: "Paper", state: "waiting", reason: null, person: "Ada", at: "2026-12-31T10:00:00Z" }];
+            suppliers.without.suppliers[1].asked = true;
+            await page.refresh();
+            const waits = [has("erp/s3"), $$(".bc-single .bc-chip").pop().textContent];
+            Object.assign(suppliers.requests[0], { state: "failed", reason: "same_name" });
+            await page.refresh();
+            return { titles, created, waits, did: did(), failed: said() };
+        """, suppliers=self.suppliers())
+        link = {"vendor": "w1", "version": "1"}
+        self.assertNotIn("error", found)
+        self.assertEqual(found["titles"], ["Suppliers only in BillCraft 1", "Suppliers only in Example ERP 60"])
+        self.assertEqual(found["did"], [
+            ["connect", "a", {**link, "record": "s2"}], ["connect", "a", {**link, "record": "s3"}], ["create", "a", link],
+            ["connect", "a", {**link, "record": "s2"}], ["createVendor", "a", {"record": "s3", "version": "r3"}]])
+        self.assertIn("its bank account waits here for a confirmation. Enter these details yourself: Tax ID.", found["created"])
+        self.assertEqual(found["waits"], [False, "Waiting for BillCraft"])
+        self.assertEqual(found["failed"], "Paper: BillCraft already has a vendor with this name. Link the two instead.")
+
+    def test_an_old_list_is_renewed_and_the_sync_can_be_off(self):
+        script = """
+            erp.suppliers.search = async (...given) => { calls.push(["compare", ...given]); suppliers.due = false; };
+            const page = billcraftPage.mount(root, erp);
+            await page.refresh();
+            $('[data-key="suppliers/waiting/next"]')?.click(); await wait();
+            return [$(".bc-suppliers").textContent, $$(".bc-suppliers section, .bc-single section").length, calls.filter(([name]) => name === "compare")];
+        """
+        _text, count, compared = self.run_page(script, suppliers=self.suppliers(due=True, next={"waiting": 50, "billcraft": None}))
+        self.assertEqual((count, compared), (3, [["compare", "a", 0, 0], ["compare", "a", 50, 0]]))
+        text, count, _compared = self.run_page(script, suppliers=self.suppliers(entries=[], count=0, checked=None, vendors=[], without=None))
+        self.assertEqual(count, 1)
+        self.assertIn("BillCraft compares the suppliers now.", text)
+        for state, part, sections in (("off", "Sync vendors with the ERP", 1), ("limited", "You need the right", 1), ("hidden", "", 0)):
+            text, count, compared = self.run_page(script, suppliers={"state": state})
+            self.assertIn(part, text)
+            self.assertEqual((count, compared), (sections, []))
 
     def test_the_page_says_what_is_missing(self):
         def text(connection="active", state="unknown", **uploads):

@@ -8,6 +8,7 @@ Usage: admin.py <base_url> <password> post <invoice>
        admin.py <base_url> <password> assign <credit note> <invoice>
        admin.py <base_url> <password> unassign <credit note>
        admin.py <base_url> <password> rename_vendor <vendor> <name>
+       admin.py <base_url> <password> suppliers <company> <method> <values as JSON>
        admin.py <base_url> <password> upload <company> <file name> <base64>
        admin.py <base_url> <password> upload_state <upload>
 """
@@ -99,6 +100,11 @@ elif action == "delete":
     call("billcraft", user, password, "account.move", "unlink", [[int(record)]])
 elif action == "rename_vendor":
     call("billcraft", user, password, "res.partner", "write", [[int(record)], {"name": values[0]}])
+elif action == "suppliers":
+    # What a person does with the vendor sync on the BillCraft page.
+    path = "/billcraft/page/suppliers" + ("" if values[0] == "state" else f"/{values[0]}")
+    company = int(record)
+    print(json.dumps({"result": browser()(path, company_ids=[company], company_id=company, **json.loads(values[1]))}))
 elif action == "upload":
     # Without an address, BillCraft fetches the file.
     company = int(record)

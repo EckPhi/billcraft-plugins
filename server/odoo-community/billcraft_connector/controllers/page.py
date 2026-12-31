@@ -100,6 +100,50 @@ class PageController(http.Controller):
         links, company = self.linking(company_ids, company_id)
         return links._billcraft_link(company, document, version, record, revision)
 
+    def supplying(self, company_ids, company_id):
+        env = env_for(company_ids)
+        return env["billcraft.vendor.request"], env["res.company"].browse(int(company_id))
+
+    @http.route("/billcraft/page/suppliers", type="jsonrpc", auth="user")
+    def suppliers(self, company_ids, company_id):
+        suppliers, company = self.supplying(company_ids, company_id)
+        return suppliers._billcraft_state(company)
+
+    @http.route("/billcraft/page/suppliers/search", type="jsonrpc", auth="user")
+    def suppliers_search(self, company_ids, company_id, waiting, billcraft):
+        suppliers, company = self.supplying(company_ids, company_id)
+        return suppliers._billcraft_search(company, waiting, billcraft)
+
+    @http.route("/billcraft/page/suppliers/start", type="jsonrpc", auth="user")
+    def suppliers_start(self, company_ids, company_id, chosen):
+        suppliers, company = self.supplying(company_ids, company_id)
+        return suppliers._billcraft_start(company, chosen)
+
+    @http.route("/billcraft/page/suppliers/keep", type="jsonrpc", auth="user")
+    def suppliers_keep(self, company_ids, company_id, vendor, field, billcraft, erp):
+        suppliers, company = self.supplying(company_ids, company_id)
+        return suppliers._billcraft_keep(company, vendor, field, billcraft, erp)
+
+    @http.route("/billcraft/page/suppliers/save", type="jsonrpc", auth="user")
+    def suppliers_save(self, company_ids, company_id, vendor, field, billcraft, erp):
+        suppliers, company = self.supplying(company_ids, company_id)
+        return suppliers._billcraft_save(company, vendor, field, billcraft, erp)
+
+    @http.route("/billcraft/page/suppliers/link", type="jsonrpc", auth="user")
+    def suppliers_link(self, company_ids, company_id, vendor, version, record):
+        suppliers, company = self.supplying(company_ids, company_id)
+        return suppliers._billcraft_link(company, vendor, version, record)
+
+    @http.route("/billcraft/page/suppliers/create_supplier", type="jsonrpc", auth="user")
+    def suppliers_create_supplier(self, company_ids, company_id, vendor, version):
+        suppliers, company = self.supplying(company_ids, company_id)
+        return suppliers._billcraft_create_supplier(company, vendor, version)
+
+    @http.route("/billcraft/page/suppliers/create_vendor", type="jsonrpc", auth="user")
+    def suppliers_create_vendor(self, company_ids, company_id, record, version):
+        suppliers, company = self.supplying(company_ids, company_id)
+        return suppliers._billcraft_create_vendor(company, record, version)
+
     @http.route("/billcraft/page/upload", type="http", auth="user", methods=["POST"])
     def upload(self, company_id, file, **_form):
         """One PDF. The reply is JSON, also for a file that Odoo refuses."""

@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 pub type Exchanged = Result<String, String>;
 
 /// The endpoint names that a plugin's manifest declares.
-const OPERATIONS: [&str; 17] = [
+const OPERATIONS: [&str; 20] = [
     "health",
     "upsert_invoice",
     "upsert_credit_note",
@@ -33,6 +33,9 @@ const OPERATIONS: [&str; 17] = [
     "read_upload",
     "answer_requests",
     "send_overview",
+    "read_vendors",
+    "list_vendors",
+    "update_vendor",
 ];
 
 /// Exports the Wasm entry points of a financial integration.
@@ -276,6 +279,13 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
                 .iter()
                 .map(|request| pick(request, &["id", "kind", "input"]))
                 .collect();
+            // An older server module does not report vendors.
+            if let Some(vendors) = found.get("vendors") {
+                batch["vendors"] = list(vendors)?
+                    .iter()
+                    .map(|id| records.id(&json!("vendor"), id))
+                    .collect::<Result<_, _>>()?;
+            }
             Ok(batch)
         }
         // The host keeps the file, and replies with its digest.
@@ -292,6 +302,44 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
                 "company": company, "reader": input["reader"], "overview": input["overview"],
             });
             exchange(&mut call, operation, None, Some(body)).map(|_| Value::Null)
+        }
+        "read_vendors" => {
+            let ids: Vec<&Value> = list(&input["vendors"])?
+                .iter()
+                .map(|id| &id["id"])
+                .collect();
+            let body = json!({"company": company, "ids": ids});
+            let found = exchange(&mut call, operation, None, Some(body))?;
+            list(&found["vendors"])?
+                .iter()
+                .map(|found| {
+                    Ok(json!({
+                        "requested": records.id(&json!("vendor"), &found["requested"])?,
+                        "vendor": optional(field(found, "vendor")?, |found| records.vendor(found))?,
+                    }))
+                })
+                .collect()
+        }
+        "list_vendors" => {
+            let mut fields = json!({"company": company});
+            if !invocation["cursor"].is_null() {
+                fields["cursor"] = invocation["cursor"].clone();
+            }
+            let found = get(fields)?;
+            let items = list(&found["items"])?
+                .iter()
+                .map(|item| records.vendor(item))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(json!({"items": items, "next_cursor": field(&found, "next_cursor")?}))
+        }
+        "update_vendor" => {
+            let expected = &input["expected"];
+            let body = json!({
+                "company": company, "values": input["values"],
+                "expected": {"id": expected["record"]["id"], "revision": expected["revision"]},
+            });
+            let found = exchange(&mut call, operation, None, Some(body))?;
+            records.vendor(&found["vendor"])
         }
         _ => Err(Failure::Unsupported),
     }
@@ -398,6 +446,19 @@ impl Records<'_> {
         Ok(summary)
     }
 
+    fn vendor(&self, found: &Value) -> Result<Value, Failure> {
+        let mut vendor = pick(found, &["active", "changed_at", "changed_by", "url"]);
+        vendor["changed_by"] = plain(&found["changed_by"]);
+        vendor["version"] = json!({
+            "record": self.id(&json!("vendor"), &found["id"])?, "revision": found["revision"],
+        });
+        vendor["values"] = one_line(&found["values"]);
+        vendor["values"]
+            .is_object()
+            .then_some(vendor)
+            .ok_or_else(unusable)
+    }
+
     fn snapshot(&self, found: &Value) -> Result<Value, Failure> {
         let mut content = pick(
             found,
@@ -469,6 +530,24 @@ fn plain(value: &Value) -> Value {
         Value::Null
     } else {
         text.into()
+    }
+}
+
+/// The same with every text on one line, without spaces around it.
+fn one_line(value: &Value) -> Value {
+    match value {
+        Value::String(text) => text
+            .replace(char::is_control, " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .into(),
+        Value::Object(values) => values
+            .iter()
+            .map(|(name, value)| (name.clone(), one_line(value)))
+            .collect::<Map<_, _>>()
+            .into(),
+        _ => value.clone(),
     }
 }
 
@@ -981,5 +1060,92 @@ mod tests {
                 json!({"company": "ACME", "reader": "r", "overview": overview})
             );
         }
+    }
+
+    #[test]
+    fn vendors_are_read_listed_and_changed() {
+        let values = json!({"name": " Example\tEnergy ", "email": "",
+            "address": {"street": "Hauptstraße 1\n", "street2": "", "postal_code": "4020",
+                "city": "Linz", "region": "", "country": "AT"}});
+        let found = json!({"id": "v2", "revision": "r2", "active": true, "values": values,
+            "changed_at": "2026-12-31T10:00:00Z", "changed_by": " ", "url": null});
+        let vendor = json!({"version": {"record": record("vendor", "v2"), "revision": "r2"},
+            "active": true, "changed_at": "2026-12-31T10:00:00Z", "changed_by": null, "url": null,
+            "values": {"name": "Example Energy", "email": "",
+                "address": {"street": "Hauptstraße 1", "street2": "", "postal_code": "4020",
+                    "city": "Linz", "region": "", "country": "AT"}}});
+        let body = |sent: &[Value]| -> Value {
+            serde_json::from_str(sent[0]["body"].as_str().unwrap()).unwrap()
+        };
+
+        let ids = json!([record("vendor", "v1"), record("vendor", "gone")]);
+        let (reply, sent) = ask(
+            json!({"operation": "read_vendors", "input": {"vendors": ids}}),
+            Value::Null,
+            &[ok(json!({"vendors": [
+                {"requested": "v1", "vendor": found}, {"requested": "gone", "vendor": null}]}))],
+        );
+        // The ERP merged the first one into another supplier.
+        let expected = json!([{"requested": record("vendor", "v1"), "vendor": vendor},
+            {"requested": record("vendor", "gone"), "vendor": null}]);
+        assert_eq!(reply, data("read_vendors", expected));
+        assert_eq!(
+            body(&sent),
+            json!({"company": "ACME", "ids": ["v1", "gone"]})
+        );
+        let (reply, _) = ask(
+            json!({"operation": "read_vendors", "input": {"vendors": ids}}),
+            Value::Null,
+            // This must not look like a deleted supplier.
+            &[ok(json!({"vendors": [{"requested": "v1"}]}))],
+        );
+        assert_eq!(reply, json!({"status": "error", "data": "unavailable"}));
+
+        let (reply, sent) = ask(
+            json!({"operation": "list_vendors"}),
+            json!("page-2"),
+            &[ok(json!({"items": [found], "next_cursor": null}))],
+        );
+        assert_eq!(
+            reply,
+            data(
+                "list_vendors",
+                json!({"items": [vendor], "next_cursor": null})
+            )
+        );
+        assert_eq!(
+            sent[0]["query"],
+            json!({"company": "ACME", "cursor": "page-2"})
+        );
+
+        let input = json!({"expected": {"record": record("vendor", "v2"), "revision": "r1"},
+            "values": {"name": "Example Energy"}});
+        let (reply, sent) = ask(
+            json!({"operation": "update_vendor", "input": input}),
+            Value::Null,
+            &[ok(json!({"vendor": found}))],
+        );
+        assert_eq!(reply, data("update_vendor", vendor));
+        assert_eq!(
+            body(&sent),
+            json!({"company": "ACME", "expected": {"id": "v2", "revision": "r1"},
+                "values": {"name": "Example Energy"}})
+        );
+    }
+
+    #[test]
+    fn changed_vendors_are_reported_if_the_server_module_can() {
+        let mut found = json!({"position": "e:2", "reset": false, "bank_periods": [],
+            "invoices": [], "requests": []});
+        let request = json!({"operation": "read_changes", "input": {"reader": "r",
+            "position": "e:1", "wait_seconds": 0, "accepts": ["find_vendors"]}});
+        let (reply, _) = ask(request.clone(), Value::Null, &[ok(found.clone())]);
+        assert_eq!(reply["data"]["data"].get("vendors"), None);
+        found["vendors"] = json!(["v1"]);
+        let (reply, _) = ask(request, Value::Null, &[ok(found)]);
+        assert_eq!(
+            reply["data"]["data"]["vendors"],
+            json!([record("vendor", "v1")])
+        );
     }
 }

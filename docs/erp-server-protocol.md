@@ -189,6 +189,32 @@ For a posted credit note, `open` is what the supplier still has to pay back or s
 `credit_notes=1`, and only together with refunds in `confirmed_allocations`: otherwise a refunded credit note looks
 unexplained. Leave it out if the ERP cannot explain the amounts.
 
+## Vendors
+
+| Operation | Method | Request | Reply |
+| --- | --- | --- | --- |
+| `read_vendors` | POST | `{"company", "ids"}` with up to 50 IDs | `{"vendors": [{"requested": <ID>, "vendor": <snapshot or null>}]}` |
+| `list_vendors` | GET | query `company`, `cursor` | `{"items": [<snapshot>], "next_cursor"}` |
+| `update_vendor` | POST | `{"company", "expected": {"id", "revision"}, "values"}` | `{"vendor": <snapshot>}` |
+
+A snapshot has `id`, `revision`, `active`, `changed_at`, `changed_by`, `url` and `values`: `name`, `vat_id`, `email`, `website`, `iban`,
+`bic` and `address` with `street`, `street2`, `postal_code`, `city`, `region` and `country`, the code with two letters. An empty text
+means that the ERP has no value.
+
+- Many ERPs keep addresses, contacts and bank accounts as records of their own. Use the one that the supplier has as its primary
+  one, always the same without such a choice, and change that record. Only create one if there is none.
+- `revision` covers all values, `active`, and which address, contact and bank account they come from.
+- `vendor` is null only if the supplier does not exist any more, or if the company cannot use it. For a supplier that was
+  merged into another one, return the other one. Reply 403 if only the account cannot see it. Return a disabled supplier with
+  `active` false.
+- `update_vendor` changes the given values and keeps all others. Refuse everything but `name`, `address`, `vat_id`, `email` and
+  `website` with 400. A bank account is never changed here. Compare `revision` and update under one lock, and reply 409 if it
+  differs or if the supplier is gone.
+- Reply 403 without `find_vendors` in the last `accepts`, or if the account may not change suppliers. The account needs that
+  right only while the sync is on. The operation also needs the right for the [live connection](#live-connection).
+- An empty country or region means that BillCraft does not know it. Keep the ERP's own. Refuse a value that the ERP does not
+  accept, or an address that also belongs to somebody else, with 400, 417 or 422.
+
 ## Live connection
 
 BillCraft keeps one request to `changes` open for each company. The module answers it as soon as something changed.
@@ -259,6 +285,22 @@ changed.
 - Show the list only to people who can read the supplier invoices of the company. Compare each match with the current
   values of the ERP invoice, and only count the matches that the person cannot read. Linking also needs the right to
   change supplier invoices.
+
+**The vendor sync** uses five more kinds, and the operations in [Vendors](#vendors).
+`server/erpnext/billcraft_connector/vendors.py` checks and compares the lists, and both modules contain the same copy.
+
+- While `accepts` contains `find_vendors`, report suppliers whose synced details changed, as `vendors` with their IDs. Leave
+  `vendors` out otherwise, because an earlier BillCraft does not know it. After a merge, name both suppliers. Do not report
+  what BillCraft itself has written. Reporting must never keep a person from saving a supplier.
+- `find_vendors` has the `input` `{"skip_waiting", "skip_billcraft"}` and brings the linked suppliers that need a person, 50
+  at a time, the vendors without a supplier, and the IDs of the suppliers that are linked.
+- `start_vendors` starts the sync of vendors whose differences a person has seen. `keep_erp_value` takes the value of the ERP.
+  `link_vendor` links a vendor with a supplier, and `create_vendor` creates one from a supplier. Send the version or the
+  values that the person saw. BillCraft refuses the request if they are no longer right.
+- To use BillCraft's value, save it in the ERP with the rights of the person. This is also how a person confirms a bank
+  account. Show the old and the new account first, and ask for the right to change bank accounts.
+- The list contains the bank details of all vendors. Show it only to people who can change all suppliers.
+- Without `find_vendors` in `accepts`, the sync is off. Then delete the last list, and give up the requests that still wait.
 
 **Open work** is what `send_overview` brings after each change, for the BillCraft page in the ERP. BillCraft's
 [financial contract](https://github.com/EckPhi/billcraft/blob/main/docs/financial-integrations.md) describes `overview`.

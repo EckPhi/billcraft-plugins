@@ -1,7 +1,7 @@
 {
   "id": "erpnext",
   "name": "ERPNext",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Creates draft purchase invoices and credit notes in ERPNext 15 and 16. Needs the BillCraft app on the ERPNext site.",
   "homepage": "https://github.com/EckPhi/billcraft-plugins/tree/main/server/erpnext",
   "minBillCraftVersion": "2.14.0",
@@ -27,6 +27,9 @@
     {"name": "read_changes", "operation": "read_changes", "method": "POST", "path": "/api/method/billcraft_connector.api.changes"},
     {"name": "read_upload", "operation": "read_upload", "method": "GET", "path": "/api/method/billcraft_connector.api.upload", "queryFields": ["company", "request"]},
     {"name": "answer_requests", "operation": "answer_requests", "method": "POST", "path": "/api/method/billcraft_connector.api.results"},
-    {"name": "send_overview", "operation": "send_overview", "method": "POST", "path": "/api/method/billcraft_connector.api.overview"}
+    {"name": "send_overview", "operation": "send_overview", "method": "POST", "path": "/api/method/billcraft_connector.api.overview"},
+    {"name": "read_vendors", "operation": "read_vendors", "method": "POST", "path": "/api/method/billcraft_connector.api.read_vendors"},
+    {"name": "list_vendors", "operation": "list_vendors", "method": "GET", "path": "/api/method/billcraft_connector.api.list_vendors", "queryFields": ["company", "cursor"]},
+    {"name": "update_vendor", "operation": "update_vendor", "method": "POST", "path": "/api/method/billcraft_connector.api.update_vendor"}
   ]
 }
