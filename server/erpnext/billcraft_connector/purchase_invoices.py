@@ -346,7 +346,13 @@ def keep_reviewed(invoice, draft):
         removed = unlinked(invoice, invoice.supplier, number)
         values["credited_invoice"] = number
         values["return_against"] = kept(invoice)["return_against"] if removed else invoice.return_against or None
-    invoice.db_set("billcraft_reviewed", json.dumps(values, indent=1), update_modified=False)
+    fields = {
+        "billcraft_reviewed": json.dumps(values, indent=1),
+        # Reports and other programs can filter by these. The reviewed values are what BillCraft gets back.
+        "billcraft_service_from": period and period["from"],
+        "billcraft_service_through": period and period["through"],
+    }
+    invoice.db_set(fields, update_modified=False)
 
 
 def kept(invoice):

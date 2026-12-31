@@ -24,7 +24,8 @@ bench --site <site> install-app billcraft_connector
 Then restart the bench. With Docker, add the app to your image, because containers do not keep it.
 
 - Installing adds the fields **BillCraft ID** (Supplier, Cost Center, Purchase Invoice), and **BillCraft
-  Document** and **Values Reviewed in BillCraft** (Purchase Invoice). Existing records get an ID.
+  Document**, **Service From**, **Service Through** and **Values Reviewed in BillCraft** (Purchase Invoice).
+  Existing records get an ID.
 - Set a **Default Expense Account** in each company that BillCraft uses. Otherwise the connection test
   reports `degraded`, and new drafts are refused.
 - A PDF can have 25 MiB. The limits of the site (`max_file_size`) and the web server must allow that.
@@ -78,7 +79,8 @@ as a password.
 | Due date | Due Date. It takes priority over the supplier's payment terms. Without one, ERPNext calculates it. |
 | Total | One line without an item, on the default expense account, plus taxes. The rounded total is disabled. If someone enables it, BillCraft gets the rounded total. |
 | Original PDF | Private file. A code is added to its name, so that it cannot replace another file. |
-| Subtotal, taxes, service period, payment details | **Values Reviewed in BillCraft**, as text |
+| Service period | **Service From** and **Service Through**, both read-only |
+| Subtotal, taxes, payment details | **Values Reviewed in BillCraft**, as text |
 
 - **Cost centers:** a line has only one, so a draft with several is refused. The app does not split
   amounts. Without a tag, the cost center stays empty, and someone must choose it before submitting.
@@ -97,8 +99,11 @@ as a password.
   as KWD, set the precision to 3. BillCraft then gets three digits for every currency.
 - **Edits in ERPNext:** BillCraft receives the current values. The reviewed subtotal and taxes are only
   returned for a draft whose vendor and amounts are unchanged. After that, BillCraft gets ERPNext's net total
-  and tax rows. The service period and payment details always come from the last draft, because ERPNext has no
-  fields for them.
+  and tax rows. The service period and payment details always come from the last draft, because nobody can change
+  them in ERPNext.
+- **Filter by service period:** reports and other programs can use the fields `billcraft_service_from` and
+  `billcraft_service_through` of the Purchase Invoice, for example through ERPNext's REST API. Invoices of older
+  versions of this app get both dates when you run `bench --site <site> migrate`.
 - **Updates from BillCraft** keep the lines if the amounts and cost center are the same. If they differ and
   someone has split the line, the update is refused.
 - **Payment terms and installments** stay if the vendor, total and due date are the same. If one of them
