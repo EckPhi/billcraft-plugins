@@ -31,7 +31,7 @@
 
 .billcraft-page .bc-columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .billcraft-page :is(.bc-first, .bc-work, .bc-side) { display: grid; gap: 16px; }
-.billcraft-page :is(.bc-recent, .bc-bank, .bc-matched, .bc-links, .bc-missing):empty { display: none; }
+.billcraft-page :is(.bc-recent, .bc-bank, .bc-matched, .bc-credits, .bc-assigned, .bc-links, .bc-missing):empty { display: none; }
 .billcraft-page .bc-card { border: 1px solid var(--bc-line); border-radius: 10px; overflow: hidden; }
 .billcraft-page .bc-card > header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; padding: 12px 14px; }
 .billcraft-page .bc-card > .bc-note { padding: 0 14px 14px; }
@@ -62,6 +62,10 @@
 .billcraft-page .bc-pick input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; }
 .billcraft-page label.bc-pick { cursor: pointer; }
 .billcraft-page .bc-plan { display: grid; gap: 6px; list-style: none; }
+
+.billcraft-page .bc-credit { display: grid; gap: 6px; }
+.billcraft-page .bc-share { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; padding-inline-start: 30px; font-weight: 400; }
+.billcraft-page .bc-share input { width: 130px; min-height: 34px; padding: 4px 8px; border: 1px solid var(--bc-line); border-radius: 6px; background: Canvas; color: CanvasText; text-align: end; }
 
 .billcraft-page .bc-link-match { display: grid; gap: 8px; }
 .billcraft-page .bc-link-match + .bc-link-match { padding-top: 12px; border-top: 1px solid var(--bc-line); }

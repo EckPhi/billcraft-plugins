@@ -9,6 +9,8 @@
 	const LATER = 60000;
 	const SOON_TRIES = 40;
 	const BOOKINGS = 50;
+	const NOTES = 50;
+	const ASSIGNED = 10;
 
 	function element(tag, attributes, ...children) {
 		const node = document.createElement(tag);
@@ -31,11 +33,14 @@
 	 *   bank: the bank bookings of a company, with load(company, limit), prepare(company, booking, invoices),
 	 *   match(company, booking, invoices, token), undo(company, match), link(booking): its address,
 	 *   matchNote and undoNote: what the ERP does, and optionally openScreen(company, booking).
+	 *   credits: the credit notes of a company, with load(company, limit, recent), prepare(company, note, shares),
+	 *   assign(company, note, shares, token), undo(company, assignment), address(id): of an invoice or credit note,
+	 *   booking(booking): the address of a bank booking, and assignNote and undoNote: what the ERP does.
 	 *   links: links between invoices that both sides have, with load(company), search(company, skip),
 	 *   link(company, { document, version, record, revision }), and address(invoice).
 	 * Returns the functions `show(company)`, `refresh()` and `close()`. Nothing is loaded before the first call.
 	 */
-	function mount(root, { erp, locale, _t: translate, load, upload, retry, uploadLink, bank, links: linking }) {
+	function mount(root, { erp, locale, _t: translate, load, upload, retry, uploadLink, bank, credits: crediting, links: linking }) {
 		// `%s` stands for the value.
 		const _t = (text, value) => String(translate(text)).replace("%s", () => value);
 		let company = null, data = null, problem = null, turn = 0, timer = null, tries = 0, closed = false, busy = false;
@@ -47,14 +52,17 @@
 		// The bookings, and what the person is doing with one of them. The money is only booked after `plan` was shown.
 		let bookings = null, bankProblem = null, bankTurn = 0, bankAt = 0, limit = BOOKINGS, allBookings = false, bankSaid = null;
 		let choice = null, undoing = null;
+		// The credit notes, and what the person is doing with one of them. `amounts` has what they entered for each picked invoice.
+		let credits = null, creditsProblem = null, creditsTurn = 0, creditsAt = 0, creditLimit = NOTES, assignedLimit = ASSIGNED;
+		let allCredits = false, creditsSaid = null, assigning = null, unassigning = null;
 		// BillCraft's invoices without a record in the ERP, and the match that the person looks at. `confirm` is its record.
 		let links = null, linksProblem = null, linksTurn = 0, linksAt = 0, allLinks = false, allMissing = false, linksSaid = null, comparing = null, searching = false;
 		const drawn = new Map();
 
 		const live = element("div", { class: "bc-hidden", role: "status" });
-		const parts = Object.fromEntries(["top", "notes", "links", "missing", "bank", "matched", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
+		const parts = Object.fromEntries(["top", "notes", "links", "missing", "bank", "matched", "credits", "assigned", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
 		const page = element("div", { class: "billcraft-page" }, live, parts.top, parts.notes,
-			element("div", { class: "bc-columns" }, element("div", { class: "bc-first" }, parts.work, parts.links, parts.bank, parts.matched, parts.missing), element("div", { class: "bc-side" }, parts.upload, parts.recent)));
+			element("div", { class: "bc-columns" }, element("div", { class: "bc-first" }, parts.work, parts.links, parts.bank, parts.matched, parts.credits, parts.assigned, parts.missing), element("div", { class: "bc-side" }, parts.upload, parts.recent)));
 		root.replaceChildren(page);
 
 		// ---------- formats ----------
@@ -470,6 +478,8 @@
 			}
 			draw();
 			await refreshBank();
+			// The open amounts of the invoices have changed.
+			if (found) await refreshCredits();
 		}
 
 		async function undo(found) {
@@ -484,6 +494,7 @@
 			}
 			draw();
 			await refreshBank();
+			if (done) await refreshCredits();
 		}
 
 		async function openScreen(booking) {
@@ -491,6 +502,280 @@
 			if (own.busy) return;
 			await step(own, () => bank.openScreen(company, booking.id));
 			draw();
+		}
+
+		// ---------- credit notes ----------
+
+		const namedText = ({ named, credited }) => ({
+			unknown: _t("The credit note names invoice %s, but this supplier has no posted invoice with this number.", credited),
+			several: _t("Several invoices of this supplier have the number %s. Please choose.", credited),
+			paid: _t("The credit note names invoice %s, but nothing of it is open.", credited),
+			hidden: _t("The credit note names invoice %s, but it is not in this list.", credited),
+			blocked: _t("The credit note names invoice %s, but it cannot be assigned here.", credited),
+		})[named] || null;
+		const obstacleOf = (obstacle) => ({
+			held: _t("On hold in %s", erp),
+			payment: _t("A payment waits for its bank booking"),
+			currency: _t("Another currency. Assign it in %s.", erp),
+			account: _t("Another payable account. Assign it in %s.", erp),
+		})[obstacle] || obstacle;
+		// Exact, because 0.1 + 0.2 is not 0.3 for a browser. The ERP refuses more digits than the currency has.
+		const units = (amount) => {
+			const found = /^(\d{1,12})(?:\.(\d{1,8}))?$/.exec(String(amount).trim());
+			return found && BigInt(found[1] + (found[2] || "").padEnd(8, "0"));
+		};
+		const smaller = (one, other) => (units(one) < units(other) ? one : other);
+		const amountOf = (value) => {
+			const text = value.toString().padStart(9, "0");
+			return `${text.slice(0, -8)}.${text.slice(-8)}`.replace(/(\.\d\d)?0+$/, "$1").replace(/\.$/, "");
+		};
+		/** What is left of the credit note without this invoice, but not more than the invoice needs. */
+		function proposed(credit, invoice) {
+			const used = Object.values(assigning.amounts).reduce((sum, amount) => sum + (units(amount) || 0n), 0n);
+			const left = units(credit.open.amount) - used;
+			return left > 0n ? smaller(amountOf(left), invoice.open.amount) : "";
+		}
+		const picked = () => Object.keys(assigning.amounts);
+
+		function creditsPart() {
+			const count = credits?.state === "on" && number(credits.notes.length + credits.drafts.length) + (credits.more ? "+" : "");
+			const card = (...content) => [element("section", { class: "bc-card", "aria-label": _t("Credit notes to assign") },
+				element("header", {}, element("h2", {}, _t("Credit notes to assign"), count && [" ", element("span", { class: "bc-count" }, count)])),
+				...content.flat().filter(Boolean))];
+			const failed = creditsProblem && element("div", { class: "bc-inside" }, note(creditsProblem, "bad", " ",
+				element("button", { type: "button", class: "bc-link", "data-key": "credits/again", onclick: () => refreshCredits() }, _t("Try again"))));
+			if (!credits) return card(failed || note(_t("Loading…")));
+			if (credits.state !== "on") return [];
+			const all = [...credits.notes, ...credits.drafts.map((draft) => ({ ...draft, draft: true }))];
+			const shown = allCredits ? all : all.slice(0, FIRST);
+			return card(failed,
+				creditsSaid && element("div", { class: "bc-inside" }, note(creditsSaid, "good")),
+				!all.length && !credits.more && note(_t("No supplier credit note is open.")),
+				credits.incomplete && note(_t("There are very many open invoices. Only the ones due first are shown.")),
+				all.length > 0 && element("ul", { class: "bc-list" }, shown.map(creditRow)),
+				(all.length > FIRST || credits.more) && element("button", {
+					type: "button", class: "bc-link bc-more", "data-key": "credits/more",
+					onclick: () => {
+						if (!allCredits && all.length > FIRST) allCredits = true;
+						else if (credits.more) { allCredits = true; creditLimit += NOTES; refreshCredits(); } else allCredits = false;
+						draw();
+					},
+				}, !allCredits && all.length > FIRST ? _t("Show %s more", number(all.length - FIRST)) : credits.more ? _t("Show older credit notes") : _t("Show fewer")));
+		}
+
+		function creditRow(credit) {
+			const key = `credit/${credit.id}`;
+			const opened = assigning?.id === credit.id;
+			const partly = !credit.draft && units(credit.open.amount) !== units(credit.total.amount);
+			const refunded = credit.refunds?.length > 0 || credit.payments?.length > 0;
+			const state = credit.draft ? [_t("Draft"), "plain"] : refunded ? [_t("Refund?"), "warn"] : credit.chosen.length ? [_t("Suggestion"), "good"]
+				: credit.candidates.some(({ obstacle }) => !obstacle) ? [_t("Please choose"), "warn"] : [_t("No open invoice"), "plain"];
+			const title = credit.vendor || credit.number || _t("Without a name");
+			return element("li", { class: "bc-row" },
+				element("span", { class: "bc-cells" },
+					element("span", { class: "bc-main" },
+						element("a", { class: "bc-title", href: crediting.address(credit.id), "data-key": `${key}/link` }, title),
+						element("span", { class: "bc-detail" }, [credit.vendor && credit.number, date(credit.date), credit.credited && _t("for invoice %s", credit.credited)].filter(Boolean).join(" · "))),
+					element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(credit.total)),
+						partly && element("span", { class: "bc-detail" }, _t("%s open", money(credit.open)))),
+					chip(state)),
+				credit.draft && note(credit.at_once
+					? _t("As soon as somebody posts it in %e, it reduces invoice %s.", credit.at_once).replace("%e", () => erp)
+					: _t("It can be assigned after somebody has posted it in %s.", erp)),
+				credit.refunds?.length > 0 && note(_t("This may be the refund of the supplier:"), "plain", credit.refunds.map((booking) => [" ",
+					element("a", { href: crediting.booking(booking), "data-key": `${key}/refund/${booking.id}` }, [date(booking.date), booking.title, money(booking.open)].filter(Boolean).join(" · ")), "."]).flat(),
+				" ", _t("If it is, do not assign the credit note. Match both in %s.", erp)),
+				credit.payments?.length > 0 && note(_t("%s refunds this credit note and waits for its bank booking. Do not assign it then.", credit.payments.join(", "))),
+				!credit.draft && element("button", {
+					type: "button", class: "bc-link", "data-key": key, "aria-expanded": String(opened), "aria-label": `${_t("Show invoices")}: ${title} ${credit.number || ""}`,
+					onclick: () => {
+						if (assigning?.busy) return;
+						assigning = opened ? null : { id: credit.id, amounts: {}, plan: null, error: null, busy: false };
+						if (assigning) for (const id of credit.chosen) assigning.amounts[id] = proposed(credit, credit.candidates.find((invoice) => invoice.id === id));
+						creditsSaid = null;
+						draw();
+					},
+				}, opened ? _t("Hide invoices") : _t("Show invoices")),
+				opened && assignPart(credit));
+		}
+
+		function assignPart(credit) {
+			if (assigning.plan) return assignmentPlan(credit);
+			const { amounts, busy, error } = assigning;
+			const text = namedText(credit);
+			return element("div", { class: "bc-choice", role: "group", "aria-label": _t("Invoices that the credit note may belong to") },
+				text && note(text),
+				credit.candidates.map((invoice) => {
+					const key = `credit/${credit.id}/${invoice.id}`;
+					const selectable = credits.allowed && !invoice.obstacle, chosen = selectable && Object.hasOwn(amounts, invoice.id);
+					return element("div", { class: "bc-credit" },
+						element(selectable ? "label" : "div", { class: "bc-cells bc-pick" },
+							selectable && element("input", {
+								type: "checkbox", "data-key": key, checked: chosen, disabled: busy,
+								onchange: (event) => {
+									if (event.target.checked) amounts[invoice.id] = proposed(credit, invoice);
+									else delete amounts[invoice.id];
+									assigning.error = null;
+									draw();
+								},
+							}),
+							element("span", { class: "bc-main" }, element("span", { class: "bc-title" }, invoice.number),
+								element("span", { class: "bc-detail" }, [date(invoice.date), invoice.due && _t("Due %s", date(invoice.due))].filter(Boolean).join(" · ")),
+								(invoice.obstacle || invoice.named) && element("span", { class: "bc-detail" }, invoice.obstacle ? obstacleOf(invoice.obstacle) : _t("Named on the credit note"))),
+							element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, _t("%s open", money(invoice.open))))),
+						chosen && element("label", { class: "bc-share" }, _t("Assign"), " ",
+							element("input", {
+								type: "number", min: "0", step: "any", inputmode: "decimal", value: amounts[invoice.id], "data-key": `${key}/amount`, disabled: busy,
+								"aria-label": `${_t("Amount for invoice %s", invoice.number)}`,
+								// Drawing again would move the cursor.
+								oninput: (event) => { amounts[invoice.id] = event.target.value; },
+								onkeydown: (event) => { if (event.key === "Enter") prepareAssignment(credit); },
+							}), " ", credit.open.currency));
+				}),
+				!credit.candidates.length && note(_t("This supplier has no open invoice in %s.", erp)),
+				credit.hidden > 0 && note(_t("%s more invoices are open. Assign the credit note in %e if it belongs to one of them.", number(credit.hidden)).replace("%e", () => erp)),
+				note(_t("If the supplier pays the money back to the bank, leave the credit note open and match the bank booking in %s.", erp)),
+				error && note(error, "bad"),
+				!credits.allowed ? note(_t("You need more accounting rights to assign credit notes."))
+					: credit.candidates.some(({ obstacle }) => !obstacle) && element("div", { class: "bc-actions" },
+						button(_t("Check amounts"), `credit/${credit.id}/check`, () => prepareAssignment(credit), { class: "bc-button bc-primary", "aria-disabled": (busy || !picked().length) && "true" })));
+		}
+
+		function assignmentPlan(credit) {
+			const { plan, error, busy } = assigning;
+			const key = `credit/${credit.id}`;
+			return element("div", { class: "bc-choice", role: "group", "aria-label": _t("Confirm the assignment") },
+				element("p", {}, _t("%s of this credit note goes to:", money(plan.assigned))),
+				element("ul", { class: "bc-plan" }, plan.invoices.map((invoice) => element("li", { class: "bc-cells" },
+					element("span", { class: "bc-main" }, invoice.number),
+					element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(invoice.assigned)),
+						element("span", { class: "bc-detail" }, isZero(invoice.left) ? _t("Settled in full") : _t("%s stays open", money(invoice.left))))))),
+				!isZero(plan.rest) && note(_t("%s of the credit note stays open.", money(plan.rest)), "warn"),
+				note(crediting.assignNote),
+				error && note(error, "bad"),
+				element("div", { class: "bc-actions" },
+					button(busy ? _t("Assigning…") : _t("Assign"), `${key}/assign`, () => assign(credit), { class: "bc-button bc-primary", "aria-disabled": busy && "true" }),
+					button(_t("Back"), `${key}/back`, () => { if (busy) return; assigning = { ...assigning, plan: null, error: null }; draw(); focus(`${key}/check`); }, { "aria-disabled": busy && "true" })));
+		}
+
+		function assignedPart() {
+			if (credits?.state !== "on" || !credits.assigned.length) return [];
+			return [element("section", { class: "bc-card", "aria-label": _t("Assigned credit notes") },
+				element("header", {}, element("h2", {}, _t("Assigned credit notes"))),
+				element("ul", { class: "bc-list" }, credits.assigned.map((found) => {
+					const key = `assigned/${found.id || found.note.id}`, asked = found.id && unassigning?.id === found.id;
+					return element("li", { class: "bc-row" },
+						element("span", { class: "bc-cells" },
+							element("span", { class: "bc-main" }, element("span", { class: "bc-title" }, found.vendor || _t("Without a name")),
+								element("span", { class: "bc-detail" }, date(found.date), " · ", _t("Credit note"), " ",
+									element("a", { href: crediting.address(found.note.id), "data-key": `${key}/note` }, found.note.number), " · ", _t("Invoice"), " ",
+									element("a", { href: crediting.address(found.invoice.id), "data-key": `${key}/invoice` }, found.invoice.number))),
+							element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(found.amount)))),
+						!found.id && note(_t("%s assigned it when somebody posted the credit note. To undo this, cancel the credit note there.", erp)),
+						found.id && credits.undo && !asked && element("button", {
+							type: "button", class: "bc-link", "data-key": key, "aria-label": `${_t("Undo")}: ${found.note.number}, ${found.invoice.number}`,
+							onclick: () => { if (unassigning?.busy) return; unassigning = { id: found.id, busy: false, error: null }; draw(); focus(`${key}/no`); },
+						}, _t("Undo")),
+						asked && element("div", { class: "bc-choice", role: "group", "aria-label": _t("Undo this assignment?") },
+							note(crediting.undoNote), unassigning.error && note(unassigning.error, "bad"),
+							element("div", { class: "bc-actions" },
+								button(unassigning.busy ? _t("Undoing…") : _t("Undo assignment"), `${key}/yes`, () => unassign(found), { "aria-disabled": unassigning.busy && "true" }),
+								button(_t("Keep assignment"), `${key}/no`, () => { if (unassigning.busy) return; unassigning = null; draw(); focus(key); }, { "aria-disabled": unassigning.busy && "true" }))));
+				})),
+				credits.more_assigned && element("button", {
+					type: "button", class: "bc-link bc-more", "data-key": "assigned/more", onclick: () => { assignedLimit += NOTES; refreshCredits(); },
+				}, _t("Show older assignments")))];
+		}
+
+		function forgetCredits() {
+			credits = creditsProblem = creditsSaid = assigning = unassigning = null;
+			creditLimit = NOTES;
+			assignedLimit = ASSIGNED;
+			allCredits = false;
+			creditsTurn++;
+		}
+
+		async function refreshCredits() {
+			if (!crediting || !company) return;
+			const own = ++creditsTurn, target = company;
+			creditsAt = Date.now();
+			let found = null, failure = null;
+			try {
+				found = await crediting.load(target, creditLimit, assignedLimit);
+			} catch (error) {
+				failure = interrupted(error);
+				if (closed || own !== creditsTurn || target !== company) return;
+				if (error.refused) forgetCredits();
+			}
+			if (closed || target !== company || (found && own !== creditsTurn)) return;
+			creditsProblem = failure;
+			if (found) {
+				credits = found;
+				if (assigning && !assigning.busy) {
+					const credit = found.notes?.find(({ id }) => id === assigning.id);
+					if (!credit) assigning = null;
+					else if (!assigning.plan) {
+						// Somebody else can have paid one of them.
+						for (const id of picked()) if (!credit.candidates.some((invoice) => !invoice.obstacle && invoice.id === id)) delete assigning.amounts[id];
+					}
+				}
+				if (unassigning && !unassigning.busy && !found.assigned?.some(({ id }) => id === unassigning.id)) unassigning = null;
+			}
+			draw();
+		}
+
+		const sharesOf = (amounts) => Object.entries(amounts).map(([id, amount]) => ({ id, amount: String(amount).trim() }));
+
+		async function prepareAssignment(credit) {
+			const own = assigning, target = company;
+			if (own.busy || !Object.keys(own.amounts).length) return;
+			if (Object.values(own.amounts).some((amount) => !units(amount))) {
+				own.error = _t("Enter an amount for each chosen invoice.");
+				live.textContent = own.error;
+				draw();
+				return;
+			}
+			const shares = sharesOf(own.amounts);
+			const found = await step(own, () => crediting.prepare(target, credit.id, shares));
+			if (closed || assigning !== own) return;
+			if (found) Object.assign(own, { plan: found[0], shares });
+			draw();
+			if (found) focus(`credit/${credit.id}/assign`);
+			else refreshCredits();
+		}
+
+		async function assign(credit) {
+			const own = assigning, target = company;
+			if (own.busy) return;
+			const found = await step(own, () => crediting.assign(target, credit.id, own.shares, own.plan.token));
+			if (closed || target !== company) return;
+			if (found) {
+				creditsSaid = _t("%s was assigned.", `${own.plan.vendor}, ${money(own.plan.assigned)}`);
+				live.textContent = creditsSaid;
+				if (assigning === own) assigning = null;
+			} else {
+				// The amounts can have changed, so they have to be checked again.
+				own.plan = null;
+			}
+			draw();
+			await refreshCredits();
+			// The open amounts of the invoices have changed.
+			if (found) await refreshBank();
+		}
+
+		async function unassign(found) {
+			const own = unassigning, target = company;
+			if (own.busy) return;
+			const done = await step(own, () => crediting.undo(target, found.id));
+			if (closed || target !== company) return;
+			if (done) {
+				creditsSaid = _t("The assignment of %s was undone.", found.note.number);
+				live.textContent = creditsSaid;
+				if (unassigning === own) unassigning = null;
+			}
+			draw();
+			await refreshCredits();
+			if (done) await refreshBank();
 		}
 
 		// ---------- links between existing invoices ----------
@@ -790,9 +1075,13 @@
 						bank: [bookings, bankProblem, bankSaid, allBookings, choice, data.company],
 						matched: [bookings?.matched, bookings?.undo, undoing, data.company],
 					}),
+					...(crediting && {
+						credits: [credits, creditsProblem, creditsSaid, allCredits, assigning, data.company],
+						assigned: [credits?.assigned, credits?.more_assigned, credits?.undo, unassigning, data.company],
+					}),
 				}),
 			};
-			for (const [name, build] of Object.entries({ top, notes, links: linksPart, missing: missingPart, bank: bankPart, matched: matchedPart, work, upload: uploadPart, recent })) {
+			for (const [name, build] of Object.entries({ top, notes, links: linksPart, missing: missingPart, bank: bankPart, matched: matchedPart, credits: creditsPart, assigned: assignedPart, work, upload: uploadPart, recent })) {
 				// Until the data of another company is there, only the company can be chosen.
 				const content = JSON.stringify(contents[name] || null);
 				if (drawn.get(name) === content) continue;
@@ -824,6 +1113,7 @@
 				// Nothing of this company may stay, and the next try starts with one that the person can use.
 				data = company = null;
 				forgetBank();
+				forgetCredits();
 				forgetLinks();
 			}
 			draw();
@@ -831,6 +1121,7 @@
 			if (found && (!quiet || links?.waiting || linked() || Date.now() - linksAt >= LATER)) await refreshLinks();
 			// The result of an upload changes no booking.
 			if (found && (!quiet || Date.now() - bankAt >= LATER)) await refreshBank();
+			if (found && (!quiet || Date.now() - creditsAt >= LATER)) await refreshCredits();
 		}
 
 		function plan() {
@@ -850,6 +1141,7 @@
 			company = chosen;
 			problem = null;
 			forgetBank();
+			forgetCredits();
 			forgetLinks();
 			tries = 0;
 			open.clear();
