@@ -46,6 +46,16 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 		upload: async (company, file) => uploaded(await call("uploads.upload", { form: form({ company, file: [file, file.name] }) })),
 		retry: async (name) => uploaded(await call("uploads.retry", { form: form({ name }) })),
 		uploadLink: (name) => frappe.utils.get_form_link("BillCraft Upload", name),
+		bank: {
+			load: (company, limit) => call("bank_matching.state", { query: { company, limit } }),
+			prepare: (company, booking, invoices) => call("bank_matching.prepare", { query: { company, booking, invoices: JSON.stringify(invoices) } }),
+			match: (company, booking, invoices, token) =>
+				call("bank_matching.match", { form: form({ company, booking, invoices: JSON.stringify(invoices), token }) }),
+			undo: (company, match) => call("bank_matching.undo", { form: form({ company, match }) }),
+			link: ({ id }) => frappe.utils.get_form_link("Bank Transaction", id),
+			matchNote: __("ERPNext books a payment entry dated %s and matches it with the booking."),
+			undoNote: __("ERPNext cancels the payment entry. The booking and the invoices are open again."),
+		},
 	});
 };
 

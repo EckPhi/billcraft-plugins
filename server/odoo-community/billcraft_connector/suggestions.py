@@ -1,0 +1,137 @@
+"""Which open supplier invoices a bank booking may pay. The ERPNext app and the Odoo module contain the same copy of this file.
+
+It only suggests. A person confirms each match, and the ERP books it.
+"""
+
+import hashlib
+import json
+import re
+import unicodedata
+
+# A booking can fit many invoices of the same amount.
+MAX_CANDIDATES = 20
+# Shorter numbers appear in many texts by chance.
+MIN_NUMBER = 4
+YEAR = re.compile(r"(19|20)[0-9]{2}")
+LEGAL_FORMS = frozenset("ag co corp eg eu gesmbh gmbh inc kg kgaa limited llc ltd ohg og sa sarl se srl ug und and".split())
+UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+# Banks shorten names, some already after 27 characters.
+SHORTENED = 25
+
+
+def pattern(number):
+    """Finds the number as a whole, also if the bank has changed its separators."""
+    parts = re.findall(r"[^\W_]+", number or "")
+    joined = "".join(parts)
+    if len(joined) < MIN_NUMBER or not any(char.isdigit() for char in joined) or YEAR.fullmatch(joined):
+        return None
+    return re.compile(r"(?<![^\W_])" + r"[\W_]*".join(map(re.escape, parts)) + r"(?![^\W_])", re.IGNORECASE)
+
+
+def plain_iban(value):
+    return re.sub(r"[\W_]+", "", value or "").upper() or None
+
+
+def plain_name(value):
+    text = unicodedata.normalize("NFKC", value or "").casefold().translate(UMLAUTS)
+    text = "".join(char for char in unicodedata.normalize("NFKD", text) if not unicodedata.combining(char))
+    return " ".join(word for word in re.findall(r"[^\W_]+", text) if word not in LEGAL_FORMS)
+
+
+def same_name(bank, vendor):
+    return bool(bank and vendor) and (bank == vendor or len(bank) >= SHORTENED and vendor.startswith(bank))
+
+
+class Invoices:
+    """The open invoices of a company, prepared for many bookings.
+
+    Each has: id, vendor, vendor_name, numbers, references, ibans, currency, open (Decimal), due (text or None).
+    """
+
+    def __init__(self, invoices):
+        self.rows = []
+        self.owners = {}
+        for invoice in invoices:
+            ibans = {iban for iban in map(plain_iban, invoice["ibans"]) if iban}
+            for iban in ibans:
+                self.owners.setdefault(iban, set()).add(invoice["vendor"])
+            self.rows.append({
+                **invoice, "ibans": ibans, "name": plain_name(invoice["vendor_name"]),
+                "numbers": [found for found in map(pattern, invoice["numbers"]) if found],
+                "references": [found for found in map(pattern, invoice["references"]) if found],
+            })  # fmt: skip
+
+    def suggest(self, booking):
+        """The invoices that a booking may pay, the best first, and those to preselect.
+
+        The booking has: text, vendor (if the ERP knows it), counterparty, iban, currency, open (Decimal).
+        """
+        iban, name = plain_iban(booking["iban"]), plain_name(booking["counterparty"])
+        owners = self.owners.get(iban, set())
+        found = []
+        for row in self.rows:
+            reasons = []
+            if any(number.search(booking["text"]) for number in row["numbers"]):
+                reasons.append("number")
+            if any(reference.search(booking["text"]) for reference in row["references"]):
+                reasons.append("reference")
+            named = bool(reasons)
+            if iban and row["vendor"] in owners:
+                reasons.append("iban")
+            if booking["vendor"] == row["vendor"] or same_name(name, row["name"]):
+                reasons.append("vendor")
+            party = "iban" in reasons or "vendor" in reasons
+            payable = row["currency"] == booking["currency"]
+            if amount := payable and row["open"] == booking["open"]:
+                reasons.append("amount")
+            if not (named or party or amount):
+                continue
+            # The ERP or the bank account says that the money went to somebody else.
+            other = (booking["vendor"] and booking["vendor"] != row["vendor"]) or (owners and row["vendor"] not in owners)
+            found.append({
+                "id": row["id"], "reasons": reasons, "payable": payable, "named": named, "vendor": row["vendor"],
+                "open": row["open"], "due": row["due"] or "9999", "rank": 4 * named + 2 * party + amount,
+                # One sign alone can be a coincidence.
+                "sure": payable and not other and named + party + amount >= 2,
+            })  # fmt: skip
+        found.sort(key=lambda row: (not row["payable"], -row["rank"], row["due"], row["id"]))
+        chosen = choose(found, booking["open"])
+        return {
+            "candidates": [{name: row[name] for name in ("id", "reasons", "payable")} for row in found[:MAX_CANDIDATES]],
+            "chosen": chosen, "hidden": max(0, len(found) - MAX_CANDIDATES),
+        }  # fmt: skip
+
+
+def choose(found, amount):
+    """The only best one, or several that the booking names and pays exactly. Otherwise a person has to decide."""
+    sure = [row for row in found if row["sure"]]
+    if not sure or any(row["payable"] and row["rank"] > sure[0]["rank"] for row in found):
+        # For example, the text names an invoice of one supplier, and the IBAN belongs to another.
+        return []
+    best = [row for row in sure if row["rank"] == sure[0]["rank"]]
+    if len(best) == 1:
+        return [best[0]["id"]]
+    named = [row for row in best if row["named"]]
+    if named and len({row["vendor"] for row in named}) == 1 and sum(row["open"] for row in named) == amount:
+        return [row["id"] for row in named][:MAX_CANDIDATES]
+    return []
+
+
+def distribute(amount, invoices):
+    """What a booking pays of each invoice, as pairs of the ID and the amount. The first due is paid first.
+
+    Returns None if nothing is left for one of them.
+    """
+    shares = []
+    for invoice in sorted(invoices, key=lambda row: (row["due"] or "9999", row["id"])):
+        share = min(amount, invoice["open"])
+        if share <= 0:
+            return None
+        shares.append((invoice["id"], share))
+        amount -= share
+    return shares
+
+
+def token(plan):
+    """Changes with everything that a person sees before the confirmation."""
+    return hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()

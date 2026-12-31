@@ -8,6 +8,7 @@
 	const SOON = 3000;
 	const LATER = 60000;
 	const SOON_TRIES = 40;
+	const BOOKINGS = 50;
 
 	function element(tag, attributes, ...children) {
 		const node = document.createElement(tag);
@@ -27,9 +28,12 @@
 	 *   load(company), upload(company, file), retry(id): call the server, and throw an error with a text for people.
 	 *   It has `refused` if the person has no access.
 	 *   uploadLink(id): the address of an upload.
+	 *   bank: the bank bookings of a company, with load(company, limit), prepare(company, booking, invoices),
+	 *   match(company, booking, invoices, token), undo(company, match), link(booking): its address,
+	 *   matchNote and undoNote: what the ERP does, and optionally openScreen(company, booking).
 	 * Returns the functions `show(company)`, `refresh()` and `close()`. Nothing is loaded before the first call.
 	 */
-	function mount(root, { erp, locale, _t: translate, load, upload, retry, uploadLink }) {
+	function mount(root, { erp, locale, _t: translate, load, upload, retry, uploadLink, bank }) {
 		// `%s` stands for the value.
 		const _t = (text, value) => String(translate(text)).replace("%s", () => value);
 		let company = null, data = null, problem = null, turn = 0, timer = null, tries = 0, closed = false, busy = false;
@@ -38,12 +42,15 @@
 		// Why an upload could not be sent again. A result that came later counts more.
 		const refusals = new Map();
 		const open = new Set();
+		// The bookings, and what the person is doing with one of them. The money is only booked after `plan` was shown.
+		let bookings = null, bankProblem = null, bankTurn = 0, bankAt = 0, limit = BOOKINGS, allBookings = false, bankSaid = null;
+		let choice = null, undoing = null;
 		const drawn = new Map();
 
 		const live = element("div", { class: "bc-hidden", role: "status" });
-		const parts = Object.fromEntries(["top", "notes", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
+		const parts = Object.fromEntries(["top", "notes", "bank", "matched", "work", "upload", "recent"].map((name) => [name, element("div", { class: `bc-${name}` })]));
 		const page = element("div", { class: "billcraft-page" }, live, parts.top, parts.notes,
-			element("div", { class: "bc-columns" }, parts.work, element("div", { class: "bc-side" }, parts.upload, parts.recent)));
+			element("div", { class: "bc-columns" }, element("div", { class: "bc-first" }, parts.work, parts.bank, parts.matched), element("div", { class: "bc-side" }, parts.upload, parts.recent)));
 		root.replaceChildren(page);
 
 		// ---------- formats ----------
@@ -248,6 +255,233 @@
 					}, _t("Try again"))))))];
 		}
 
+		// ---------- bank bookings ----------
+
+		const reasonText = (reason) => ({
+			number: _t("Invoice number"),
+			reference: _t("Payment reference"),
+			iban: _t("IBAN"),
+			vendor: _t("Supplier"),
+			amount: _t("Same amount"),
+		})[reason] || reason;
+		const button = (text, key, onclick, attributes) => element("button", { type: "button", class: "bc-button", "data-key": key, onclick, ...attributes }, text);
+		const isZero = ({ amount }) => !Number(amount);
+
+		function bankCard(...content) {
+			return element("section", { class: "bc-card", "aria-label": _t("Bank bookings to match") },
+				element("header", {}, element("h2", {}, _t("Bank bookings to match"),
+					bookings?.state === "on" && [" ", element("span", { class: "bc-count" }, new Intl.NumberFormat(locale).format(bookings.bookings.length) + (bookings.more ? "+" : ""))])),
+				...content.flat().filter(Boolean));
+		}
+
+		function bankPart() {
+			const failed = bankProblem && element("div", { class: "bc-inside" }, note(bankProblem, "bad", " ",
+				element("button", { type: "button", class: "bc-link", "data-key": "bank/again", onclick: () => refreshBank() }, _t("Try again"))));
+			if (!bookings) return [bankCard(failed || note(_t("Loading…")))];
+			if (bookings.state !== "on") return [];
+			const all = bookings.bookings;
+			const shown = allBookings ? all : all.slice(0, FIRST);
+			return [bankCard(failed,
+				bankSaid && element("div", { class: "bc-inside" }, note(bankSaid, "good")),
+				!all.length && !bookings.more && note(_t("No outgoing booking is open.")),
+				bookings.incomplete && note(_t("There are very many open invoices. Only the ones due last are suggested.")),
+				all.length > 0 && element("ul", { class: "bc-list" }, shown.map(bookingRow)),
+				(all.length > FIRST || bookings.more) && element("button", {
+					type: "button", class: "bc-link bc-more", "data-key": "bank/more",
+					onclick: () => {
+						if (!allBookings && all.length > FIRST) allBookings = true;
+						else if (bookings.more) { allBookings = true; limit += BOOKINGS; refreshBank(); } else allBookings = false;
+						draw();
+					},
+				}, !allBookings && all.length > FIRST ? _t("Show %s more", all.length - FIRST) : bookings.more ? _t("Show older bookings") : _t("Show fewer")))];
+		}
+
+		function bookingRow(booking) {
+			const { id, candidates } = booking;
+			const chosen = choice?.id === id;
+			const payable = candidates.filter((invoice) => invoice.payable).length;
+			const partly = Number(booking.open.amount) !== Number(booking.amount.amount) || booking.open.currency !== booking.amount.currency;
+			const state = booking.chosen.length ? [_t("Suggestion"), "good"]
+				: payable ? [_t("Please choose"), "warn"] : [_t("No open invoice fits"), "plain"];
+			const title = booking.title || booking.text || _t("Without a name");
+			return element("li", { class: "bc-row" },
+				element("span", { class: "bc-cells" },
+					element("span", { class: "bc-main" },
+						element("a", { class: "bc-title", href: bank.link(booking), "data-key": `booking/${id}/link` }, title),
+						element("span", { class: "bc-detail" }, [date(booking.date), booking.title && booking.text, booking.account].filter(Boolean).join(" · "))),
+					element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(booking.amount)),
+						partly && element("span", { class: "bc-detail" }, _t("%s open", money(booking.open)))),
+					chip(state)),
+				candidates.length > 0 && element("button", {
+					type: "button", class: "bc-link", "data-key": `booking/${id}`, "aria-expanded": String(chosen), "aria-label": `${_t("Show invoices")}: ${title}`,
+					onclick: () => { if (choice?.busy) return; choice = chosen ? null : { id, picked: [...booking.chosen], plan: null, error: null, busy: false }; bankSaid = null; draw(); },
+				}, chosen ? _t("Hide invoices") : _t("Show invoices")),
+				chosen && choicePart(booking));
+		}
+
+		function choicePart(booking) {
+			if (choice.plan) return planPart(booking);
+			const selectable = bookings.allowed && !bookings.screen;
+			return element("div", { class: "bc-choice", role: "group", "aria-label": _t("Invoices that the booking may pay") },
+				booking.candidates.map((invoice) => {
+					const content = [
+						element("span", { class: "bc-main" }, element("span", { class: "bc-title" }, `${invoice.vendor} · ${invoice.number}`),
+							element("span", { class: "bc-detail" }, [date(invoice.date), invoice.due && _t("Due %s", date(invoice.due))].filter(Boolean).join(" · ")),
+							element("span", { class: "bc-detail" }, invoice.payable ? _t("Fits: %s", invoice.reasons.map(reasonText).join(", ")) : _t("Another currency. Match it in %s.", erp))),
+						element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, _t("%s open", money(invoice.open)))),
+					];
+					const key = `invoice/${booking.id}/${invoice.id}`;
+					return element(selectable && invoice.payable ? "label" : "div", { class: "bc-cells bc-pick" },
+						selectable && invoice.payable && element("input", {
+							type: "checkbox", "data-key": key, checked: choice.picked.includes(invoice.id), disabled: choice.busy,
+							onchange: (event) => {
+								choice.picked = event.target.checked ? [...choice.picked, invoice.id] : choice.picked.filter((other) => other !== invoice.id);
+								choice.error = null;
+								draw();
+							},
+						}), content);
+				}),
+				booking.hidden > 0 && note(_t("%s more invoices may fit. Match this booking in %e if it is one of them.", booking.hidden).replace("%e", () => erp)),
+				choice.error && note(choice.error, "bad"),
+				!bookings.allowed ? note(_t("You need more accounting rights to match bookings."))
+					: element("div", { class: "bc-actions" }, bookings.screen
+						? button(_t("Match in %s", erp), `booking/${booking.id}/screen`, () => openScreen(booking), { class: "bc-button bc-primary", "aria-disabled": choice.busy && "true" })
+						: button(_t("Check amounts"), `booking/${booking.id}/check`, () => prepare(booking), { class: "bc-button bc-primary", "aria-disabled": (choice.busy || !choice.picked.length) && "true" })));
+		}
+
+		function planPart(booking) {
+			const { plan, error, busy } = choice;
+			return element("div", { class: "bc-choice", role: "group", "aria-label": _t("Confirm the match") },
+				element("p", {}, _t("%s goes to:", money(plan.paid)), " ", element("strong", {}, plan.vendor)),
+				element("ul", { class: "bc-plan" }, plan.invoices.map((invoice) => element("li", { class: "bc-cells" },
+					element("span", { class: "bc-main" }, invoice.number),
+					element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(invoice.paid)),
+						element("span", { class: "bc-detail" }, isZero(invoice.left) ? _t("Paid in full") : _t("%s stays open", money(invoice.left))))))),
+				!isZero(plan.rest) && note(_t("%s of the booking stays open.", money(plan.rest)), "warn"),
+				note(bank.matchNote.replace("%s", () => date(plan.date))),
+				error && note(error, "bad"),
+				element("div", { class: "bc-actions" },
+					button(busy ? _t("Matching…") : _t("Match"), `booking/${booking.id}/match`, () => match(booking), { class: "bc-button bc-primary", "aria-disabled": busy && "true" }),
+					button(_t("Back"), `booking/${booking.id}/back`, () => { if (busy) return; choice = { ...choice, plan: null, error: null }; draw(); focus(`booking/${booking.id}/check`); }, { "aria-disabled": busy && "true" })));
+		}
+
+		function matchedPart() {
+			if (bookings?.state !== "on" || !bookings.matched.length) return [];
+			return [element("section", { class: "bc-card", "aria-label": _t("Matched on this page") },
+				element("header", {}, element("h2", {}, _t("Matched on this page"))),
+				element("ul", { class: "bc-list" }, bookings.matched.map((found) => {
+					const asked = undoing?.id === found.id;
+					return element("li", { class: "bc-row" },
+						element("span", { class: "bc-cells" },
+							element("span", { class: "bc-main" }, element("span", { class: "bc-title" }, found.title || _t("Without a name")),
+								element("span", { class: "bc-detail" }, [date(found.date), found.invoices.join(", ")].filter(Boolean).join(" · "))),
+							element("span", { class: "bc-end" }, element("span", { class: "bc-amount" }, money(found.amount)))),
+						bookings.undo && !asked && element("button", {
+							type: "button", class: "bc-link", "data-key": `undo/${found.id}`, "aria-label": `${_t("Undo")}: ${found.title} ${found.invoices.join(", ")}`,
+							onclick: () => { if (undoing?.busy) return; undoing = { id: found.id, busy: false, error: null }; draw(); focus(`undo/${found.id}/no`); },
+						}, _t("Undo")),
+						asked && element("div", { class: "bc-choice", role: "group", "aria-label": _t("Undo this match?") },
+							note(bank.undoNote), undoing.error && note(undoing.error, "bad"),
+							element("div", { class: "bc-actions" },
+								button(undoing.busy ? _t("Undoing…") : _t("Undo match"), `undo/${found.id}/yes`, () => undo(found), { "aria-disabled": undoing.busy && "true" }),
+								button(_t("Keep match"), `undo/${found.id}/no`, () => { if (undoing.busy) return; undoing = null; draw(); focus(`undo/${found.id}`); }, { "aria-disabled": undoing.busy && "true" }))));
+				})))];
+		}
+
+		const focus = (key) => [...page.querySelectorAll("[data-key]")].find((node) => node.dataset.key === key)?.focus({ preventScroll: true });
+		const interrupted = (error) => error.message || _t("The connection to %s was interrupted.", erp);
+
+		function forgetBank() {
+			bookings = bankProblem = bankSaid = choice = undoing = null;
+			limit = BOOKINGS;
+			allBookings = false;
+		}
+
+		async function refreshBank() {
+			if (!bank || !company) return;
+			const own = ++bankTurn, target = company;
+			bankAt = Date.now();
+			let found = null, failure = null;
+			try {
+				found = await bank.load(target, limit);
+			} catch (error) {
+				failure = interrupted(error);
+				if (error.refused) forgetBank();
+			}
+			if (closed || own !== bankTurn || target !== company) return;
+			bankProblem = failure;
+			if (found) {
+				bookings = found;
+				if (choice && !choice.busy && !found.bookings?.some(({ id }) => id === choice.id)) choice = null;
+				if (undoing && !undoing.busy && !found.matched?.some(({ id }) => id === undoing.id)) undoing = null;
+			}
+			draw();
+		}
+
+		/** Runs one step for a choice. The person can meanwhile have gone to another company. */
+		async function step(own, action) {
+			Object.assign(own, { busy: true, error: null });
+			draw();
+			try {
+				return [await action()];
+			} catch (error) {
+				own.error = interrupted(error);
+				live.textContent = own.error;
+				return null;
+			} finally {
+				own.busy = false;
+			}
+		}
+
+		async function prepare(booking) {
+			const own = choice;
+			if (own.busy || !own.picked.length) return;
+			const found = await step(own, () => bank.prepare(company, booking.id, own.picked));
+			if (closed || choice !== own) return;
+			if (found) [own.plan] = found;
+			draw();
+			if (found) focus(`booking/${booking.id}/match`);
+			else refreshBank();
+		}
+
+		async function match(booking) {
+			const own = choice, target = company;
+			if (own.busy) return;
+			const found = await step(own, () => bank.match(target, booking.id, own.plan.invoices.map(({ id }) => id), own.plan.token));
+			if (closed || target !== company) return;
+			if (found) {
+				bankSaid = _t("%s was matched.", `${own.plan.vendor}, ${money(own.plan.paid)}`);
+				live.textContent = bankSaid;
+				if (choice === own) choice = null;
+			} else {
+				// The amounts can have changed, so they have to be checked again.
+				own.plan = null;
+			}
+			draw();
+			await refreshBank();
+		}
+
+		async function undo(found) {
+			const own = undoing, target = company;
+			if (own.busy) return;
+			const done = await step(own, () => bank.undo(target, found.id));
+			if (closed || target !== company) return;
+			if (done) {
+				bankSaid = _t("The match with %s was undone.", found.invoices.join(", "));
+				live.textContent = bankSaid;
+				if (undoing === own) undoing = null;
+			}
+			draw();
+			await refreshBank();
+		}
+
+		async function openScreen(booking) {
+			const own = choice;
+			if (own.busy) return;
+			await step(own, () => bank.openScreen(company, booking.id));
+			draw();
+		}
+
 		// ---------- drawing ----------
 
 		/** Replaces the parts that changed. The focus stays where it was. */
@@ -268,9 +502,13 @@
 					work: [data.overview, data.connection.state, data.company, [...open]],
 					upload: [data.uploads.allowed, data.uploads.possible, data.connection.state, data.inbox, data.company],
 					recent: [sending, data.uploads, busy, [...refusals]],
+					...(bank && {
+						bank: [bookings, bankProblem, bankSaid, allBookings, choice, data.company],
+						matched: [bookings?.matched, bookings?.undo, undoing, data.company],
+					}),
 				}),
 			};
-			for (const [name, build] of Object.entries({ top, notes, work, upload: uploadPart, recent })) {
+			for (const [name, build] of Object.entries({ top, notes, bank: bankPart, matched: matchedPart, work, upload: uploadPart, recent })) {
 				// Until the data of another company is there, only the company can be chosen.
 				const content = JSON.stringify(contents[name] || null);
 				if (drawn.get(name) === content) continue;
@@ -283,7 +521,7 @@
 			}
 		}
 
-		async function refresh() {
+		async function refresh(quiet = false) {
 			const own = ++turn;
 			clearTimeout(timer);
 			let found = null, failure = null, refused = false;
@@ -301,9 +539,12 @@
 			} else if (refused) {
 				// Nothing of this company may stay, and the next try starts with one that the person can use.
 				data = company = null;
+				forgetBank();
 			}
 			draw();
 			plan();
+			// The result of an upload changes no booking.
+			if (found && (!quiet || Date.now() - bankAt >= LATER)) await refreshBank();
 		}
 
 		function plan() {
@@ -314,7 +555,7 @@
 			timer = setTimeout(visible, soon ? SOON : LATER);
 		}
 		// Also not while the ERP shows another of its pages.
-		const visible = () => { if (!document.hidden && page.checkVisibility()) refresh(); };
+		const visible = () => { if (!document.hidden && page.checkVisibility()) refresh(true); };
 		document.addEventListener("visibilitychange", visible);
 
 		function show(chosen) {
@@ -322,6 +563,7 @@
 			if (data && String(chosen) !== data.company) data = chosen && { companies: data.companies, company: chosen };
 			company = chosen;
 			problem = null;
+			forgetBank();
 			tries = 0;
 			open.clear();
 			draw();
@@ -356,7 +598,7 @@
 			if (closed) return;
 			live.textContent = text;
 			tries = 0;
-			await refresh();
+			await refresh(true);
 		}
 
 		async function again(file) {
@@ -374,13 +616,13 @@
 			}
 			busy = false;
 			tries = 0;
-			await refresh();
+			await refresh(true);
 		}
 
 		draw();
 		return {
 			show,
-			refresh,
+			refresh: () => refresh(),
 			close() {
 				closed = true;
 				clearTimeout(timer);

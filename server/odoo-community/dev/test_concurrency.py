@@ -8,6 +8,7 @@ With `--workers=3` in ODOO_SERVER_OPTIONS of start.sh, LiveTests also covers Odo
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from http.cookiejar import CookieJar
 import json
 from pathlib import Path
 import subprocess
@@ -17,7 +18,7 @@ import time
 import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 import uuid
 
 REQUESTS = 6
@@ -122,6 +123,69 @@ class ConcurrencyTests(unittest.TestCase):
         self.assertEqual([status for status, _ in replies], [200, 200], replies)
         [bill] = bills(update)
         self.assertEqual((bill["invoice_number"], len(bill["attachments"])), (update["invoice_number"], 1))
+
+
+class MatchingTests(unittest.TestCase):
+    """Two people on the BillCraft page. Each has a session."""
+
+    def setUp(self):
+        admin = SETTINGS["invoice_post_command"]
+        self.base_url, self.password = admin[2], admin[3]
+        self.people = [self.sign_in(), self.sign_in()]
+        self.company = int(COMPANY)
+
+    def sign_in(self):
+        opener = build_opener(HTTPCookieProcessor(CookieJar()))
+        self.ask(opener, "/web/session/authenticate", db="billcraft", login="admin", password=self.password)
+        return opener
+
+    def ask(self, opener, path, **params):
+        body = json.dumps({"jsonrpc": "2.0", "params": params}).encode()
+        with opener.open(Request(self.base_url + path, body, {"Content-Type": "application/json"}), timeout=60) as response:
+            return json.load(response)
+
+    def page(self, person, action, **params):
+        return self.ask(self.people[person], f"/billcraft/page/bank/{action}", company_ids=[self.company],
+                        company_id=self.company, **params)
+
+    def rpc(self, model, method, *args, **options):
+        reply = self.ask(self.people[0], "/web/dataset/call_kw", model=model, method=method, args=args, kwargs=options)
+        self.assertNotIn("error", reply)
+        return reply["result"]
+
+    def bill(self):
+        _, reply = save(new_draft())
+        subprocess.run([*SETTINGS["invoice_post_command"], reply["invoice"]["id"]], check=True)
+        return reply["invoice"]["id"]
+
+    def booking(self):
+        journal, = self.rpc("account.journal", "search", [("type", "=", "bank"), ("company_id", "=", self.company)], limit=1)
+        [found] = self.rpc("account.bank.statement.line", "create", [
+            {"date": "2026-12-11", "journal_id": journal, "amount": -120.1, "payment_ref": new("Transfer")}])
+        return str(found)
+
+    def at_once(self, *pairs):
+        """Both have checked the amounts before either of them confirms."""
+        plans = [self.page(person, "prepare", booking=booking, invoices=[bill])["result"]
+                 for person, (booking, bill) in enumerate(pairs)]
+        return together(*(lambda person=person, booking=booking, bill=bill: self.page(
+            person, "match", booking=booking, invoices=[bill], token=plans[person]["token"])
+            for person, (booking, bill) in enumerate(pairs)))
+
+    def open_amounts(self, *bills):
+        return sorted(row["amount_residual"] for row in self.rpc("account.move", "read", [int(id) for id in bills], ["amount_residual"]))
+
+    def test_one_booking_pays_one_bill(self):
+        booking, bills = self.booking(), (self.bill(), self.bill())
+        answers = self.at_once(*((booking, bill) for bill in bills))
+        self.assertEqual(sum("result" in answer for answer in answers), 1, answers)
+        self.assertEqual(self.open_amounts(*bills), [0, 120.1])
+
+    def test_one_bill_is_paid_once(self):
+        bill = self.bill()
+        answers = self.at_once((self.booking(), bill), (self.booking(), bill))
+        self.assertEqual(sum("result" in answer for answer in answers), 1, answers)
+        self.assertEqual(self.open_amounts(bill), [0])
 
 
 def sql(text):

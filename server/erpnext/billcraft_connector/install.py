@@ -105,6 +105,17 @@ def prepare():
             "insert_after": "billcraft_document",
         },
     ]
+    fields["Payment Entry"] = [
+        {
+            # Not a link, because ERPNext would then refuse to cancel the booking.
+            "fieldname": "billcraft_booking",
+            "label": "Bank Transaction Matched on the BillCraft Page",
+            "fieldtype": "Data",
+            "insert_after": "reference_date",
+            "depends_on": "billcraft_booking",
+            "search_index": 1,
+        },
+    ]
     add_to_menu()
     create_custom_fields(
         {doctype: [{**COMMON, **field} for field in added] for doctype, added in fields.items()}

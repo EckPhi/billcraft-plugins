@@ -30,8 +30,8 @@
 .billcraft-page .bc-bad { --bc-tone: #cf3a3a; }
 
 .billcraft-page .bc-columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.billcraft-page .bc-work, .billcraft-page .bc-side { display: grid; gap: 16px; }
-.billcraft-page .bc-recent:empty { display: none; }
+.billcraft-page :is(.bc-first, .bc-work, .bc-side) { display: grid; gap: 16px; }
+.billcraft-page :is(.bc-recent, .bc-bank, .bc-matched):empty { display: none; }
 .billcraft-page .bc-card { border: 1px solid var(--bc-line); border-radius: 10px; overflow: hidden; }
 .billcraft-page .bc-card > header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; padding: 12px 14px; }
 .billcraft-page .bc-card > .bc-note { padding: 0 14px 14px; }
@@ -54,6 +54,15 @@
 .billcraft-page .bc-amount { font-variant-numeric: tabular-nums; }
 .billcraft-page .bc-chip { flex: none; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--bc-tone) 14%, transparent); color: color-mix(in srgb, var(--bc-tone) 55%, currentColor); font-size: 12px; font-weight: 500; }
 
+.billcraft-page .bc-chip.bc-plain { --bc-tone: currentColor; }
+.billcraft-page .bc-inside { padding: 0 14px 14px; }
+.billcraft-page .bc-note.bc-good { padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bc-tone) 12%, transparent); color: inherit; }
+.billcraft-page .bc-choice { display: grid; gap: 10px; margin: 8px 0 4px; padding: 12px; border-radius: 8px; background: var(--bc-soft); }
+.billcraft-page .bc-pick { margin: 0; align-items: flex-start; font-weight: 400; }
+.billcraft-page .bc-pick input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; }
+.billcraft-page label.bc-pick { cursor: pointer; }
+.billcraft-page .bc-plan { display: grid; gap: 6px; list-style: none; }
+
 .billcraft-page .bc-button, .billcraft-page .bc-link { min-height: 34px; margin: 0; font-size: 14px; cursor: pointer; }
 .billcraft-page .bc-button { display: inline-flex; align-items: center; padding: 4px 14px; border: 1px solid var(--bc-line); border-radius: 8px; background: none; font-weight: 500; text-decoration: none; }
 .billcraft-page .bc-button:hover { background: var(--bc-soft); }
@@ -61,7 +70,7 @@
 .billcraft-page .bc-primary { position: relative; overflow: hidden; }
 .billcraft-page .bc-primary input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 0; cursor: pointer; }
 .billcraft-page .bc-link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.billcraft-page .bc-link[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.billcraft-page :is(.bc-link, .bc-button)[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .billcraft-page .bc-more { width: 100%; padding: 8px 14px; border-top: 1px solid var(--bc-line); text-align: start; }
 .billcraft-page .bc-drop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 14px 14px; padding: 16px; border: 1.5px dashed var(--bc-line); border-radius: 8px; }
 .billcraft-page .bc-over { border-color: currentColor; background: var(--bc-soft); }
@@ -76,9 +85,9 @@
 	.billcraft-page .bc-button, .billcraft-page .bc-link, .billcraft-page .bc-company select { min-height: 42px; }
 }
 @media (max-width: 520px) {
-	.billcraft-page .bc-work .bc-cells { flex-wrap: wrap; }
-	.billcraft-page .bc-work .bc-main { flex-basis: 60%; }
-	.billcraft-page .bc-work .bc-chip { order: 3; }
+	.billcraft-page .bc-first .bc-cells { flex-wrap: wrap; }
+	.billcraft-page .bc-first .bc-main { flex-basis: 60%; }
+	.billcraft-page .bc-first .bc-chip { order: 3; }
 	.billcraft-page .bc-company, .billcraft-page .bc-company select { width: 100%; max-width: none; }
 	.billcraft-page .bc-actions { width: 100%; }
 }
