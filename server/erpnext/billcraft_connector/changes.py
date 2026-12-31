@@ -180,9 +180,7 @@ def payment_unreconciled(doc, method=None):
     names = {row.reference_name for row in doc.allocations if row.reference_doctype == bank.INVOICE}
     if doc.voucher_type == "Journal Entry":
         # The entry no longer assigns anything to the records that it still names.
-        names.update(frappe.get_all("Journal Entry Account", {
-            "parenttype": "Journal Entry", "parent": doc.voucher_no, "reference_type": bank.INVOICE,
-        }, pluck="reference_name"))
+        names.update(bank.journal_invoices([doc.voucher_no]))
     for name in names:
         invoice_settled(doc.company, name)
 

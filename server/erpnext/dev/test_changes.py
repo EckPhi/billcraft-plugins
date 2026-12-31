@@ -223,13 +223,22 @@ class ChangeTests(unittest.TestCase):
         frappe.db.set_single_value("Accounts Settings", setting, 1)
         self.addCleanup(frappe.db.set_single_value, "Accounts Settings", setting, previous)
         # The credit note must not name the invoice, or ERPNext refuses to cancel it.
-        invoice, other = self.posted("100.00"), self.posted("100.00")
+        invoice, other, third = (self.posted("100.00") for _ in range(3))
         note = NativeTests.credit(self, other, 30, update_outstanding_for_self=1)
-        NativeTests.reconcile(self, invoice, note)
+        first = NativeTests.credit(self, other, 5, update_outstanding_for_self=1)
+        NativeTests.reconcile(self, invoice, first)
+        # A person can enter one journal entry for several invoices.
+        rows = [(invoice, "debit", 10), (third, "debit", 10), (note, "credit", 20)]
+        admin.insert(
+            "Journal Entry", voucher_type="Debit Note", company=note.company, posting_date="2026-12-12", accounts=[
+                {"account": doc.credit_to, "party_type": "Supplier", "party": doc.supplier, "reference_type": INVOICE,
+                 "reference_name": doc.name, f"{column}_in_account_currency": value} for doc, column, value in rows],
+        ).submit()  # fmt: skip
+        self.assertEqual(NativeTests.assigned(self, third), [NativeTests.side(self, note, 10)])
         invoice.reload()
         _, found = self.changed(invoice.cancel)
-        self.assertLessEqual({invoice.billcraft_id, note.billcraft_id}, found)
-        self.assertEqual(NativeTests.assigned(self, note), [])
+        self.assertLessEqual({doc.billcraft_id for doc in (invoice, first, note, third)}, found)
+        self.assertEqual((NativeTests.assigned(self, note), NativeTests.assigned(self, third)), ([], []))
 
     def test_changes_of_invoices_are_reported_but_not_those_of_billcraft(self):
         self.notify()
