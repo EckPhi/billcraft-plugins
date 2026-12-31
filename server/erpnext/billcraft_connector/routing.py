@@ -127,6 +127,6 @@ def usable_companies():
 @frappe.whitelist()
 def routed_companies():
     """What the forms need: the companies that route their invoices with their inbox, if it has an address, and whether the user is exempt."""
-    companies = frappe.get_list("Company", pluck="name")
+    companies = usable_companies()
     rows = frappe.get_all(ROUTING, {"enabled": 1, "company": ["in", companies or [""]]}, ["company", "address"])
     return {"inboxes": {row.company: inbox(row.address) for row in rows}, "exempt": ROLE in frappe.get_roles()}

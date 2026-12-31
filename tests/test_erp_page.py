@@ -200,9 +200,13 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
             const button = $('[data-key="retry/u1"]');
             button.focus(); button.click();
             await wait();
-            return [$(".bc-recent .bc-main").textContent, document.activeElement.dataset.key];
+            const shown = [$(".bc-recent .bc-main").textContent, document.activeElement.dataset.key];
+            // The ERP has finished it after all.
+            Object.assign(state.uploads.recent[0], { at: "2026-12-31T09:05:00Z", text: "Rejected." });
+            await page.refresh();
+            return [...shown, $(".bc-recent .bc-main").textContent];
         """)
-        self.assertEqual(found, ["old.pdfThe file is missing.", "retry/u1"])
+        self.assertEqual(found, ["old.pdfThe file is missing.", "retry/u1", "old.pdfRejected."])
 
 
 if __name__ == "__main__":

@@ -35,7 +35,7 @@
 		let company = null, data = null, problem = null, turn = 0, timer = null, tries = 0, closed = false, busy = false;
 		// Files that the ERP does not have yet, or has refused.
 		let sending = [];
-		// Why an upload could not be sent again.
+		// Why an upload could not be sent again. A result that came later counts more.
 		const refusals = new Map();
 		const open = new Set();
 		const drawn = new Map();
@@ -217,6 +217,11 @@
 				? note(_t("Files wait in %s until BillCraft is connected again.", erp)) : null);
 		}
 
+		function refusal({ id, at, state }) {
+			const [before, reason] = refusals.get(id) || [];
+			return state === "failed" && before === at && reason;
+		}
+
 		function recent() {
 			const rows = [
 				...sending.filter((file) => file.company === data.company).map((file) => ({ ...file, local: true })),
@@ -230,7 +235,7 @@
 						element("span", { class: "bc-main" },
 							file.local ? element("span", { class: "bc-title" }, file.file_name)
 								: element("a", { class: "bc-title", href: uploadLink(file.id), "data-key": `upload/${file.id}` }, file.file_name),
-							element("span", { class: "bc-detail" }, (file.state === "failed" && refusals.get(file.id)) || file.text || "")),
+							element("span", { class: "bc-detail" }, refusal(file) || file.text || "")),
 						element("span", { class: "bc-end" }, file.at && element("span", { class: "bc-detail" }, time(file.at))),
 						chip(uploadTexts(file.state))),
 					file.state === "refused" && element("button", {
@@ -364,7 +369,7 @@
 				live.textContent = `${file.file_name}: ${uploadTexts(result.state)[0]}. ${result.text || ""}`;
 			} catch (error) {
 				const reason = error.message || _t("The connection to %s was interrupted.", erp);
-				refusals.set(file.id, reason);
+				refusals.set(file.id, [file.at, reason]);
 				live.textContent = `${file.file_name}: ${reason}`;
 			}
 			busy = false;

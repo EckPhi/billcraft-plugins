@@ -274,7 +274,9 @@ class Transfer:
         self.wait("/api/erp-connection", lambda found: found["connection"]["live"]["overview"]["delivery"]["condition"] == "sent"
                   if found["connection"]["live"]["overview"]["delivery"] else False)
         inbox = next(section for section in shown()["overview"]["sections"] if section["id"] == "inbox")
-        check("open work in the ERP", (inbox["count"], [entry["id"] for entry in inbox["entries"]]), (1, [document]))
+        # The ERP can also have sent files of an earlier run.
+        check("open work in the ERP", (inbox["count"], document in [entry["id"] for entry in inbox["entries"]]),
+              (len(inbox["entries"]), True))
 
 
 def run(transfer):
