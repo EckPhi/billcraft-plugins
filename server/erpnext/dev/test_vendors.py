@@ -420,7 +420,11 @@ class VendorTests(unittest.TestCase):
         [entry] = self.state()["entries"]
         self.assertFalse(entry["details"][0]["savable"])
         frappe.db.set_value("Bank Account", {"party": supplier.name, "iban": third}, "disabled", 1)
+        self.commit()
         self.assertEqual([row["iban"] for row in self.read(supplier)["other_accounts"]], [OTHER_IBAN])
+        # BillCraft cannot use an account without an IBAN, even if it is the default one.
+        self.account(supplier, None, bank_account_no="12345", is_default=1)
+        self.assertEqual(self.read(supplier)["values"]["iban"], IBAN)
 
     @staticmethod
     def text(found):
