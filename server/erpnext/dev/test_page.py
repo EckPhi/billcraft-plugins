@@ -14,9 +14,9 @@ import frappe
 from frappe.permissions import add_user_permission
 from test_live import LiveTests
 from test_native import SETTINGS, NativeTests, new, send
-from test_routing import API, RoutingTests
+from test_routing import API, PERSON, RoutingTests
 
-from billcraft_connector import install, live, overview, page
+from billcraft_connector import install, live, overview, page, uploads
 
 URL = "https://billcraft.example.com/#/open/home/inbox"
 ENTRY = {"id": "doc-1", "kind": "review", "title": "Example & <Energy>", "invoice_number": "R-1",
@@ -90,6 +90,33 @@ class PageTests(unittest.TestCase):
         self.assertEqual(found["overview"]["sections"], [{**OPEN["sections"][0], "entries": [entry]}])
         self.share(None)
         self.assertEqual(self.state()["overview"]["state"], "off")
+
+    def test_german(self):
+        from frappe.translate import get_all_translations, get_translations_from_apps, print_language
+
+        found = get_all_translations("de")
+        self.assertEqual((found["Open:BillCraft"], found["Match:BillCraft"]), ("Offen", "Abgleichen"))
+        # The app does not change a text of ERPNext.
+        own, others = (get_translations_from_apps("de", apps) for apps in (["billcraft_connector"], ["frappe", "erpnext"]))
+        self.assertTrue(own)
+        self.assertEqual(set(own) & set(others), set())
+        frappe.db.set_value("User", PERSON, "language", "de")
+        self.addCleanup(frappe.clear_cache, user=PERSON)
+        self.addCleanup(self.commit)
+        self.addCleanup(frappe.db.set_value, "User", PERSON, "language", None)
+        self.commit()
+        frappe.clear_cache(user=PERSON)
+        with print_language("de"), self.assertRaisesRegex(frappe.ValidationError, "nimmt für dieses Unternehmen keine Dateien an"):
+            uploads.check_access(SETTINGS["company"])
+        with print_language("de"):
+            self.assertEqual(uploads.shown("The file is missing or has changed. Upload it again."), "Die Datei fehlt oder wurde geändert. Laden Sie sie erneut hoch.")
+        position = self.poll(None, accepts=["upload"])["position"]
+        _, sent = self.upload(self.content())
+        # The answer comes with BillCraft's account, which has another language.
+        [request] = self.poll(position, accepts=["upload"])["requests"]
+        self.answer(request, "refused", None, "rejected")
+        [upload] = [row for row in self.state()["uploads"]["recent"] if row["id"] == sent["name"]]
+        self.assertEqual(upload["text"], "BillCraft hat diese Datei nicht angenommen. Nur PDFs sind möglich.")
 
     def test_an_absent_billcraft_leaves_its_last_open_work_for_a_week(self):
         self.poll(None)

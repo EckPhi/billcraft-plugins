@@ -4,6 +4,7 @@ import hashlib
 
 import frappe
 from frappe import _
+from frappe.translate import get_user_lang, print_language
 from frappe.utils import now, time_diff_in_seconds
 
 from billcraft_connector import client, live, purchase_invoices, routing
@@ -144,7 +145,9 @@ def fetched(name, answer):
     if doc and doc.status in ("Not Sent", "Failed"):
         # The dialog shows results for a minute, unless the person closes it.
         late = time_diff_in_seconds(now(), doc.sent_at) > 50
-        store_result(doc, *client.result(answer))
+        # The request comes from BillCraft's account, but the person reads the result.
+        with print_language(get_user_lang(doc.owner)):
+            store_result(doc, *client.result(answer))
         if (late or doc.status == "Failed") and frappe.db.get_value("User", doc.owner, "enabled"):
             tell(doc)
 
@@ -182,5 +185,10 @@ def store_result(doc, state, reason, document):
     doc.db_set({"status": STATUS[state], "reason": result_text(state, reason), "document": document, "sent_at": now()})
 
 
+def shown(reason):
+    """The stored text of a result. An English one appears in the language of the person."""
+    return _(reason) if reason else reason
+
+
 def summary(doc):
-    return {"name": doc.name, "file_name": doc.file_name, "status": doc.status, "reason": doc.reason}
+    return {"name": doc.name, "file_name": doc.file_name, "status": doc.status, "reason": shown(doc.reason)}

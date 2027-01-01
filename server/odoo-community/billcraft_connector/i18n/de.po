@@ -1,0 +1,2587 @@
+# German translation of the BillCraft Connector.
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 20.0\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Invoices to review"
+msgstr "Rechnungen zu prüfen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "No invoice is waiting for a review."
+msgstr "Keine Rechnung wartet auf eine Prüfung."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "ERP records to decide"
+msgstr "ERP-Belege zu klären"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "No ERP record needs a decision."
+msgstr "Kein ERP-Beleg braucht eine Entscheidung."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Open issues"
+msgstr "Offene Probleme"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "There are no open issues."
+msgstr "Es gibt keine offenen Probleme."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Other"
+msgstr "Sonstiges"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Nothing is open."
+msgstr "Nichts ist offen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Needs a decision"
+msgstr "Entscheidung nötig"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Vendor in the ERP"
+msgstr "Lieferant im ERP"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Overdue"
+msgstr "Überfällig"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Partly paid"
+msgstr "Teilweise bezahlt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Unpaid without a due date"
+msgstr "Unbezahlt ohne Fälligkeitsdatum"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Overpaid"
+msgstr "Überzahlt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Payment unknown"
+msgstr "Zahlung unbekannt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Invoice or credit note?"
+msgstr "Rechnung oder Gutschrift?"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Same invoice twice?"
+msgstr "Rechnung doppelt?"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Higher than usual"
+msgstr "Höher als üblich"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Missing tag"
+msgstr "Schlagwort fehlt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Missing PDF"
+msgstr "PDF fehlt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Missing invoice"
+msgstr "Rechnung fehlt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Export failed"
+msgstr "Export fehlgeschlagen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Monthly export"
+msgstr "Monatsexport"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Bank data"
+msgstr "Bankdaten"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Collecting"
+msgstr "Abholen von Rechnungen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Plugin not installed"
+msgstr "Plugin nicht installiert"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Open"
+msgstr "Offen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#. odoo-python
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "BillCraft rejected the credential. It may have been revoked."
+msgstr "BillCraft hat den Zugangsschlüssel abgelehnt. Vielleicht wurde er widerrufen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#. odoo-python
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "The credential does not have this scope."
+msgstr "Dem Zugangsschlüssel fehlt die nötige Berechtigung."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#. odoo-python
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "BillCraft could not be reached."
+msgstr "BillCraft war nicht erreichbar."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#. odoo-python
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "BillCraft did not answer in time."
+msgstr "BillCraft hat nicht rechtzeitig geantwortet."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft is not ready."
+msgstr "BillCraft ist nicht bereit."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#. odoo-python
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "This version of BillCraft has no change notifications, or the address is wrong."
+msgstr "Diese Version von BillCraft kennt keine Änderungsmeldungen, oder die Adresse ist falsch."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "There is no BillCraft server at the configured address."
+msgstr "Unter der eingestellten Adresse gibt es keinen BillCraft-Server."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Sending…"
+msgstr "Wird gesendet…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Waiting for BillCraft"
+msgstr "Wartet auf BillCraft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "In BillCraft"
+msgstr "In BillCraft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Already in BillCraft"
+msgstr "Schon in BillCraft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Not sent"
+msgstr "Nicht gesendet"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Loading…"
+msgstr "Wird geladen…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Connected to BillCraft"
+msgstr "Mit BillCraft verbunden"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft is not connected right now"
+msgstr "BillCraft ist gerade nicht verbunden"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft has not connected yet"
+msgstr "BillCraft hat sich noch nicht verbunden"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Company"
+msgstr "Unternehmen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Try again"
+msgstr "Erneut versuchen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#. odoo-python
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "Open BillCraft"
+msgstr "BillCraft öffnen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "An administrator can turn on the plugin for %s in BillCraft, under Settings, Plugins."
+msgstr "Ein Administrator kann das Plugin für %s in BillCraft unter „Settings“, „Plugins“ einschalten."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Last contact: %s"
+msgstr "Letzter Kontakt: %s"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft did not get the last change notification. %s"
+msgstr "BillCraft hat die letzte Änderungsmeldung nicht erhalten. %s"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Without a name"
+msgstr "Ohne Namen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Due %s"
+msgstr "Fällig am %s"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Open in BillCraft"
+msgstr "In BillCraft öffnen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Show fewer"
+msgstr "Weniger anzeigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Show %s more"
+msgstr "%s weitere anzeigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s more are only in BillCraft."
+msgstr "%s weitere gibt es nur in BillCraft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "This BillCraft does not send its open work. Update BillCraft and its plugin for %s."
+msgstr "Dieses BillCraft sendet seine offenen Aufgaben nicht. Aktualisieren Sie BillCraft und sein Plugin für %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "What is open in BillCraft appears here after it has connected."
+msgstr "Was in BillCraft offen ist, erscheint hier, sobald es sich verbunden hat."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft does not share its open work. An administrator can turn on “Show open work in the ERP” on the page of the plugin for %s in BillCraft."
+msgstr "BillCraft teilt seine offenen Aufgaben nicht. Ein Administrator kann in BillCraft auf der Seite des Plugins für %s „Show open work in the ERP“ einschalten."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You can only see some supplier invoices, so the open work of BillCraft is not shown to you."
+msgstr "Sie dürfen nur manche Eingangsrechnungen sehen. Deshalb werden Ihnen die offenen Aufgaben von BillCraft nicht angezeigt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Open work in BillCraft"
+msgstr "Offene Aufgaben in BillCraft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "This is the open work from %s. It can have changed."
+msgstr "Das sind die offenen Aufgaben vom %s. Sie können sich geändert haben."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Upload supplier invoices"
+msgstr "Eingangsrechnungen hochladen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You need the right to create supplier invoices to upload files."
+msgstr "Zum Hochladen brauchen Sie das Recht, Eingangsrechnungen anzulegen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft does not accept uploads for this company yet. An administrator can allow them on the page of the plugin for %s in BillCraft."
+msgstr "BillCraft nimmt für dieses Unternehmen noch keine Dateien an. Ein Administrator kann das in BillCraft auf der Seite des Plugins für %s erlauben."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Choose PDFs"
+msgstr "PDFs auswählen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "or drop them here. Up to 20 MiB each."
+msgstr "oder hierher ziehen. Je Datei bis zu 20 MiB."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Files wait in %s until BillCraft is connected again."
+msgstr "Dateien warten in %s, bis BillCraft wieder verbunden ist."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Recent uploads"
+msgstr "Zuletzt hochgeladen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Dismiss"
+msgstr "Ausblenden"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Invoice number"
+msgstr "Rechnungsnummer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Payment reference"
+msgstr "Zahlungsreferenz"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "IBAN"
+msgstr "IBAN"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Supplier"
+msgstr "Lieferant"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Same amount"
+msgstr "Gleicher Betrag"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Bank bookings to match"
+msgstr "Bankbuchungen zum Abgleichen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "No outgoing booking is open."
+msgstr "Keine ausgehende Buchung ist offen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "There are very many open invoices. Only the ones due last are suggested."
+msgstr "Es gibt sehr viele offene Rechnungen. Nur die mit der spätesten Fälligkeit werden vorgeschlagen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Show older bookings"
+msgstr "Ältere Buchungen anzeigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Payment exists"
+msgstr "Zahlung vorhanden"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Suggestion"
+msgstr "Vorschlag"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Please choose"
+msgstr "Bitte auswählen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "No open invoice fits"
+msgstr "Keine offene Rechnung passt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s open"
+msgstr "%s offen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s has the same amount and no bank booking yet. If it is this payment, match both in %e."
+msgstr "%s hat den gleichen Betrag und noch keine Bankbuchung. Wenn es diese Zahlung ist, gleichen Sie beide in %e ab."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Show invoices"
+msgstr "Rechnungen anzeigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Hide invoices"
+msgstr "Rechnungen ausblenden"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Invoices that the booking may pay"
+msgstr "Rechnungen, die zur Buchung passen können"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Fits: %s"
+msgstr "Passt: %s"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "On hold in %s"
+msgstr "In %s zurückgestellt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Another currency. Match it in %s."
+msgstr "Andere Währung. Gleichen Sie sie in %s ab."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s more invoices may fit. Match this booking in %e if it is one of them."
+msgstr "%s weitere Rechnungen können passen. Wenn es eine davon ist, gleichen Sie diese Buchung in %e ab."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You need more accounting rights to match bookings."
+msgstr "Zum Abgleichen von Buchungen brauchen Sie mehr Rechte in der Buchhaltung."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Match in %s"
+msgstr "In %s abgleichen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Check amounts"
+msgstr "Beträge prüfen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Confirm the match"
+msgstr "Abgleich bestätigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s goes to:"
+msgstr "%s geht an:"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Paid in full"
+msgstr "Vollständig bezahlt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s stays open"
+msgstr "%s bleibt offen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s of the booking stays open."
+msgstr "%s der Buchung bleibt offen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Matching…"
+msgstr "Wird abgeglichen…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Match"
+msgstr "Abgleichen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Back"
+msgstr "Zurück"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Matched on this page"
+msgstr "Auf dieser Seite abgeglichen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Undo"
+msgstr "Rückgängig machen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Undo this match?"
+msgstr "Diesen Abgleich rückgängig machen?"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Undoing…"
+msgstr "Wird rückgängig gemacht…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Undo match"
+msgstr "Abgleich rückgängig machen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Keep match"
+msgstr "Abgleich behalten"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The connection to %s was interrupted."
+msgstr "Die Verbindung zu %s wurde unterbrochen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s was matched."
+msgstr "%s wurde abgeglichen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The match with %s was undone."
+msgstr "Der Abgleich mit %s wurde rückgängig gemacht."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The credit note names invoice %s, but this supplier has no posted invoice with this number."
+msgstr "Die Gutschrift nennt die Rechnung %s, aber dieser Lieferant hat keine gebuchte Rechnung mit dieser Nummer."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Several invoices of this supplier have the number %s. Please choose."
+msgstr "Mehrere Rechnungen dieses Lieferanten haben die Nummer %s. Bitte wählen Sie aus."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The credit note names invoice %s, but nothing of it is open."
+msgstr "Die Gutschrift nennt die Rechnung %s, aber davon ist nichts mehr offen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The credit note names invoice %s, but it is not in this list."
+msgstr "Die Gutschrift nennt die Rechnung %s, aber sie steht nicht in dieser Liste."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The credit note names invoice %s, but it cannot be assigned here."
+msgstr "Die Gutschrift nennt die Rechnung %s, aber sie kann ihr hier nicht zugeordnet werden."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "A payment waits for its bank booking"
+msgstr "Eine Zahlung wartet auf ihre Bankbuchung"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Another currency. Assign it in %s."
+msgstr "Andere Währung. Ordnen Sie sie in %s zu."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Another payable account. Assign it in %s."
+msgstr "Anderes Verbindlichkeitskonto. Ordnen Sie sie in %s zu."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Credit notes to assign"
+msgstr "Gutschriften zum Zuordnen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "No supplier credit note is open."
+msgstr "Keine Lieferantengutschrift ist offen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "There are very many open invoices. Only the ones due first are shown."
+msgstr "Es gibt sehr viele offene Rechnungen. Nur die mit der frühesten Fälligkeit werden angezeigt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Show older credit notes"
+msgstr "Ältere Gutschriften anzeigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Draft"
+msgstr "Entwurf"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Refund?"
+msgstr "Rückzahlung?"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "No open invoice"
+msgstr "Keine offene Rechnung"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "for invoice %s"
+msgstr "zur Rechnung %s"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "As soon as somebody posts it in %e, it reduces invoice %s."
+msgstr "Sobald jemand sie in %e bucht, verringert sie die Rechnung %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "It can be assigned after somebody has posted it in %s."
+msgstr "Sie kann zugeordnet werden, nachdem jemand sie in %s gebucht hat."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "This may be the refund of the supplier:"
+msgstr "Das könnte die Rückzahlung des Lieferanten sein:"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "If it is, do not assign the credit note. Match both in %s."
+msgstr "Wenn ja, ordnen Sie die Gutschrift nicht zu. Gleichen Sie beide in %s ab."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s refunds this credit note and waits for its bank booking. Do not assign it then."
+msgstr "%s zahlt diese Gutschrift zurück und wartet auf die Bankbuchung. Ordnen Sie die Gutschrift dann nicht zu."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Invoices that the credit note may belong to"
+msgstr "Rechnungen, zu denen die Gutschrift gehören kann"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Named on the credit note"
+msgstr "Auf der Gutschrift genannt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Assign"
+msgstr "Zuordnen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Amount for invoice %s"
+msgstr "Betrag für Rechnung %s"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "This supplier has no open invoice in %s."
+msgstr "Dieser Lieferant hat in %s keine offene Rechnung."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s more invoices are open. Assign the credit note in %e if it belongs to one of them."
+msgstr "%s weitere Rechnungen sind offen. Wenn die Gutschrift zu einer davon gehört, ordnen Sie sie in %e zu."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "If the supplier pays the money back to the bank, leave the credit note open and match the bank booking in %s."
+msgstr "Wenn der Lieferant das Geld auf die Bank zurückzahlt, lassen Sie die Gutschrift offen und gleichen Sie die Bankbuchung in %s ab."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You need more accounting rights to assign credit notes."
+msgstr "Zum Zuordnen von Gutschriften brauchen Sie mehr Rechte in der Buchhaltung."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Confirm the assignment"
+msgstr "Zuordnung bestätigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s of this credit note goes to:"
+msgstr "%s dieser Gutschrift geht an:"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Settled in full"
+msgstr "Vollständig ausgeglichen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s of the credit note stays open."
+msgstr "%s der Gutschrift bleibt offen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Assigning…"
+msgstr "Wird zugeordnet…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Assigned credit notes"
+msgstr "Zugeordnete Gutschriften"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Credit note"
+msgstr "Gutschrift"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Invoice"
+msgstr "Rechnung"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s assigned it when somebody posted the credit note. To undo this, cancel the credit note there."
+msgstr "%s hat sie beim Buchen der Gutschrift zugeordnet. Um das rückgängig zu machen, stornieren Sie die Gutschrift dort."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Undo this assignment?"
+msgstr "Diese Zuordnung rückgängig machen?"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Undo assignment"
+msgstr "Zuordnung rückgängig machen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Keep assignment"
+msgstr "Zuordnung behalten"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Show older assignments"
+msgstr "Ältere Zuordnungen anzeigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Enter an amount for each chosen invoice."
+msgstr "Geben Sie für jede ausgewählte Rechnung einen Betrag ein."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s was assigned."
+msgstr "%s wurde zugeordnet."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The assignment of %s was undone."
+msgstr "Die Zuordnung von %s wurde rückgängig gemacht."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Same invoice number and supplier"
+msgstr "Gleiche Rechnungsnummer und gleicher Lieferant"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Names this BillCraft document"
+msgstr "Nennt dieses BillCraft-Dokument"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft does not know which supplier in %s this is. Choose it in BillCraft, on the page of the plugin."
+msgstr "BillCraft weiß nicht, welcher Lieferant in %s das ist. Wählen Sie ihn in BillCraft auf der Seite des Plugins aus."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The invoice in BillCraft lacks something, for example a date or a required tag. So BillCraft has not looked for it."
+msgstr "Der Rechnung in BillCraft fehlt etwas, zum Beispiel ein Datum oder ein Pflicht-Schlagwort. Deshalb hat BillCraft nicht nach ihr gesucht."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft could not search %s for this invoice. Check again later."
+msgstr "BillCraft konnte %s nicht nach dieser Rechnung durchsuchen. Prüfen Sie später erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The invoice in BillCraft has changed."
+msgstr "Die Rechnung in BillCraft hat sich geändert."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The invoice in %s has changed."
+msgstr "Die Rechnung in %s hat sich geändert."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The invoice in BillCraft already belongs to another one in %s."
+msgstr "Die Rechnung in BillCraft gehört schon zu einer anderen in %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The invoice in %s already belongs to another one in BillCraft."
+msgstr "Die Rechnung in %s gehört schon zu einer anderen in BillCraft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft did not find the invoice in %s."
+msgstr "BillCraft hat die Rechnung in %s nicht gefunden."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The invoice in %s was cancelled."
+msgstr "Die Rechnung in %s wurde storniert."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "One is an invoice, and the other is a credit note."
+msgstr "Das eine ist eine Rechnung, das andere eine Gutschrift."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The invoice is no longer accepted in BillCraft."
+msgstr "Die Rechnung ist in BillCraft nicht mehr angenommen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft is transferring this invoice right now."
+msgstr "BillCraft überträgt diese Rechnung gerade."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft no longer allows links from %s."
+msgstr "BillCraft erlaubt keine Verknüpfungen aus %s mehr."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Whoever asked for it may no longer change this invoice."
+msgstr "Wer das veranlasst hat, darf diese Rechnung nicht mehr ändern."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "This version of BillCraft cannot link invoices from %s."
+msgstr "Diese Version von BillCraft kann keine Rechnungen aus %s verknüpfen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft could not link the invoice. Try again later."
+msgstr "BillCraft konnte die Rechnung nicht verknüpfen. Versuchen Sie es später erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "This version of BillCraft does not fit to this page. Update both."
+msgstr "Diese Version von BillCraft passt nicht zu dieser Seite. Aktualisieren Sie beide."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft could not search %s for its invoices. Check again later."
+msgstr "BillCraft konnte %s nicht nach seinen Rechnungen durchsuchen. Prüfen Sie später erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Without a number"
+msgstr "Ohne Nummer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Invoices to link"
+msgstr "Rechnungen zum Verknüpfen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Checking…"
+msgstr "Wird geprüft…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Check again"
+msgstr "Erneut prüfen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Here you can link invoices that BillCraft and %s both have. An administrator can turn on “Let people link invoices in the ERP” on the page of the plugin in BillCraft."
+msgstr "Hier können Sie Rechnungen verknüpfen, die es in BillCraft und in %s gibt. Ein Administrator kann in BillCraft auf der Seite des Plugins „Let people link invoices in the ERP“ einschalten."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You can only see some supplier invoices, so the invoices of BillCraft are not shown to you."
+msgstr "Sie dürfen nur manche Eingangsrechnungen sehen. Deshalb werden Ihnen die Rechnungen von BillCraft nicht angezeigt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft is not connected right now. This list can have changed."
+msgstr "BillCraft ist gerade nicht verbunden. Diese Liste kann sich geändert haben."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft has these invoices, but does not know them in %s."
+msgstr "BillCraft hat diese Rechnungen, kennt sie aber nicht in %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Checked %s."
+msgstr "Geprüft am %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The first %s are left out."
+msgstr "Die ersten %s sind ausgelassen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "All invoices of this part are linked."
+msgstr "Alle Rechnungen dieses Abschnitts sind verknüpft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "No invoice is without a link."
+msgstr "Alle Rechnungen sind verknüpft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Check the next invoices"
+msgstr "Nächste Rechnungen prüfen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Back to the first ones"
+msgstr "Zurück zu den ersten"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Linked on this page"
+msgstr "Auf dieser Seite verknüpft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Linked"
+msgstr "Verknüpft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Not linked"
+msgstr "Nicht verknüpft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s possible matches"
+msgstr "%s mögliche Treffer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Possible match"
+msgstr "Möglicher Treffer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Not checked"
+msgstr "Nicht geprüft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "No free match"
+msgstr "Kein freier Treffer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "No match"
+msgstr "Kein Treffer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Compare"
+msgstr "Vergleichen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Details"
+msgstr "Details"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Close"
+msgstr "Schließen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Possible matches"
+msgstr "Mögliche Treffer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s more invoices may fit, but you cannot see them. Ask somebody with more rights."
+msgstr "%s weitere Rechnungen können passen, aber Sie dürfen sie nicht sehen. Fragen Sie jemanden mit mehr Rechten."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s has no invoice with this number from this supplier."
+msgstr "%s hat von diesem Lieferanten keine Rechnung mit dieser Nummer."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Open the invoice in BillCraft to create a draft"
+msgstr "Rechnung in BillCraft öffnen, um einen Entwurf anzulegen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Invoice date"
+msgstr "Rechnungsdatum"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Due date"
+msgstr "Fälligkeitsdatum"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Total"
+msgstr "Gesamtbetrag"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Type"
+msgstr "Art"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Posted"
+msgstr "Gebucht"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Different"
+msgstr "Unterschiedlich"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "This invoice already belongs to another one in BillCraft."
+msgstr "Diese Rechnung gehört schon zu einer anderen in BillCraft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You need the right to change supplier invoices to link them."
+msgstr "Zum Verknüpfen brauchen Sie das Recht, Eingangsrechnungen zu ändern."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "An invoice and a credit note cannot be linked."
+msgstr "Eine Rechnung und eine Gutschrift können nicht verknüpft werden."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Confirm the link"
+msgstr "Verknüpfung bestätigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft then follows this invoice and creates no draft for it. Nothing changes in %s. The link cannot be undone."
+msgstr "BillCraft verfolgt dann diese Rechnung und legt keinen Entwurf dafür an. In %s ändert sich nichts. Die Verknüpfung kann nicht rückgängig gemacht werden."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Linking…"
+msgstr "Wird verknüpft…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Link these invoices"
+msgstr "Diese Rechnungen verknüpfen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Link"
+msgstr "Verknüpfen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Invoices without a PDF in BillCraft"
+msgstr "Rechnungen ohne PDF in BillCraft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft has no link to these invoices of %s. If it does not have the PDF yet, upload it here and accept it in BillCraft. The invoice then appears above to link it."
+msgstr "BillCraft hat keine Verknüpfung zu diesen Rechnungen aus %s. Wenn ihm das PDF noch fehlt, laden Sie es hier hoch und nehmen Sie es in BillCraft an. Die Rechnung erscheint dann oben zum Verknüpfen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Upload PDF"
+msgstr "PDF hochladen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s more are not shown."
+msgstr "%s weitere werden nicht angezeigt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The invoice in BillCraft has changed. Compare it again."
+msgstr "Die Rechnung in BillCraft hat sich geändert. Vergleichen Sie sie erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Something has changed in the meantime. These are the present values. Compare them again."
+msgstr "Inzwischen hat sich etwas geändert. Das sind die aktuellen Werte. Vergleichen Sie sie erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s was linked."
+msgstr "%s wurde verknüpft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s was not linked."
+msgstr "%s wurde nicht verknüpft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft links the invoices now."
+msgstr "BillCraft verknüpft die Rechnungen jetzt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Name"
+msgstr "Name"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Address"
+msgstr "Adresse"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "VAT ID"
+msgstr "UID-Nummer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Tax ID"
+msgstr "Steuernummer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Email"
+msgstr "E-Mail"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Website"
+msgstr "Website"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Bank account"
+msgstr "Bankkonto"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Problem"
+msgstr "Problem"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Not started"
+msgstr "Nicht gestartet"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Linked twice"
+msgstr "Doppelt verknüpft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Not found"
+msgstr "Nicht gefunden"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Disabled"
+msgstr "Deaktiviert"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Nothing has changed yet. This is what happens after the start. BillCraft and %s then keep the supplier the same."
+msgstr "Noch hat sich nichts geändert. Das passiert nach dem Start. BillCraft und %s halten den Lieferanten dann auf dem gleichen Stand."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Both sides are the same. After the start, BillCraft and %s keep them the same."
+msgstr "Beide Seiten sind gleich. Nach dem Start halten BillCraft und %s sie auf dem gleichen Stand."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Several vendors in BillCraft are linked to this supplier. Merge them in BillCraft, or link them with other suppliers."
+msgstr "Mehrere Lieferanten in BillCraft sind mit diesem Lieferanten verknüpft. Führen Sie sie in BillCraft zusammen, oder verknüpfen Sie sie mit anderen Lieferanten."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft no longer finds this supplier in %s. Link another one in BillCraft."
+msgstr "BillCraft findet diesen Lieferanten in %s nicht mehr. Verknüpfen Sie in BillCraft einen anderen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The supplier is disabled in %s, so nothing is synced."
+msgstr "Der Lieferant ist in %s deaktiviert. Deshalb wird nichts abgeglichen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft did not find the supplier in %s."
+msgstr "BillCraft hat den Lieferanten in %s nicht gefunden."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The BillCraft account may not change suppliers in %s. An administrator can give it the right. You can also save the values here."
+msgstr "Das BillCraft-Konto darf in %s keine Lieferanten ändern. Ein Administrator kann ihm das Recht geben. Sie können die Werte auch hier speichern."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s did not accept the values of BillCraft. Correct them on one side."
+msgstr "%s hat die Werte von BillCraft nicht angenommen. Korrigieren Sie sie auf einer Seite."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft could not save the values in %s. It tries again later."
+msgstr "BillCraft konnte die Werte in %s nicht speichern. Es versucht es später erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Something has changed in the meantime. Look at the present values."
+msgstr "Inzwischen hat sich etwas geändert. Sehen Sie sich die aktuellen Werte an."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft did not find the supplier any more."
+msgstr "BillCraft hat den Lieferanten nicht mehr gefunden."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The vendor in BillCraft is already linked to another supplier."
+msgstr "Der Lieferant in BillCraft ist schon mit einem anderen Lieferanten verknüpft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The supplier is already linked to another vendor in BillCraft."
+msgstr "Der Lieferant ist schon mit einem anderen Lieferanten in BillCraft verknüpft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft already has a vendor with this name. Link the two instead."
+msgstr "BillCraft hat schon einen Lieferanten mit diesem Namen. Verknüpfen Sie stattdessen die beiden."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The person who asked for it no longer has the right."
+msgstr "Die Person, die das veranlasst hat, hat das Recht nicht mehr."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The vendor sync is off in BillCraft."
+msgstr "Der Lieferantenabgleich ist in BillCraft ausgeschaltet."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft could not do it. Try again later."
+msgstr "BillCraft konnte das nicht ausführen. Versuchen Sie es später erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft could not compare the suppliers. Check again later."
+msgstr "BillCraft konnte die Lieferanten nicht vergleichen. Prüfen Sie später erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Same VAT ID"
+msgstr "Gleiche UID-Nummer"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Same IBAN"
+msgstr "Gleiche IBAN"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Chosen here before"
+msgstr "Hier schon einmal ausgewählt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Suppliers to compare"
+msgstr "Lieferanten zum Vergleichen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft and %s can keep the details of suppliers the same. An administrator can turn on “Sync vendors with the ERP” on the page of the plugin in BillCraft."
+msgstr "BillCraft und %s können die Daten der Lieferanten auf dem gleichen Stand halten. Ein Administrator kann in BillCraft auf der Seite des Plugins „Sync vendors with the ERP“ einschalten."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You need the right to change all suppliers to see what is different in BillCraft."
+msgstr "Um Unterschiede zu BillCraft zu sehen, brauchen Sie das Recht, alle Lieferanten zu ändern."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "These suppliers are linked with BillCraft and need a person."
+msgstr "Diese Lieferanten sind mit BillCraft verknüpft, und jemand muss sich um sie kümmern."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "All linked suppliers are the same in BillCraft."
+msgstr "Alle verknüpften Lieferanten sind in BillCraft gleich."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft compares the suppliers now."
+msgstr "BillCraft vergleicht die Lieferanten jetzt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft has not compared the suppliers yet."
+msgstr "BillCraft hat die Lieferanten noch nicht verglichen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s suppliers are the same on both sides."
+msgstr "%s Lieferanten sind auf beiden Seiten gleich."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Start their sync"
+msgstr "Abgleich dieser Lieferanten starten"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Asked for on this page"
+msgstr "Auf dieser Seite veranlasst"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Next suppliers"
+msgstr "Nächste Lieferanten"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Start the sync"
+msgstr "Abgleich starten"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Keep the value of %s"
+msgstr "Wert von %s behalten"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Create in BillCraft"
+msgstr "In BillCraft anlegen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Done"
+msgstr "Erledigt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Not done"
+msgstr "Nicht erledigt"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s in BillCraft"
+msgstr "%s in BillCraft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Last changed by %s"
+msgstr "Zuletzt geändert von %s"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Starting…"
+msgstr "Wird gestartet…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft starts the sync now."
+msgstr "BillCraft startet den Abgleich jetzt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Changed in %s. BillCraft compares it again."
+msgstr "In %s geändert. BillCraft vergleicht es erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Another vendor in BillCraft already has this name. Merge the two there, or rename one."
+msgstr "Ein anderer Lieferant in BillCraft hat schon diesen Namen. Führen Sie die beiden dort zusammen, oder benennen Sie einen um."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Different on both sides. After the start, a person chooses."
+msgstr "Auf beiden Seiten verschieden. Nach dem Start muss jemand auswählen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Different on both sides. Please choose."
+msgstr "Auf beiden Seiten verschieden. Bitte wählen Sie aus."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Goes to BillCraft after a person confirms it there."
+msgstr "Geht an BillCraft, nachdem es dort jemand bestätigt hat."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Goes to BillCraft."
+msgstr "Geht an BillCraft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Goes to %s after a person confirms it here."
+msgstr "Geht an %s, nachdem es hier jemand bestätigt hat."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "A person has to enter it in %s."
+msgstr "Jemand muss es in %s eintragen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Goes to %s."
+msgstr "Geht an %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s was saved."
+msgstr "Gespeichert: %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Confirm the bank account"
+msgstr "Bankkonto bestätigen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Payments then go to %s."
+msgstr "Zahlungen gehen dann an %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Until now it was %s."
+msgstr "Bisher war es %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Ask the supplier first, with a phone number that you already know. Changed bank details are a common fraud."
+msgstr "Fragen Sie zuerst beim Lieferanten nach, über eine Telefonnummer, die Sie schon kennen. Geänderte Bankdaten sind eine häufige Betrugsmasche."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Saving…"
+msgstr "Wird gespeichert…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Save this bank account"
+msgstr "Dieses Bankkonto speichern"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Check the bank account"
+msgstr "Bankkonto prüfen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Use the value of BillCraft"
+msgstr "Wert von BillCraft verwenden"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft takes the value of %s now."
+msgstr "BillCraft übernimmt jetzt den Wert von %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Enter it on the supplier in %s."
+msgstr "Tragen Sie es beim Lieferanten in %s ein."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You need the right to change bank accounts to save it."
+msgstr "Zum Speichern brauchen Sie das Recht, Bankkonten zu ändern."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You can check it when BillCraft is connected again."
+msgstr "Sie können es prüfen, sobald BillCraft wieder verbunden ist."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Suppliers only in BillCraft"
+msgstr "Lieferanten nur in BillCraft"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Link them with a supplier of %s, or create them. BillCraft then compares both."
+msgstr "Verknüpfen Sie sie mit einem Lieferanten aus %s, oder legen Sie sie an. BillCraft vergleicht dann beide."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Suppliers only in %s"
+msgstr "Lieferanten nur in %s"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Create a vendor in BillCraft only if you get invoices from this supplier."
+msgstr "Legen Sie nur dann einen Lieferanten in BillCraft an, wenn Sie von ihm Rechnungen bekommen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft links the supplier now."
+msgstr "BillCraft verknüpft den Lieferanten jetzt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Link or create"
+msgstr "Verknüpfen oder anlegen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Choose…"
+msgstr "Auswählen…"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Only %s suppliers are listed here, the newest first. Link older ones in BillCraft."
+msgstr "Hier stehen nur %s Lieferanten, die neuesten zuerst. Verknüpfen Sie ältere in BillCraft."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Supplier in %s"
+msgstr "Lieferant in %s"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Create in %s"
+msgstr "In %s anlegen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You need the right to create suppliers to add it to %s."
+msgstr "Um ihn in %s anzulegen, brauchen Sie das Recht, Lieferanten anzulegen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "BillCraft creates the vendor now."
+msgstr "BillCraft legt den Lieferanten jetzt an."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Its bank account then waits for a confirmation in BillCraft."
+msgstr "Sein Bankkonto wartet dann in BillCraft auf eine Bestätigung."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s: BillCraft has done it."
+msgstr "%s: BillCraft hat es erledigt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Something has changed in the meantime. These are the present values."
+msgstr "Inzwischen hat sich etwas geändert. Das sind die aktuellen Werte."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Something has changed in the meantime. BillCraft compares the supplier again."
+msgstr "Inzwischen hat sich etwas geändert. BillCraft vergleicht den Lieferanten erneut."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "%s was created."
+msgstr "%s wurde angelegt."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "After the start of the sync, its bank account waits here for a confirmation."
+msgstr "Nach dem Start des Abgleichs wartet sein Bankkonto hier auf eine Bestätigung."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Enter these details yourself: %s."
+msgstr "Tragen Sie diese Angaben selbst ein: %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "You cannot use any company."
+msgstr "Sie dürfen kein Unternehmen verwenden."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#. odoo-python
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+#: code:addons/billcraft_connector/controllers/page.py:0
+msgid "The file is larger than 20 MiB."
+msgstr "Die Datei ist größer als 20 MiB."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The connection was interrupted. Look at the recent uploads before you try again."
+msgstr "Die Verbindung wurde unterbrochen. Sehen Sie unter „Zuletzt hochgeladen“ nach, bevor Sie es erneut versuchen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/page.js:0
+msgid "Odoo reconciles the credit note with these bills."
+msgstr "Odoo gleicht die Gutschrift mit diesen Rechnungen ab."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/page.js:0
+msgid "Odoo removes everything that this credit note settles of this bill. Both are open again."
+msgstr "Odoo entfernt alles, was diese Gutschrift von dieser Rechnung ausgleicht. Beide sind dann wieder offen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/page.js:0
+msgid "Odoo reconciles the booking of %s with these bills."
+msgstr "Odoo gleicht die Buchung vom %s mit diesen Rechnungen ab."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/page.js:0
+msgid "Odoo undoes all matches of this booking. The booking and the bills are open again."
+msgstr "Odoo macht alle Abgleiche dieser Buchung rückgängig. Die Buchung und die Rechnungen sind dann wieder offen."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/page.js:0
+msgid "The file is too large for Odoo or its web server."
+msgstr "Die Datei ist zu groß für Odoo oder seinen Webserver."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/controllers/page.py:0
+msgid "The upload is no longer there."
+msgstr "Den Upload gibt es nicht mehr."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/controllers/page.py:0
+msgid "Only PDF files are possible."
+msgstr "Nur PDF-Dateien sind möglich."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/account_journal.py:0
+msgid "BillCraft Uploads"
+msgstr "BillCraft-Uploads"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/account_move.py:0
+msgid "The BillCraft service account can only write draft bills."
+msgstr "Das Dienstkonto von BillCraft kann nur Rechnungsentwürfe schreiben."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/account_move.py:0
+msgid "The BillCraft service account cannot read a matching bill."
+msgstr "Das Dienstkonto von BillCraft kann eine passende Rechnung nicht lesen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/account_move.py:0
+msgid "The BillCraft service account cannot move lines to another bill."
+msgstr "Das Dienstkonto von BillCraft kann keine Zeilen in eine andere Rechnung verschieben."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/account_move.py:0
+msgid "The service period ends before it starts."
+msgstr "Der Leistungszeitraum endet, bevor er beginnt."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/account_move.py:0
+#, python-format
+msgid "Subtotal: %s"
+msgstr "Zwischensumme: %s"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/account_move.py:0
+#, python-format
+msgid "Tax: rate %(rate)s, taxable %(taxable)s, tax %(amount)s"
+msgstr "Steuer: Satz %(rate)s, Bemessungsgrundlage %(taxable)s, Steuer %(amount)s"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "The bank booking is no longer there."
+msgstr "Die Bankbuchung gibt es nicht mehr."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "The bank booking is already matched."
+msgstr "Die Bankbuchung ist schon abgeglichen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "Choose the bills that the booking pays."
+msgstr "Wählen Sie die Rechnungen aus, die mit der Buchung bezahlt werden."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "The bill is no longer there."
+msgstr "Die Rechnung gibt es nicht mehr."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "The booking and the bill have different currencies. Match them in Odoo."
+msgstr "Die Buchung und die Rechnung haben verschiedene Währungen. Gleichen Sie sie in Odoo ab."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "One booking can only pay bills of the same vendor."
+msgstr "Mit einer Buchung können nur Rechnungen desselben Lieferanten bezahlt werden."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "The booking is too small to pay all of these bills."
+msgstr "Der Betrag der Buchung reicht nicht für alle diese Rechnungen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "You need accounting rights to match bank bookings."
+msgstr "Zum Abgleichen von Bankbuchungen brauchen Sie Rechte in der Buchhaltung."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "The booking or a bill has changed. Check the amounts again."
+msgstr "Die Buchung oder eine Rechnung hat sich geändert. Prüfen Sie die Beträge erneut."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "The match is no longer there."
+msgstr "Den Abgleich gibt es nicht mehr."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+#, python-format
+msgid "Bill %s is no longer open."
+msgstr "Die Rechnung %s ist nicht mehr offen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "Somebody else is changing the same booking or bill. Try again."
+msgstr "Jemand anderes ändert gerade dieselbe Buchung oder Rechnung. Versuchen Sie es erneut."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "The bill has several payable accounts. Match it in Odoo."
+msgstr "Die Rechnung hat mehrere Verbindlichkeitskonten. Gleichen Sie sie in Odoo ab."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_bank_matching.py:0
+msgid "Odoo could not match the booking with the bill."
+msgstr "Odoo konnte die Buchung nicht mit der Rechnung abgleichen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_connection.py:0
+msgid "Connected"
+msgstr "Verbunden"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_connection.py:0
+msgid "BillCraft has not connected yet. Turn on the Odoo plugin in BillCraft."
+msgstr "BillCraft hat sich noch nicht verbunden. Schalten Sie das Odoo-Plugin in BillCraft ein."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_connection.py:0
+#, python-format
+msgid "Not connected. BillCraft last asked for changes at %s."
+msgstr "Nicht verbunden. BillCraft hat zuletzt am %s nach Änderungen gefragt."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_connection.py:0
+msgid "Connected, but BillCraft does not accept uploads. An administrator can allow them on the page of the Odoo plugin in BillCraft."
+msgstr "Verbunden, aber BillCraft nimmt keine Dateien an. Ein Administrator kann das in BillCraft auf der Seite des Odoo-Plugins erlauben."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "The credit note is no longer open."
+msgstr "Die Gutschrift ist nicht mehr offen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "The amounts are larger than the open amount of the credit note."
+msgstr "Die Beträge sind größer als der offene Betrag der Gutschrift."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "You need accounting rights to assign credit notes."
+msgstr "Zum Zuordnen von Gutschriften brauchen Sie Rechte in der Buchhaltung."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "The credit note or a bill has changed. Check the amounts again."
+msgstr "Die Gutschrift oder eine Rechnung hat sich geändert. Prüfen Sie die Beträge erneut."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "You need accounting rights to undo an assignment."
+msgstr "Um eine Zuordnung rückgängig zu machen, brauchen Sie Rechte in der Buchhaltung."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "The assignment is no longer there."
+msgstr "Die Zuordnung gibt es nicht mehr."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "The credit note is no longer there."
+msgstr "Die Gutschrift gibt es nicht mehr."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "Choose bills, and enter an amount for each of them."
+msgstr "Wählen Sie Rechnungen aus, und geben Sie für jede einen Betrag ein."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+#, python-format
+msgid "Bill %s belongs to another vendor."
+msgstr "Die Rechnung %s gehört zu einem anderen Lieferanten."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+#, python-format
+msgid "A payment of bill %s waits for its bank booking."
+msgstr "Eine Zahlung der Rechnung %s wartet auf ihre Bankbuchung."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+#, python-format
+msgid "Bill %s has another currency or payable account. Assign the credit note in Odoo."
+msgstr "Die Rechnung %s hat eine andere Währung oder ein anderes Verbindlichkeitskonto. Ordnen Sie die Gutschrift in Odoo zu."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+#, python-format
+msgid "Bill %s has a smaller open amount."
+msgstr "Die Rechnung %s hat einen kleineren offenen Betrag."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "Somebody else is changing the same credit note or bill. Try again."
+msgstr "Jemand anderes ändert gerade dieselbe Gutschrift oder Rechnung. Versuchen Sie es erneut."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_credit_note.py:0
+msgid "Odoo could not assign the credit note."
+msgstr "Odoo konnte die Gutschrift nicht zuordnen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_link.py:0
+#, python-format
+msgid "Draft %s"
+msgstr "Entwurf %s"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_link.py:0
+msgid "BillCraft does not allow links from Odoo. An administrator can allow them on the page of the Odoo plugin in BillCraft."
+msgstr "BillCraft erlaubt keine Verknüpfungen aus Odoo. Ein Administrator kann sie in BillCraft auf der Seite des Odoo-Plugins erlauben."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_link.py:0
+msgid "Somebody else is already linking this bill."
+msgstr "Jemand anderes verknüpft diese Rechnung gerade."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_page.py:0
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "You cannot use this company."
+msgstr "Sie dürfen dieses Unternehmen nicht verwenden."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "Works"
+msgstr "Funktioniert"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+#, python-format
+msgid "Vendor bills of %s go through BillCraft. Upload the PDF there, and the draft appears here after the review."
+msgstr "Lieferantenrechnungen von %s laufen über BillCraft. Laden Sie das PDF dort hoch. Der Entwurf erscheint hier nach der Prüfung."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "There is no BillCraft server at this address."
+msgstr "Unter dieser Adresse gibt es keinen BillCraft-Server."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "Enter the address of BillCraft and a credential."
+msgstr "Geben Sie die Adresse von BillCraft und einen Zugangsschlüssel ein."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+#, python-format
+msgid "Uploads: %(upload)s Change notifications: %(notify)s"
+msgstr "Hochladen: %(upload)s Änderungsmeldungen: %(notify)s"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+#, python-format
+msgid "Vendor bills of %s go through BillCraft. Use the Upload button for the PDF, and the draft appears here after the review."
+msgstr "Lieferantenrechnungen von %s laufen über BillCraft. Laden Sie das PDF mit der Schaltfläche „Hochladen“ hoch. Der Entwurf erscheint hier nach der Prüfung."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "The BillCraft address must start with https://, and the credential must be the one from BillCraft."
+msgstr "Die Adresse von BillCraft muss mit https:// beginnen, und der Zugangsschlüssel muss der aus BillCraft sein."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_routing.py:0
+msgid "BillCraft is not ready. Try again later."
+msgstr "BillCraft ist nicht bereit. Versuchen Sie es später erneut."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "The file will be sent in a few minutes."
+msgstr "Die Datei wird in ein paar Minuten gesendet."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "The file is in the BillCraft inbox. The draft appears here after the review."
+msgstr "Die Datei ist im Posteingang von BillCraft. Der Entwurf erscheint hier nach der Prüfung."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft fetches the file now."
+msgstr "BillCraft holt die Datei jetzt ab."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft already has this file. If you cannot find it, also look at the ignored and deleted invoices."
+msgstr "BillCraft hat diese Datei schon. Wenn Sie sie nicht finden, sehen Sie auch bei den ignorierten und gelöschten Rechnungen nach."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+#, python-format
+msgid "BillCraft only accepts PDFs up to 20 MiB. Nothing was sent, because of: %s"
+msgstr "BillCraft nimmt nur PDFs bis 20 MiB an. Es wurde nichts gesendet, wegen: %s"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "Odoo does not know the address of BillCraft. Open BillCraft yourself."
+msgstr "Odoo kennt die Adresse von BillCraft nicht. Öffnen Sie BillCraft selbst."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft could not be reached. Try again later."
+msgstr "BillCraft war nicht erreichbar. Versuchen Sie es später erneut."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft did not confirm the file. You can safely try again."
+msgstr "BillCraft hat die Datei nicht bestätigt. Sie können es gefahrlos erneut versuchen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft could not take the file. Try again later."
+msgstr "BillCraft konnte die Datei nicht annehmen. Versuchen Sie es später erneut."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft rejected the credential. Ask an administrator to replace it."
+msgstr "BillCraft hat den Zugangsschlüssel abgelehnt. Bitten Sie einen Administrator, ihn zu ersetzen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "The BillCraft credential has no upload scope. Ask an administrator to replace it."
+msgstr "Der Zugangsschlüssel von BillCraft erlaubt kein Hochladen. Bitten Sie einen Administrator, ihn zu ersetzen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "There is no BillCraft server at the configured address. Ask an administrator to correct it."
+msgstr "Unter der eingestellten Adresse gibt es keinen BillCraft-Server. Bitten Sie einen Administrator, sie zu korrigieren."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "The file is larger than 20 MiB, or too large for BillCraft's web server."
+msgstr "Die Datei ist größer als 20 MiB oder zu groß für den Webserver von BillCraft."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft did not accept this file. Only PDFs are possible."
+msgstr "BillCraft hat diese Datei nicht angenommen. Nur PDFs sind möglich."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "The email has no PDF. Check it, and add the invoice in BillCraft."
+msgstr "Die E-Mail hat kein PDF. Prüfen Sie sie, und fügen Sie die Rechnung in BillCraft hinzu."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft does not accept uploads for this company. An administrator can allow them on the page of the Odoo plugin in BillCraft."
+msgstr "BillCraft nimmt für dieses Unternehmen keine Dateien an. Ein Administrator kann das in BillCraft auf der Seite des Odoo-Plugins erlauben."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "The file is missing."
+msgstr "Die Datei fehlt."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft does not accept uploads from Odoo. Ask an administrator to allow them on the page of the Odoo plugin in BillCraft, and try again."
+msgstr "BillCraft nimmt keine Dateien aus Odoo an. Bitten Sie einen Administrator, das in BillCraft auf der Seite des Odoo-Plugins zu erlauben, und versuchen Sie es erneut."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "This version of BillCraft cannot fetch uploads. Update it, and try again."
+msgstr "Diese Version von BillCraft kann keine Dateien abholen. Aktualisieren Sie es, und versuchen Sie es erneut."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "Email without a subject"
+msgstr "E-Mail ohne Betreff"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft is not connected right now. It fetches the file as soon as it runs."
+msgstr "BillCraft ist gerade nicht verbunden. Es holt die Datei ab, sobald es läuft."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft does not accept uploads from Odoo yet. An administrator can allow them on the page of the Odoo plugin in BillCraft. It then fetches this file."
+msgstr "BillCraft nimmt noch keine Dateien aus Odoo an. Ein Administrator kann das in BillCraft auf der Seite des Odoo-Plugins erlauben. Danach holt es diese Datei ab."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft already has this file. It is waiting in the inbox for its review."
+msgstr "BillCraft hat diese Datei schon. Sie wartet im Posteingang auf ihre Prüfung."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft already has this file, and the invoice was accepted there."
+msgstr "BillCraft hat diese Datei schon, und die Rechnung wurde dort angenommen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft already has this file, but the invoice was ignored there. Restore it in BillCraft before a draft can appear here."
+msgstr "BillCraft hat diese Datei schon, aber die Rechnung wurde dort ignoriert. Stellen Sie sie in BillCraft wieder her, damit hier ein Entwurf erscheinen kann."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_upload.py:0
+msgid "BillCraft already has this file, but the invoice was deleted there. Restore it in BillCraft before a draft can appear here."
+msgstr "BillCraft hat diese Datei schon, aber die Rechnung wurde dort gelöscht. Stellen Sie sie in BillCraft wieder her, damit hier ein Entwurf erscheinen kann."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_vendor_request.py:0
+#, python-format
+msgid "%s suppliers"
+msgstr "%s Lieferanten"
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_vendor_request.py:0
+msgid "You need the right to change all contacts."
+msgstr "Sie brauchen das Recht, alle Kontakte zu ändern."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_vendor_request.py:0
+msgid "The vendor sync is off. An administrator can turn it on in BillCraft, on the page of the Odoo plugin."
+msgstr "Der Lieferantenabgleich ist ausgeschaltet. Ein Administrator kann ihn in BillCraft auf der Seite des Odoo-Plugins einschalten."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_vendor_request.py:0
+msgid "BillCraft is still working on this supplier."
+msgstr "BillCraft arbeitet noch an diesem Lieferanten."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_vendor_request.py:0
+msgid "Enter this value in Odoo."
+msgstr "Tragen Sie diesen Wert in Odoo ein."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_vendor_request.py:0
+msgid "You need the right to change bank accounts."
+msgstr "Sie brauchen das Recht, Bankkonten zu ändern."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/billcraft_vendor_request.py:0
+msgid "BillCraft has to compare the supplier again before you can confirm its bank account. Select Check again."
+msgstr "BillCraft muss den Lieferanten erneut vergleichen, bevor Sie sein Bankkonto bestätigen können. Wählen Sie „Erneut prüfen“."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/res_partner.py:0
+msgid "A supplier needs a name."
+msgstr "Ein Lieferant braucht einen Namen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/res_partner.py:0
+msgid "Archive the bank account of the supplier in Odoo to remove it."
+msgstr "Archivieren Sie das Bankkonto des Lieferanten in Odoo, um es zu entfernen."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/res_partner.py:0
+msgid "This bank account is archived in Odoo. Unarchive it there first if it is right."
+msgstr "Dieses Bankkonto ist in Odoo archiviert. Holen Sie es zuerst dort aus dem Archiv, wenn es stimmt."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/res_partner.py:0
+msgid "Another company has this bank account of the supplier. Change it in Odoo."
+msgstr "Ein anderes Unternehmen hat dieses Bankkonto des Lieferanten. Ändern Sie es in Odoo."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/res_partner.py:0
+#, python-format
+msgid "Odoo already has the contact %s with this VAT ID. Link the vendor with it, here or in BillCraft."
+msgstr "Odoo hat schon den Kontakt %s mit dieser UID-Nummer. Verknüpfen Sie den Lieferanten mit ihm, hier oder in BillCraft."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/res_partner.py:0
+#, python-format
+msgid "Odoo does not have the country %s."
+msgstr "Odoo kennt das Land %s nicht."
+
+#. module: billcraft_connector
+#. odoo-python
+#: code:addons/billcraft_connector/models/res_partner.py:0
+#, python-format
+msgid "Odoo does not have the state %s in this country."
+msgstr "Odoo kennt das Bundesland %s in diesem Land nicht."

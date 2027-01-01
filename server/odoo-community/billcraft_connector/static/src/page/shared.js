@@ -219,7 +219,7 @@
 				off: _t("BillCraft does not share its open work. An administrator can turn on “Show open work in the ERP” on the page of the plugin for %s in BillCraft.", erp),
 				limited: _t("You can only see some supplier invoices, so the open work of BillCraft is not shown to you."),
 			}[overview.state];
-			if (text) return [element("section", { class: "bc-card", "aria-label": _t("Open in BillCraft") }, element("header", {}, element("h2", {}, _t("Open in BillCraft"))), note(text))];
+			if (text) return [element("section", { class: "bc-card", "aria-label": _t("Open work in BillCraft") }, element("header", {}, element("h2", {}, _t("Open work in BillCraft"))), note(text))];
 			return [
 				connection.state !== "active" && note(_t("This is the open work from %s. It can have changed.", time(overview.received)), "warn"),
 				...overview.sections.map(section),

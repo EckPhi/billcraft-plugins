@@ -179,10 +179,14 @@ def save(name, values):
         save_address(supplier, values["address"])
     if "email" in values:
         save_email(supplier, values["email"])
-    for field, column in (("name", "supplier_name"), ("vat_id", "tax_id"), ("website", "website")):
+    for field, column, too_long in (
+        ("name", "supplier_name", _("The name of the supplier is too long for ERPNext.")),
+        ("vat_id", "tax_id", _("The VAT ID of the supplier is too long for ERPNext.")),
+        ("website", "website", _("The website of the supplier is too long for ERPNext.")),
+    ):
         if field in values:
             if len(values[field]) > 140:
-                raise Refused(400, f"{field} is too long for ERPNext.")
+                raise Refused(400, too_long)
             supplier.set(column, values[field])
     supplier.save()
     if "iban" in values:

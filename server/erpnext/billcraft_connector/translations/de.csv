@@ -1,0 +1,429 @@
+Invoices to review,Rechnungen zu prüfen,BillCraft
+No invoice is waiting for a review.,Keine Rechnung wartet auf eine Prüfung.,BillCraft
+ERP records to decide,ERP-Belege zu klären,BillCraft
+No ERP record needs a decision.,Kein ERP-Beleg braucht eine Entscheidung.,BillCraft
+Open issues,Offene Probleme,BillCraft
+There are no open issues.,Es gibt keine offenen Probleme.,BillCraft
+Other,Sonstiges,BillCraft
+Nothing is open.,Nichts ist offen.,BillCraft
+Needs a decision,Entscheidung nötig,BillCraft
+Vendor in the ERP,Lieferant im ERP,BillCraft
+Overdue,Überfällig,BillCraft
+Partly paid,Teilweise bezahlt,BillCraft
+Unpaid without a due date,Unbezahlt ohne Fälligkeitsdatum,BillCraft
+Overpaid,Überzahlt,BillCraft
+Payment unknown,Zahlung unbekannt,BillCraft
+Invoice or credit note?,Rechnung oder Gutschrift?,BillCraft
+Same invoice twice?,Rechnung doppelt?,BillCraft
+Higher than usual,Höher als üblich,BillCraft
+Missing tag,Schlagwort fehlt,BillCraft
+Missing PDF,PDF fehlt,BillCraft
+Missing invoice,Rechnung fehlt,BillCraft
+Export failed,Export fehlgeschlagen,BillCraft
+Monthly export,Monatsexport,BillCraft
+Bank data,Bankdaten,BillCraft
+Collecting,Abholen von Rechnungen,BillCraft
+Plugin not installed,Plugin nicht installiert,BillCraft
+Open,Offen,BillCraft
+BillCraft rejected the credential. It may have been revoked.,BillCraft hat den Zugangsschlüssel abgelehnt. Vielleicht wurde er widerrufen.,BillCraft
+The credential does not have this scope.,Dem Zugangsschlüssel fehlt die nötige Berechtigung.,BillCraft
+BillCraft could not be reached.,BillCraft war nicht erreichbar.,BillCraft
+BillCraft did not answer in time.,BillCraft hat nicht rechtzeitig geantwortet.,BillCraft
+BillCraft is not ready.,BillCraft ist nicht bereit.,BillCraft
+"This version of BillCraft has no change notifications, or the address is wrong.","Diese Version von BillCraft kennt keine Änderungsmeldungen, oder die Adresse ist falsch.",BillCraft
+There is no BillCraft server at the configured address.,Unter der eingestellten Adresse gibt es keinen BillCraft-Server.,BillCraft
+Sending…,Wird gesendet…,BillCraft
+Waiting for BillCraft,Wartet auf BillCraft,BillCraft
+In BillCraft,In BillCraft,BillCraft
+Already in BillCraft,Schon in BillCraft,BillCraft
+Failed,Fehlgeschlagen,BillCraft
+Not sent,Nicht gesendet,BillCraft
+Loading…,Wird geladen…,BillCraft
+Connected to BillCraft,Mit BillCraft verbunden,BillCraft
+BillCraft is not connected right now,BillCraft ist gerade nicht verbunden,BillCraft
+BillCraft has not connected yet,BillCraft hat sich noch nicht verbunden,BillCraft
+Company,Unternehmen,BillCraft
+Try again,Erneut versuchen,BillCraft
+Open BillCraft,BillCraft öffnen,BillCraft
+"An administrator can turn on the plugin for %s in BillCraft, under Settings, Plugins.","Ein Administrator kann das Plugin für %s in BillCraft unter „Settings“, „Plugins“ einschalten.",BillCraft
+Last contact: %s,Letzter Kontakt: %s,BillCraft
+BillCraft did not get the last change notification. %s,BillCraft hat die letzte Änderungsmeldung nicht erhalten. %s,BillCraft
+Without a name,Ohne Namen,BillCraft
+Due %s,Fällig am %s,BillCraft
+Open in BillCraft,In BillCraft öffnen,BillCraft
+Show fewer,Weniger anzeigen,BillCraft
+Show %s more,%s weitere anzeigen,BillCraft
+%s more are only in BillCraft.,%s weitere gibt es nur in BillCraft.,BillCraft
+This BillCraft does not send its open work. Update BillCraft and its plugin for %s.,Dieses BillCraft sendet seine offenen Aufgaben nicht. Aktualisieren Sie BillCraft und sein Plugin für %s.,BillCraft
+What is open in BillCraft appears here after it has connected.,"Was in BillCraft offen ist, erscheint hier, sobald es sich verbunden hat.",BillCraft
+BillCraft does not share its open work. An administrator can turn on “Show open work in the ERP” on the page of the plugin for %s in BillCraft.,BillCraft teilt seine offenen Aufgaben nicht. Ein Administrator kann in BillCraft auf der Seite des Plugins für %s „Show open work in the ERP“ einschalten.,BillCraft
+"You can only see some supplier invoices, so the open work of BillCraft is not shown to you.",Sie dürfen nur manche Eingangsrechnungen sehen. Deshalb werden Ihnen die offenen Aufgaben von BillCraft nicht angezeigt.,BillCraft
+Open work in BillCraft,Offene Aufgaben in BillCraft,BillCraft
+This is the open work from %s. It can have changed.,Das sind die offenen Aufgaben vom %s. Sie können sich geändert haben.,BillCraft
+Upload supplier invoices,Eingangsrechnungen hochladen,BillCraft
+You need the right to create supplier invoices to upload files.,"Zum Hochladen brauchen Sie das Recht, Eingangsrechnungen anzulegen.",BillCraft
+BillCraft does not accept uploads for this company yet. An administrator can allow them on the page of the plugin for %s in BillCraft.,BillCraft nimmt für dieses Unternehmen noch keine Dateien an. Ein Administrator kann das in BillCraft auf der Seite des Plugins für %s erlauben.,BillCraft
+Choose PDFs,PDFs auswählen,BillCraft
+or drop them here. Up to 20 MiB each.,oder hierher ziehen. Je Datei bis zu 20 MiB.,BillCraft
+Files wait in %s until BillCraft is connected again.,"Dateien warten in %s, bis BillCraft wieder verbunden ist.",BillCraft
+Recent uploads,Zuletzt hochgeladen,BillCraft
+Dismiss,Ausblenden,BillCraft
+Invoice number,Rechnungsnummer,BillCraft
+Payment reference,Zahlungsreferenz,BillCraft
+IBAN,IBAN,BillCraft
+Supplier,Lieferant,BillCraft
+Same amount,Gleicher Betrag,BillCraft
+Bank bookings to match,Bankbuchungen zum Abgleichen,BillCraft
+No outgoing booking is open.,Keine ausgehende Buchung ist offen.,BillCraft
+There are very many open invoices. Only the ones due last are suggested.,Es gibt sehr viele offene Rechnungen. Nur die mit der spätesten Fälligkeit werden vorgeschlagen.,BillCraft
+Show older bookings,Ältere Buchungen anzeigen,BillCraft
+Payment exists,Zahlung vorhanden,BillCraft
+Suggestion,Vorschlag,BillCraft
+Please choose,Bitte auswählen,BillCraft
+No open invoice fits,Keine offene Rechnung passt,BillCraft
+%s open,%s offen,BillCraft
+"%s has the same amount and no bank booking yet. If it is this payment, match both in %e.","%s hat den gleichen Betrag und noch keine Bankbuchung. Wenn es diese Zahlung ist, gleichen Sie beide in %e ab.",BillCraft
+Show invoices,Rechnungen anzeigen,BillCraft
+Hide invoices,Rechnungen ausblenden,BillCraft
+Invoices that the booking may pay,"Rechnungen, die zur Buchung passen können",BillCraft
+Fits: %s,Passt: %s,BillCraft
+On hold in %s,In %s zurückgestellt,BillCraft
+Another currency. Match it in %s.,Andere Währung. Gleichen Sie sie in %s ab.,BillCraft
+%s more invoices may fit. Match this booking in %e if it is one of them.,"%s weitere Rechnungen können passen. Wenn es eine davon ist, gleichen Sie diese Buchung in %e ab.",BillCraft
+You need more accounting rights to match bookings.,Zum Abgleichen von Buchungen brauchen Sie mehr Rechte in der Buchhaltung.,BillCraft
+Match in %s,In %s abgleichen,BillCraft
+Check amounts,Beträge prüfen,BillCraft
+Confirm the match,Abgleich bestätigen,BillCraft
+%s goes to:,%s geht an:,BillCraft
+Paid in full,Vollständig bezahlt,BillCraft
+%s stays open,%s bleibt offen,BillCraft
+%s of the booking stays open.,%s der Buchung bleibt offen.,BillCraft
+Matching…,Wird abgeglichen…,BillCraft
+Match,Abgleichen,BillCraft
+Back,Zurück,BillCraft
+Matched on this page,Auf dieser Seite abgeglichen,BillCraft
+Undo,Rückgängig machen,BillCraft
+Undo this match?,Diesen Abgleich rückgängig machen?,BillCraft
+Undoing…,Wird rückgängig gemacht…,BillCraft
+Undo match,Abgleich rückgängig machen,BillCraft
+Keep match,Abgleich behalten,BillCraft
+The connection to %s was interrupted.,Die Verbindung zu %s wurde unterbrochen.,BillCraft
+%s was matched.,%s wurde abgeglichen.,BillCraft
+The match with %s was undone.,Der Abgleich mit %s wurde rückgängig gemacht.,BillCraft
+"The credit note names invoice %s, but this supplier has no posted invoice with this number.","Die Gutschrift nennt die Rechnung %s, aber dieser Lieferant hat keine gebuchte Rechnung mit dieser Nummer.",BillCraft
+Several invoices of this supplier have the number %s. Please choose.,Mehrere Rechnungen dieses Lieferanten haben die Nummer %s. Bitte wählen Sie aus.,BillCraft
+"The credit note names invoice %s, but nothing of it is open.","Die Gutschrift nennt die Rechnung %s, aber davon ist nichts mehr offen.",BillCraft
+"The credit note names invoice %s, but it is not in this list.","Die Gutschrift nennt die Rechnung %s, aber sie steht nicht in dieser Liste.",BillCraft
+"The credit note names invoice %s, but it cannot be assigned here.","Die Gutschrift nennt die Rechnung %s, aber sie kann ihr hier nicht zugeordnet werden.",BillCraft
+A payment waits for its bank booking,Eine Zahlung wartet auf ihre Bankbuchung,BillCraft
+Another currency. Assign it in %s.,Andere Währung. Ordnen Sie sie in %s zu.,BillCraft
+Another payable account. Assign it in %s.,Anderes Verbindlichkeitskonto. Ordnen Sie sie in %s zu.,BillCraft
+Credit notes to assign,Gutschriften zum Zuordnen,BillCraft
+No supplier credit note is open.,Keine Lieferantengutschrift ist offen.,BillCraft
+There are very many open invoices. Only the ones due first are shown.,Es gibt sehr viele offene Rechnungen. Nur die mit der frühesten Fälligkeit werden angezeigt.,BillCraft
+Show older credit notes,Ältere Gutschriften anzeigen,BillCraft
+Draft,Entwurf,BillCraft
+Refund?,Rückzahlung?,BillCraft
+No open invoice,Keine offene Rechnung,BillCraft
+for invoice %s,zur Rechnung %s,BillCraft
+"As soon as somebody posts it in %e, it reduces invoice %s.","Sobald jemand sie in %e bucht, verringert sie die Rechnung %s.",BillCraft
+It can be assigned after somebody has posted it in %s.,"Sie kann zugeordnet werden, nachdem jemand sie in %s gebucht hat.",BillCraft
+This may be the refund of the supplier:,Das könnte die Rückzahlung des Lieferanten sein:,BillCraft
+"If it is, do not assign the credit note. Match both in %s.","Wenn ja, ordnen Sie die Gutschrift nicht zu. Gleichen Sie beide in %s ab.",BillCraft
+%s refunds this credit note and waits for its bank booking. Do not assign it then.,%s zahlt diese Gutschrift zurück und wartet auf die Bankbuchung. Ordnen Sie die Gutschrift dann nicht zu.,BillCraft
+Invoices that the credit note may belong to,"Rechnungen, zu denen die Gutschrift gehören kann",BillCraft
+Named on the credit note,Auf der Gutschrift genannt,BillCraft
+Assign,Zuordnen,BillCraft
+Amount for invoice %s,Betrag für Rechnung %s,BillCraft
+This supplier has no open invoice in %s.,Dieser Lieferant hat in %s keine offene Rechnung.,BillCraft
+%s more invoices are open. Assign the credit note in %e if it belongs to one of them.,"%s weitere Rechnungen sind offen. Wenn die Gutschrift zu einer davon gehört, ordnen Sie sie in %e zu.",BillCraft
+"If the supplier pays the money back to the bank, leave the credit note open and match the bank booking in %s.","Wenn der Lieferant das Geld auf die Bank zurückzahlt, lassen Sie die Gutschrift offen und gleichen Sie die Bankbuchung in %s ab.",BillCraft
+You need more accounting rights to assign credit notes.,Zum Zuordnen von Gutschriften brauchen Sie mehr Rechte in der Buchhaltung.,BillCraft
+Confirm the assignment,Zuordnung bestätigen,BillCraft
+%s of this credit note goes to:,%s dieser Gutschrift geht an:,BillCraft
+Settled in full,Vollständig ausgeglichen,BillCraft
+%s of the credit note stays open.,%s der Gutschrift bleibt offen.,BillCraft
+Assigning…,Wird zugeordnet…,BillCraft
+Assigned credit notes,Zugeordnete Gutschriften,BillCraft
+Credit note,Gutschrift,BillCraft
+Invoice,Rechnung,BillCraft
+"%s assigned it when somebody posted the credit note. To undo this, cancel the credit note there.","%s hat sie beim Buchen der Gutschrift zugeordnet. Um das rückgängig zu machen, stornieren Sie die Gutschrift dort.",BillCraft
+Undo this assignment?,Diese Zuordnung rückgängig machen?,BillCraft
+Undo assignment,Zuordnung rückgängig machen,BillCraft
+Keep assignment,Zuordnung behalten,BillCraft
+Show older assignments,Ältere Zuordnungen anzeigen,BillCraft
+Enter an amount for each chosen invoice.,Geben Sie für jede ausgewählte Rechnung einen Betrag ein.,BillCraft
+%s was assigned.,%s wurde zugeordnet.,BillCraft
+The assignment of %s was undone.,Die Zuordnung von %s wurde rückgängig gemacht.,BillCraft
+Same invoice number and supplier,Gleiche Rechnungsnummer und gleicher Lieferant,BillCraft
+Names this BillCraft document,Nennt dieses BillCraft-Dokument,BillCraft
+"BillCraft does not know which supplier in %s this is. Choose it in BillCraft, on the page of the plugin.","BillCraft weiß nicht, welcher Lieferant in %s das ist. Wählen Sie ihn in BillCraft auf der Seite des Plugins aus.",BillCraft
+"The invoice in BillCraft lacks something, for example a date or a required tag. So BillCraft has not looked for it.","Der Rechnung in BillCraft fehlt etwas, zum Beispiel ein Datum oder ein Pflicht-Schlagwort. Deshalb hat BillCraft nicht nach ihr gesucht.",BillCraft
+BillCraft could not search %s for this invoice. Check again later.,BillCraft konnte %s nicht nach dieser Rechnung durchsuchen. Prüfen Sie später erneut.,BillCraft
+The invoice in BillCraft has changed.,Die Rechnung in BillCraft hat sich geändert.,BillCraft
+The invoice in %s has changed.,Die Rechnung in %s hat sich geändert.,BillCraft
+The invoice in BillCraft already belongs to another one in %s.,Die Rechnung in BillCraft gehört schon zu einer anderen in %s.,BillCraft
+The invoice in %s already belongs to another one in BillCraft.,Die Rechnung in %s gehört schon zu einer anderen in BillCraft.,BillCraft
+BillCraft did not find the invoice in %s.,BillCraft hat die Rechnung in %s nicht gefunden.,BillCraft
+The invoice in %s was cancelled.,Die Rechnung in %s wurde storniert.,BillCraft
+"One is an invoice, and the other is a credit note.","Das eine ist eine Rechnung, das andere eine Gutschrift.",BillCraft
+The invoice is no longer accepted in BillCraft.,Die Rechnung ist in BillCraft nicht mehr angenommen.,BillCraft
+BillCraft is transferring this invoice right now.,BillCraft überträgt diese Rechnung gerade.,BillCraft
+BillCraft no longer allows links from %s.,BillCraft erlaubt keine Verknüpfungen aus %s mehr.,BillCraft
+Whoever asked for it may no longer change this invoice.,"Wer das veranlasst hat, darf diese Rechnung nicht mehr ändern.",BillCraft
+This version of BillCraft cannot link invoices from %s.,Diese Version von BillCraft kann keine Rechnungen aus %s verknüpfen.,BillCraft
+BillCraft could not link the invoice. Try again later.,BillCraft konnte die Rechnung nicht verknüpfen. Versuchen Sie es später erneut.,BillCraft
+This version of BillCraft does not fit to this page. Update both.,Diese Version von BillCraft passt nicht zu dieser Seite. Aktualisieren Sie beide.,BillCraft
+BillCraft could not search %s for its invoices. Check again later.,BillCraft konnte %s nicht nach seinen Rechnungen durchsuchen. Prüfen Sie später erneut.,BillCraft
+Without a number,Ohne Nummer,BillCraft
+Invoices to link,Rechnungen zum Verknüpfen,BillCraft
+Checking…,Wird geprüft…,BillCraft
+Check again,Erneut prüfen,BillCraft
+Here you can link invoices that BillCraft and %s both have. An administrator can turn on “Let people link invoices in the ERP” on the page of the plugin in BillCraft.,"Hier können Sie Rechnungen verknüpfen, die es in BillCraft und in %s gibt. Ein Administrator kann in BillCraft auf der Seite des Plugins „Let people link invoices in the ERP“ einschalten.",BillCraft
+"You can only see some supplier invoices, so the invoices of BillCraft are not shown to you.",Sie dürfen nur manche Eingangsrechnungen sehen. Deshalb werden Ihnen die Rechnungen von BillCraft nicht angezeigt.,BillCraft
+BillCraft is not connected right now. This list can have changed.,BillCraft ist gerade nicht verbunden. Diese Liste kann sich geändert haben.,BillCraft
+"BillCraft has these invoices, but does not know them in %s.","BillCraft hat diese Rechnungen, kennt sie aber nicht in %s.",BillCraft
+Checked %s.,Geprüft am %s.,BillCraft
+The first %s are left out.,Die ersten %s sind ausgelassen.,BillCraft
+All invoices of this part are linked.,Alle Rechnungen dieses Abschnitts sind verknüpft.,BillCraft
+No invoice is without a link.,Alle Rechnungen sind verknüpft.,BillCraft
+Check the next invoices,Nächste Rechnungen prüfen,BillCraft
+Back to the first ones,Zurück zu den ersten,BillCraft
+Linked on this page,Auf dieser Seite verknüpft,BillCraft
+Linked,Verknüpft,BillCraft
+Not linked,Nicht verknüpft,BillCraft
+%s possible matches,%s mögliche Treffer,BillCraft
+Possible match,Möglicher Treffer,BillCraft
+Not checked,Nicht geprüft,BillCraft
+No free match,Kein freier Treffer,BillCraft
+No match,Kein Treffer,BillCraft
+Compare,Vergleichen,BillCraft
+Details,Details,BillCraft
+Close,Schließen,BillCraft
+Possible matches,Mögliche Treffer,BillCraft
+"%s more invoices may fit, but you cannot see them. Ask somebody with more rights.","%s weitere Rechnungen können passen, aber Sie dürfen sie nicht sehen. Fragen Sie jemanden mit mehr Rechten.",BillCraft
+%s has no invoice with this number from this supplier.,%s hat von diesem Lieferanten keine Rechnung mit dieser Nummer.,BillCraft
+Open the invoice in BillCraft to create a draft,"Rechnung in BillCraft öffnen, um einen Entwurf anzulegen",BillCraft
+Invoice date,Rechnungsdatum,BillCraft
+Due date,Fälligkeitsdatum,BillCraft
+Total,Gesamtbetrag,BillCraft
+Type,Art,BillCraft
+Posted,Gebucht,BillCraft
+Different,Unterschiedlich,BillCraft
+This invoice already belongs to another one in BillCraft.,Diese Rechnung gehört schon zu einer anderen in BillCraft.,BillCraft
+You need the right to change supplier invoices to link them.,"Zum Verknüpfen brauchen Sie das Recht, Eingangsrechnungen zu ändern.",BillCraft
+An invoice and a credit note cannot be linked.,Eine Rechnung und eine Gutschrift können nicht verknüpft werden.,BillCraft
+Confirm the link,Verknüpfung bestätigen,BillCraft
+BillCraft then follows this invoice and creates no draft for it. Nothing changes in %s. The link cannot be undone.,BillCraft verfolgt dann diese Rechnung und legt keinen Entwurf dafür an. In %s ändert sich nichts. Die Verknüpfung kann nicht rückgängig gemacht werden.,BillCraft
+Linking…,Wird verknüpft…,BillCraft
+Link these invoices,Diese Rechnungen verknüpfen,BillCraft
+Link,Verknüpfen,BillCraft
+Invoices without a PDF in BillCraft,Rechnungen ohne PDF in BillCraft,BillCraft
+"BillCraft has no link to these invoices of %s. If it does not have the PDF yet, upload it here and accept it in BillCraft. The invoice then appears above to link it.","BillCraft hat keine Verknüpfung zu diesen Rechnungen aus %s. Wenn ihm das PDF noch fehlt, laden Sie es hier hoch und nehmen Sie es in BillCraft an. Die Rechnung erscheint dann oben zum Verknüpfen.",BillCraft
+Upload PDF,PDF hochladen,BillCraft
+%s more are not shown.,%s weitere werden nicht angezeigt.,BillCraft
+The invoice in BillCraft has changed. Compare it again.,Die Rechnung in BillCraft hat sich geändert. Vergleichen Sie sie erneut.,BillCraft
+Something has changed in the meantime. These are the present values. Compare them again.,Inzwischen hat sich etwas geändert. Das sind die aktuellen Werte. Vergleichen Sie sie erneut.,BillCraft
+%s was linked.,%s wurde verknüpft.,BillCraft
+%s was not linked.,%s wurde nicht verknüpft.,BillCraft
+BillCraft links the invoices now.,BillCraft verknüpft die Rechnungen jetzt.,BillCraft
+Name,Name,BillCraft
+Address,Adresse,BillCraft
+VAT ID,UID-Nummer,BillCraft
+Tax ID,Steuernummer,BillCraft
+Email,E-Mail,BillCraft
+Website,Website,BillCraft
+Bank account,Bankkonto,BillCraft
+Problem,Problem,BillCraft
+Not started,Nicht gestartet,BillCraft
+Linked twice,Doppelt verknüpft,BillCraft
+Not found,Nicht gefunden,BillCraft
+Disabled,Deaktiviert,BillCraft
+Nothing has changed yet. This is what happens after the start. BillCraft and %s then keep the supplier the same.,Noch hat sich nichts geändert. Das passiert nach dem Start. BillCraft und %s halten den Lieferanten dann auf dem gleichen Stand.,BillCraft
+"Both sides are the same. After the start, BillCraft and %s keep them the same.",Beide Seiten sind gleich. Nach dem Start halten BillCraft und %s sie auf dem gleichen Stand.,BillCraft
+"Several vendors in BillCraft are linked to this supplier. Merge them in BillCraft, or link them with other suppliers.","Mehrere Lieferanten in BillCraft sind mit diesem Lieferanten verknüpft. Führen Sie sie in BillCraft zusammen, oder verknüpfen Sie sie mit anderen Lieferanten.",BillCraft
+BillCraft no longer finds this supplier in %s. Link another one in BillCraft.,BillCraft findet diesen Lieferanten in %s nicht mehr. Verknüpfen Sie in BillCraft einen anderen.,BillCraft
+"The supplier is disabled in %s, so nothing is synced.",Der Lieferant ist in %s deaktiviert. Deshalb wird nichts abgeglichen.,BillCraft
+BillCraft did not find the supplier in %s.,BillCraft hat den Lieferanten in %s nicht gefunden.,BillCraft
+The BillCraft account may not change suppliers in %s. An administrator can give it the right. You can also save the values here.,Das BillCraft-Konto darf in %s keine Lieferanten ändern. Ein Administrator kann ihm das Recht geben. Sie können die Werte auch hier speichern.,BillCraft
+%s did not accept the values of BillCraft. Correct them on one side.,%s hat die Werte von BillCraft nicht angenommen. Korrigieren Sie sie auf einer Seite.,BillCraft
+BillCraft could not save the values in %s. It tries again later.,BillCraft konnte die Werte in %s nicht speichern. Es versucht es später erneut.,BillCraft
+Something has changed in the meantime. Look at the present values.,Inzwischen hat sich etwas geändert. Sehen Sie sich die aktuellen Werte an.,BillCraft
+BillCraft did not find the supplier any more.,BillCraft hat den Lieferanten nicht mehr gefunden.,BillCraft
+The vendor in BillCraft is already linked to another supplier.,Der Lieferant in BillCraft ist schon mit einem anderen Lieferanten verknüpft.,BillCraft
+The supplier is already linked to another vendor in BillCraft.,Der Lieferant ist schon mit einem anderen Lieferanten in BillCraft verknüpft.,BillCraft
+BillCraft already has a vendor with this name. Link the two instead.,BillCraft hat schon einen Lieferanten mit diesem Namen. Verknüpfen Sie stattdessen die beiden.,BillCraft
+The person who asked for it no longer has the right.,"Die Person, die das veranlasst hat, hat das Recht nicht mehr.",BillCraft
+The vendor sync is off in BillCraft.,Der Lieferantenabgleich ist in BillCraft ausgeschaltet.,BillCraft
+BillCraft could not do it. Try again later.,BillCraft konnte das nicht ausführen. Versuchen Sie es später erneut.,BillCraft
+BillCraft could not compare the suppliers. Check again later.,BillCraft konnte die Lieferanten nicht vergleichen. Prüfen Sie später erneut.,BillCraft
+Same VAT ID,Gleiche UID-Nummer,BillCraft
+Same IBAN,Gleiche IBAN,BillCraft
+Chosen here before,Hier schon einmal ausgewählt,BillCraft
+Suppliers to compare,Lieferanten zum Vergleichen,BillCraft
+BillCraft and %s can keep the details of suppliers the same. An administrator can turn on “Sync vendors with the ERP” on the page of the plugin in BillCraft.,BillCraft und %s können die Daten der Lieferanten auf dem gleichen Stand halten. Ein Administrator kann in BillCraft auf der Seite des Plugins „Sync vendors with the ERP“ einschalten.,BillCraft
+You need the right to change all suppliers to see what is different in BillCraft.,"Um Unterschiede zu BillCraft zu sehen, brauchen Sie das Recht, alle Lieferanten zu ändern.",BillCraft
+These suppliers are linked with BillCraft and need a person.,"Diese Lieferanten sind mit BillCraft verknüpft, und jemand muss sich um sie kümmern.",BillCraft
+All linked suppliers are the same in BillCraft.,Alle verknüpften Lieferanten sind in BillCraft gleich.,BillCraft
+BillCraft compares the suppliers now.,BillCraft vergleicht die Lieferanten jetzt.,BillCraft
+BillCraft has not compared the suppliers yet.,BillCraft hat die Lieferanten noch nicht verglichen.,BillCraft
+%s suppliers are the same on both sides.,%s Lieferanten sind auf beiden Seiten gleich.,BillCraft
+Start their sync,Abgleich dieser Lieferanten starten,BillCraft
+Asked for on this page,Auf dieser Seite veranlasst,BillCraft
+Next suppliers,Nächste Lieferanten,BillCraft
+Start the sync,Abgleich starten,BillCraft
+Keep the value of %s,Wert von %s behalten,BillCraft
+Create in BillCraft,In BillCraft anlegen,BillCraft
+Done,Erledigt,BillCraft
+Not done,Nicht erledigt,BillCraft
+%s in BillCraft,%s in BillCraft,BillCraft
+Last changed by %s,Zuletzt geändert von %s,BillCraft
+Starting…,Wird gestartet…,BillCraft
+BillCraft starts the sync now.,BillCraft startet den Abgleich jetzt.,BillCraft
+Changed in %s. BillCraft compares it again.,In %s geändert. BillCraft vergleicht es erneut.,BillCraft
+"Another vendor in BillCraft already has this name. Merge the two there, or rename one.","Ein anderer Lieferant in BillCraft hat schon diesen Namen. Führen Sie die beiden dort zusammen, oder benennen Sie einen um.",BillCraft
+"Different on both sides. After the start, a person chooses.",Auf beiden Seiten verschieden. Nach dem Start muss jemand auswählen.,BillCraft
+Different on both sides. Please choose.,Auf beiden Seiten verschieden. Bitte wählen Sie aus.,BillCraft
+Goes to BillCraft after a person confirms it there.,"Geht an BillCraft, nachdem es dort jemand bestätigt hat.",BillCraft
+Goes to BillCraft.,Geht an BillCraft.,BillCraft
+Goes to %s after a person confirms it here.,"Geht an %s, nachdem es hier jemand bestätigt hat.",BillCraft
+A person has to enter it in %s.,Jemand muss es in %s eintragen.,BillCraft
+Goes to %s.,Geht an %s.,BillCraft
+%s was saved.,Gespeichert: %s.,BillCraft
+Confirm the bank account,Bankkonto bestätigen,BillCraft
+Payments then go to %s.,Zahlungen gehen dann an %s.,BillCraft
+Until now it was %s.,Bisher war es %s.,BillCraft
+"Ask the supplier first, with a phone number that you already know. Changed bank details are a common fraud.","Fragen Sie zuerst beim Lieferanten nach, über eine Telefonnummer, die Sie schon kennen. Geänderte Bankdaten sind eine häufige Betrugsmasche.",BillCraft
+Saving…,Wird gespeichert…,BillCraft
+Save this bank account,Dieses Bankkonto speichern,BillCraft
+Check the bank account,Bankkonto prüfen,BillCraft
+Use the value of BillCraft,Wert von BillCraft verwenden,BillCraft
+BillCraft takes the value of %s now.,BillCraft übernimmt jetzt den Wert von %s.,BillCraft
+Enter it on the supplier in %s.,Tragen Sie es beim Lieferanten in %s ein.,BillCraft
+You need the right to change bank accounts to save it.,"Zum Speichern brauchen Sie das Recht, Bankkonten zu ändern.",BillCraft
+You can check it when BillCraft is connected again.,"Sie können es prüfen, sobald BillCraft wieder verbunden ist.",BillCraft
+Suppliers only in BillCraft,Lieferanten nur in BillCraft,BillCraft
+"Link them with a supplier of %s, or create them. BillCraft then compares both.","Verknüpfen Sie sie mit einem Lieferanten aus %s, oder legen Sie sie an. BillCraft vergleicht dann beide.",BillCraft
+Suppliers only in %s,Lieferanten nur in %s,BillCraft
+Create a vendor in BillCraft only if you get invoices from this supplier.,"Legen Sie nur dann einen Lieferanten in BillCraft an, wenn Sie von ihm Rechnungen bekommen.",BillCraft
+BillCraft links the supplier now.,BillCraft verknüpft den Lieferanten jetzt.,BillCraft
+Link or create,Verknüpfen oder anlegen,BillCraft
+Choose…,Auswählen…,BillCraft
+"Only %s suppliers are listed here, the newest first. Link older ones in BillCraft.","Hier stehen nur %s Lieferanten, die neuesten zuerst. Verknüpfen Sie ältere in BillCraft.",BillCraft
+Supplier in %s,Lieferant in %s,BillCraft
+Create in %s,In %s anlegen,BillCraft
+You need the right to create suppliers to add it to %s.,"Um ihn in %s anzulegen, brauchen Sie das Recht, Lieferanten anzulegen.",BillCraft
+BillCraft creates the vendor now.,BillCraft legt den Lieferanten jetzt an.,BillCraft
+Its bank account then waits for a confirmation in BillCraft.,Sein Bankkonto wartet dann in BillCraft auf eine Bestätigung.,BillCraft
+%s: BillCraft has done it.,%s: BillCraft hat es erledigt.,BillCraft
+Something has changed in the meantime. These are the present values.,Inzwischen hat sich etwas geändert. Das sind die aktuellen Werte.,BillCraft
+Something has changed in the meantime. BillCraft compares the supplier again.,Inzwischen hat sich etwas geändert. BillCraft vergleicht den Lieferanten erneut.,BillCraft
+%s was created.,%s wurde angelegt.,BillCraft
+"After the start of the sync, its bank account waits here for a confirmation.",Nach dem Start des Abgleichs wartet sein Bankkonto hier auf eine Bestätigung.,BillCraft
+Enter these details yourself: %s.,Tragen Sie diese Angaben selbst ein: %s.,BillCraft
+You cannot use any company.,Sie dürfen kein Unternehmen verwenden.,BillCraft
+The file is larger than 20 MiB.,Die Datei ist größer als 20 MiB.,BillCraft
+The connection was interrupted. Look at the recent uploads before you try again.,"Die Verbindung wurde unterbrochen. Sehen Sie unter „Zuletzt hochgeladen“ nach, bevor Sie es erneut versuchen.",BillCraft
+BillCraft,BillCraft,BillCraft
+You cannot see supplier invoices of this company.,Sie dürfen die Eingangsrechnungen dieses Unternehmens nicht sehen.,BillCraft
+ERPNext refused the request.,ERPNext hat die Anfrage abgelehnt.,BillCraft
+"ERPNext books a journal entry dated today for each invoice, with its Payment Reconciliation. If the exchange rates differ, it also books the difference.",ERPNext bucht mit seinem Zahlungsabgleich für jede Rechnung einen Buchungssatz mit dem heutigen Datum. Bei unterschiedlichen Wechselkursen bucht es auch die Differenz.,BillCraft
+ERPNext cancels the journal entry. The credit note and the invoice are open again.,ERPNext storniert den Buchungssatz. Die Gutschrift und die Rechnung sind dann wieder offen.,BillCraft
+ERPNext books a payment entry dated %s and matches it with the booking.,ERPNext bucht eine Zahlung mit dem Datum %s und gleicht sie mit der Buchung ab.,BillCraft
+ERPNext cancels the payment entry. The booking and the invoices are open again.,ERPNext storniert die Zahlung. Die Buchung und die Rechnungen sind dann wieder offen.,BillCraft
+"Supplier invoices of this company go through BillCraft, so you cannot save a new one here.",Eingangsrechnungen dieses Unternehmens laufen über BillCraft. Deshalb können Sie hier keine neue speichern.,BillCraft
+Upload the PDF in the list of purchase invoices.,Laden Sie das PDF in der Liste der Eingangsrechnungen hoch.,BillCraft
+Upload to BillCraft,In BillCraft hochladen,BillCraft
+Upload Supplier Invoices to BillCraft,Eingangsrechnungen in BillCraft hochladen,BillCraft
+Upload,Hochladen,BillCraft
+PDF files,PDF-Dateien,BillCraft
+"Only PDFs, up to 20 MiB each.","Nur PDFs, je Datei bis zu 20 MiB.",BillCraft
+ERPNext refused the file.,ERPNext hat die Datei abgelehnt.,BillCraft
+The connection was interrupted. Look at the list of BillCraft Uploads before you try again.,"Die Verbindung wurde unterbrochen. Sehen Sie in der Liste der BillCraft-Uploads nach, bevor Sie es erneut versuchen.",BillCraft
+Accepted,Angenommen,BillCraft
+Not Sent,Nicht gesendet,BillCraft
+The bank booking is no longer there.,Die Bankbuchung gibt es nicht mehr.
+The bank booking is already matched.,Die Bankbuchung ist schon abgeglichen.
+Choose the invoices that the booking pays.,"Wählen Sie die Rechnungen aus, die mit der Buchung bezahlt werden."
+The booking and the invoice have different currencies. Match them in ERPNext.,Die Buchung und die Rechnung haben verschiedene Währungen. Gleichen Sie sie in ERPNext ab.
+One booking can only pay invoices of the same supplier and payable account.,Mit einer Buchung können nur Rechnungen desselben Lieferanten und Verbindlichkeitskontos bezahlt werden.
+The booking is too small to pay all of these invoices.,Der Betrag der Buchung reicht nicht für alle diese Rechnungen.
+You need the rights to submit payment entries and to change bank transactions.,"Sie brauchen die Rechte, Zahlungen zu buchen und Banktransaktionen zu ändern."
+ERPNext could not match the payment with the booking.,ERPNext konnte die Zahlung nicht mit der Buchung abgleichen.
+The match is no longer there.,Den Abgleich gibt es nicht mehr.
+The invoice is no longer there.,Die Rechnung gibt es nicht mehr.
+Somebody else is changing the same booking or invoice. Try again.,Jemand anderes ändert gerade dieselbe Buchung oder Rechnung. Versuchen Sie es erneut.
+The booking or an invoice has changed. Check the amounts again.,Die Buchung oder eine Rechnung hat sich geändert. Prüfen Sie die Beträge erneut.
+ERPNext could not undo the match.,ERPNext konnte den Abgleich nicht rückgängig machen.
+The payment terms of invoice {0} do not add up. Match it in ERPNext.,Die Zahlungsbedingungen der Rechnung {0} ergeben nicht den ganzen Betrag. Gleichen Sie sie in ERPNext ab.
+Invoice {0} is no longer open.,Die Rechnung {0} ist nicht mehr offen.
+Invoice {0} is on hold.,Die Rechnung {0} ist zurückgestellt.
+Enter the address of BillCraft. It must start with https://.,Geben Sie die Adresse von BillCraft ein. Sie muss mit https:// beginnen.
+Enter a BillCraft credential.,Geben Sie einen Zugangsschlüssel von BillCraft ein.
+The assignment is no longer there.,Die Zuordnung gibt es nicht mehr.
+The credit note is no longer open.,Die Gutschrift ist nicht mehr offen.
+The amounts are larger than the open amount of the credit note.,Die Beträge sind größer als der offene Betrag der Gutschrift.
+You need the rights to reconcile payments and to submit journal entries.,"Sie brauchen die Rechte, Zahlungen abzugleichen und Buchungssätze zu buchen."
+ERPNext does not offer these records in its Payment Reconciliation. Look there for the reason.,ERPNext bietet diese Belege in seinem Zahlungsabgleich nicht an. Sehen Sie dort nach dem Grund.
+ERPNext could not assign the credit note.,ERPNext konnte die Gutschrift nicht zuordnen.
+The credit note is no longer there.,Die Gutschrift gibt es nicht mehr.
+"Choose invoices, and enter an amount for each of them.","Wählen Sie Rechnungen aus, und geben Sie für jede einen Betrag ein."
+The credit note or an invoice has changed. Check the amounts again.,Die Gutschrift oder eine Rechnung hat sich geändert. Prüfen Sie die Beträge erneut.
+ERPNext could not undo the assignment.,ERPNext konnte die Zuordnung nicht rückgängig machen.
+Invoice {0} belongs to another supplier.,Die Rechnung {0} gehört zu einem anderen Lieferanten.
+Invoice {0} has another currency or payable account. Assign the credit note in ERPNext.,Die Rechnung {0} hat eine andere Währung oder ein anderes Verbindlichkeitskonto. Ordnen Sie die Gutschrift in ERPNext zu.
+Invoice {0} has a smaller open amount.,Die Rechnung {0} hat einen kleineren offenen Betrag.
+You can only see some supplier invoices.,Sie dürfen nur manche Eingangsrechnungen sehen.
+BillCraft does not allow links from ERPNext. An administrator can allow them on the page of the ERPNext plugin in BillCraft.,BillCraft erlaubt keine Verknüpfungen aus ERPNext. Ein Administrator kann sie in BillCraft auf der Seite des ERPNext-Plugins erlauben.
+Somebody else is already linking this invoice.,Jemand anderes verknüpft diese Rechnung gerade.
+You cannot see supplier invoices.,Sie dürfen keine Eingangsrechnungen sehen.
+You cannot use this company.,Sie dürfen dieses Unternehmen nicht verwenden.
+"Supplier invoices of {0} go through BillCraft. Upload the PDF there, and the draft appears here after the review.",Eingangsrechnungen von {0} laufen über BillCraft. Laden Sie das PDF dort hoch. Der Entwurf erscheint hier nach der Prüfung.
+"Supplier invoices of {0} go through BillCraft. Upload the PDF in the list of purchase invoices, and the draft appears here after the review.",Eingangsrechnungen von {0} laufen über BillCraft. Laden Sie das PDF in der Liste der Eingangsrechnungen hoch. Der Entwurf erscheint hier nach der Prüfung.
+Use BillCraft,BillCraft verwenden
+Open BillCraft,BillCraft öffnen
+The Email Account {0} creates purchase invoices from emails. This cannot be combined with routing supplier invoices through BillCraft. Let suppliers send their invoices to BillCraft instead.,"Das E-Mail-Konto {0} legt Eingangsrechnungen aus E-Mails an. Das geht nicht, wenn Eingangsrechnungen über BillCraft laufen. Lassen Sie Lieferanten ihre Rechnungen stattdessen an BillCraft senden."
+You need the right to change all suppliers.,"Sie brauchen das Recht, alle Lieferanten zu ändern."
+"The vendor sync is off. An administrator can turn it on in BillCraft, on the page of the ERPNext plugin.",Der Lieferantenabgleich ist ausgeschaltet. Ein Administrator kann ihn in BillCraft auf der Seite des ERPNext-Plugins einschalten.
+BillCraft is still working on this supplier.,BillCraft arbeitet noch an diesem Lieferanten.
+Enter this value in ERPNext.,Tragen Sie diesen Wert in ERPNext ein.
+You need the right to change bank accounts.,"Sie brauchen das Recht, Bankkonten zu ändern."
+BillCraft has to compare the supplier again before you can confirm its bank account. Select Check again.,"BillCraft muss den Lieferanten erneut vergleichen, bevor Sie sein Bankkonto bestätigen können. Wählen Sie „Erneut prüfen“."
+{0} suppliers,{0} Lieferanten
+The name of the supplier is too long for ERPNext.,Der Name des Lieferanten ist zu lang für ERPNext.
+The VAT ID of the supplier is too long for ERPNext.,Die UID-Nummer des Lieferanten ist zu lang für ERPNext.
+The website of the supplier is too long for ERPNext.,Die Website des Lieferanten ist zu lang für ERPNext.
+ERPNext does not delete an address. Remove it in the supplier.,ERPNext löscht keine Adresse. Entfernen Sie sie beim Lieferanten.
+Disable the bank account of the supplier in ERPNext to remove it.,"Deaktivieren Sie das Bankkonto des Lieferanten in ERPNext, um es zu entfernen."
+The contact has more email addresses. Remove them in ERPNext.,Der Kontakt hat weitere E-Mail-Adressen. Entfernen Sie sie in ERPNext.
+This bank account is disabled in ERPNext. Enable it there first if it is right.,"Dieses Bankkonto ist in ERPNext deaktiviert. Aktivieren Sie es zuerst dort, wenn es stimmt."
+This address also belongs to {0}. Change it in ERPNext.,Diese Adresse gehört auch zu {0}. Ändern Sie sie in ERPNext.
+This contact also belongs to {0}. Change it in ERPNext.,Dieser Kontakt gehört auch zu {0}. Ändern Sie ihn in ERPNext.
+ERPNext does not have the bank {0} yet. Ask somebody with the right to create banks to add it.,"ERPNext hat die Bank {0} noch nicht. Bitten Sie jemanden mit dem Recht, Banken anzulegen, sie hinzuzufügen."
+ERPNext does not have the country {0}.,ERPNext kennt das Land {0} nicht.
+The file is in the BillCraft inbox. The draft appears here after the review.,Die Datei ist im Posteingang von BillCraft. Der Entwurf erscheint hier nach der Prüfung.
+BillCraft is not connected right now. It fetches the file as soon as it runs.,"BillCraft ist gerade nicht verbunden. Es holt die Datei ab, sobald es läuft."
+"BillCraft already has this file. If you cannot find it, also look at the ignored and deleted invoices.","BillCraft hat diese Datei schon. Wenn Sie sie nicht finden, sehen Sie auch bei den ignorierten und gelöschten Rechnungen nach."
+BillCraft could not be reached. Try again later.,BillCraft war nicht erreichbar. Versuchen Sie es später erneut.
+BillCraft did not confirm the file. You can safely try again.,BillCraft hat die Datei nicht bestätigt. Sie können es gefahrlos erneut versuchen.
+BillCraft could not take the file. Try again later.,BillCraft konnte die Datei nicht annehmen. Versuchen Sie es später erneut.
+BillCraft rejected the credential. Ask an administrator to replace it.,"BillCraft hat den Zugangsschlüssel abgelehnt. Bitten Sie einen Administrator, ihn zu ersetzen."
+The BillCraft credential has no upload scope. Ask an administrator to replace it.,"Der Zugangsschlüssel von BillCraft erlaubt kein Hochladen. Bitten Sie einen Administrator, ihn zu ersetzen."
+There is no BillCraft server at the configured address. Ask an administrator to correct it.,"Unter der eingestellten Adresse gibt es keinen BillCraft-Server. Bitten Sie einen Administrator, sie zu korrigieren."
+The file is too large for BillCraft or its web server.,Die Datei ist zu groß für BillCraft oder seinen Webserver.
+BillCraft did not accept this file. Only PDFs are possible.,BillCraft hat diese Datei nicht angenommen. Nur PDFs sind möglich.
+"BillCraft does not accept uploads from ERPNext. Ask an administrator to allow them on the page of the ERPNext plugin in BillCraft, and try again.","BillCraft nimmt keine Dateien aus ERPNext an. Bitten Sie einen Administrator, das in BillCraft auf der Seite des ERPNext-Plugins zu erlauben, und versuchen Sie es erneut."
+The file is missing or has changed. Upload it again.,Die Datei fehlt oder wurde geändert. Laden Sie sie erneut hoch.
+"This version of BillCraft cannot fetch uploads. Update it, and try again.","Diese Version von BillCraft kann keine Dateien abholen. Aktualisieren Sie es, und versuchen Sie es erneut."
+BillCraft does not accept uploads for this company. An administrator can allow them on the page of the ERPNext plugin in BillCraft.,BillCraft nimmt für dieses Unternehmen keine Dateien an. Ein Administrator kann das in BillCraft auf der Seite des ERPNext-Plugins erlauben.
+BillCraft does not accept uploads from ERPNext yet. An administrator can allow them on the page of the ERPNext plugin in BillCraft. It then fetches this file.,BillCraft nimmt noch keine Dateien aus ERPNext an. Ein Administrator kann das in BillCraft auf der Seite des ERPNext-Plugins erlauben. Danach holt es diese Datei ab.
+BillCraft fetches the file now.,BillCraft holt die Datei jetzt ab.
+The file is larger than 20 MiB.,Die Datei ist größer als 20 MiB.
+Only PDF files are possible.,Nur PDF-Dateien sind möglich.
+BillCraft already has this file. It is waiting in the inbox for its review.,BillCraft hat diese Datei schon. Sie wartet im Posteingang auf ihre Prüfung.
+"BillCraft already has this file, and the invoice was accepted there.","BillCraft hat diese Datei schon, und die Rechnung wurde dort angenommen."
+"BillCraft already has this file, but the invoice was ignored there. Restore it in BillCraft before a draft can appear here.","BillCraft hat diese Datei schon, aber die Rechnung wurde dort ignoriert. Stellen Sie sie in BillCraft wieder her, damit hier ein Entwurf erscheinen kann."
+"BillCraft already has this file, but the invoice was deleted there. Restore it in BillCraft before a draft can appear here.","BillCraft hat diese Datei schon, aber die Rechnung wurde dort gelöscht. Stellen Sie sie in BillCraft wieder her, damit hier ein Entwurf erscheinen kann."
+{0} Upload the file in BillCraft instead.,{0} Laden Sie die Datei stattdessen in BillCraft hoch.
+ERPNext cannot read this PDF.,ERPNext kann dieses PDF nicht lesen.
+ERPNext does not accept PDFs with scripts.,ERPNext nimmt keine PDFs mit Skripten an.

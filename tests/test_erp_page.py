@@ -1,4 +1,6 @@
 """The BillCraft page that both ERP modules contain, and what they accept for it."""
+import ast
+import csv
 import html
 import importlib
 import json
@@ -243,6 +245,58 @@ class UnlinkedTests(unittest.TestCase):
         self.assertIsNone(self.describe(self.stored(count=2))["next"])
         self.assertTrue(self.describe(None, answered=0)["due"])
         self.assertFalse(self.describe(None, answered=0, waiting=True)["due"])
+
+
+class GermanTests(unittest.TestCase):
+    """Every text has a German one. In ERPNext, those of the browser need a context, because all apps share the others."""
+
+    def javascript(self, *files):
+        return {json.loads(text) for file in files for text in re.findall(r'(?<![\w$])(?:_t|__)\(\s*("(?:[^"\\]|\\.)*")', file.read_text())}
+
+    def python(self, folder):
+        calls = [node for file in folder.rglob("*.py") if "tests" not in file.parts
+                 for node in ast.walk(ast.parse(file.read_text())) if isinstance(node, ast.Call) and node.args]
+        return {call.args[0].value for call in calls
+                if getattr(call.func, "id", getattr(call.func, "attr", None)) == "_" and isinstance(call.args[0], ast.Constant)}
+
+    def erpnext(self):
+        with open(ERPNEXT / "translations/de.csv", newline="") as file:
+            rows = list(csv.reader(file))
+        found = {(row[0], *row[2:]): row[1] for row in rows}
+        self.assertEqual(len(found), len(rows))
+        return found
+
+    def odoo(self):
+        text = (ODOO / "i18n/de.po").read_text()
+        found = {}
+        for comments, source, german in re.findall(r'((?:^#.*\n)+)msgid (".+")\nmsgstr (".+")$', text, re.MULTILINE):
+            self.assertNotIn(json.loads(source), found)
+            found[json.loads(source)] = json.loads(german), set(re.findall(r"^#\. odoo-(\w+)$", comments, re.MULTILINE))
+        # The first one is the header.
+        self.assertEqual(len(found), text.count("\nmsgid ") - 1)
+        return found
+
+    def test_erpnext_has_all_texts(self):
+        browser = self.javascript(PAGE / "shared.js", PAGE / "billcraft.js", *(ERPNEXT / "public/js").glob("*.js"))
+        # These come from variables: the states of an upload, and why a PDF is refused.
+        browser |= {"Accepted", "Already in BillCraft", "Failed", "Not Sent"}
+        server = self.python(ERPNEXT) | {"ERPNext cannot read this PDF.", "ERPNext does not accept PDFs with scripts."}
+        self.assertEqual(set(self.erpnext()), {(text, "BillCraft") for text in browser} | {(text,) for text in server})
+        for file in (PAGE / "billcraft.js", *(ERPNEXT / "public/js").glob("*.js")):
+            self.assertEqual(re.findall(r'(?<![\w$])__\((?!(?:"[^"]*"|\w+), null, "BillCraft"\)).*', file.read_text()), [], file)
+
+    def test_odoo_has_all_texts(self):
+        found = self.odoo()
+        browser = self.javascript(ODOO / "static/src/page/shared.js", ODOO / "static/src/page/page.js")
+        self.assertEqual({text for text, (_, kinds) in found.items() if "javascript" in kinds}, browser)
+        self.assertEqual({text for text, (_, kinds) in found.items() if "python" in kinds}, self.python(ODOO))
+
+    def test_both_say_the_same_with_the_same_values(self):
+        erpnext, odoo = self.erpnext(), {text: german for text, (german, _) in self.odoo().items()}
+        for (text, *_), german in [*erpnext.items(), *(((text,), german) for text, german in odoo.items())]:
+            values = [sorted(re.findall(r"%\(\w+\)s|%\w|\{\d\}", either)) for either in (text, german)]
+            self.assertEqual(*values, text)
+            self.assertEqual(german, odoo.get(text, german))
 
 
 @unittest.skipUnless(BROWSER, "needs Chrome or Chromium")
