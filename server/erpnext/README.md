@@ -1,4 +1,4 @@
-# BillCraft Connector for ERPNext
+# BillCraft for ERPNext
 
 A Frappe app that lets [BillCraft](https://github.com/EckPhi/billcraft) create draft Purchase Invoices
 and credit notes in ERPNext. It can also [send all supplier invoices through BillCraft](#route-supplier-invoices-through-billcraft)
@@ -284,8 +284,9 @@ BillCraft's ERP preview. This changes nothing in ERPNext.
 
 ## BillCraft page
 
-The page **BillCraft** is beside **Purchase Invoice**: in the workspace **Payables** in ERPNext 15, and in the sidebar of
-**Accounts** in ERPNext 16. You can always open it at `/app/billcraft`. It shows for one company:
+In ERPNext 16 (Frappe 16.50 or later), **BillCraft** is a tile on the start page, with a menu of its own: **Overview**, **Uploads**, and for a
+System Manager **Configuration → BillCraft Routing**. Before that, the page is beside **Purchase Invoice** in the workspace
+**Payables**. You can always open it at `/app/billcraft`. It shows for one company:
 
 - **What is open in BillCraft:** invoices to review, ERP records that need a decision, and open issues, with links. An
   administrator of BillCraft turns this on with **Show open work in the ERP** on the page of the ERPNext plugin. It is off
@@ -310,8 +311,11 @@ ERPNext deletes it after a week without contact, or if BillCraft turns it off.
 
 The page is for the roles **Accounts User**, **Accounts Manager**, **Purchase User** and **Auditor**. You can change this in
 **Role Permission for Page and Report**. It only offers companies that the person can use. People whose user permissions
-limit them to some suppliers or invoices see no open work, because BillCraft's list contains all of them. An
-administrator who does not want the link should hide it instead of deleting it, because an upgrade adds a missing one again.
+limit them to some suppliers or invoices see no open work, because BillCraft's list contains all of them. The tile is only
+shown to people who can open the page and read purchase invoices. In ERPNext 15, an administrator who does not want the link
+should hide it instead of deleting it, because an upgrade adds a missing one again.
+
+Older versions put the page into the sidebar of **Accounts** there. The upgrade removes that link.
 
 The page, the settings, and the fields and lists of the app are in English and German, in the language of the person.
 ERPNext stores the result of an upload in the language of the person who uploaded the file. You can change or add texts

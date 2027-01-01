@@ -38,6 +38,15 @@ def state(company=None):
     return found
 
 
+def is_offered():
+    """Whether the start page of ERPNext 16 shows BillCraft: to people who can open the page and read supplier invoices."""
+    from frappe.desk.desk_views import DeskViews
+
+    # The list that the menus use. It follows the roles set by an administrator, and the page may not exist before a migration.
+    return "billcraft" in DeskViews.get_allowed_pages(cache=True) and bool(
+        get_role_permissions(frappe.get_meta(routing.INVOICE)).get("read"))
+
+
 def check(company=None):
     """Only for people who can read the supplier invoices of the company. Returns the companies they can use."""
     # Not frappe.has_permission, because one shared invoice is enough for that.

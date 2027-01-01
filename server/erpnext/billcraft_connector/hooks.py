@@ -1,8 +1,18 @@
+from importlib.util import find_spec
+
 app_name = "billcraft_connector"
-app_title = "BillCraft Connector"
+app_title = "BillCraft"
 app_publisher = "EckPhi"
 app_description = "Lets BillCraft create draft purchase invoices in ERPNext"
 required_apps = ["erpnext"]
+
+if find_spec("frappe.desk.doctype.dock"):
+    # The tile on the start page. Its menu is in `dock` and `sidebar`, and `desktop_icon` has the tile for the older icon grid.
+    # Before Frappe 16.50, an app has no such menu, so the page stays in a workspace there.
+    add_to_apps_screen = [{
+        "name": app_name, "title": app_title, "logo": "/assets/billcraft_connector/images/billcraft.png",
+        "route": "/desk/billcraft", "has_permission": "billcraft_connector.page.is_offered",
+    }]
 
 after_install = "billcraft_connector.install.prepare"
 after_migrate = "billcraft_connector.install.prepare"

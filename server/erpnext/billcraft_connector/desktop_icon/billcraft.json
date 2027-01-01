@@ -1,0 +1,19 @@
+{
+ "app": "billcraft_connector",
+ "creation": "2027-01-01 12:00:00",
+ "docstatus": 0,
+ "doctype": "Desktop Icon",
+ "hidden": 0,
+ "icon_type": "App",
+ "idx": 1,
+ "label": "BillCraft",
+ "link": "/desk/billcraft",
+ "link_type": "External",
+ "logo_url": "/assets/billcraft_connector/images/billcraft.png",
+ "modified": "2027-01-01 12:00:00",
+ "modified_by": "Administrator",
+ "name": "BillCraft",
+ "owner": "Administrator",
+ "roles": [],
+ "standard": 1
+}

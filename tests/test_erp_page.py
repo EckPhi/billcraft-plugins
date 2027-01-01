@@ -331,6 +331,12 @@ class GermanTests(unittest.TestCase):
         for file in scripts:
             self.assertEqual(re.findall(r'(?<![\w$])__\((?!(?:"[^"]*"|\w+), (?:null|\[.*?\]), "BillCraft"\)).*', file.read_text()), [], file)
 
+    def test_erpnext_has_the_menu(self):
+        menu = json.loads((ERPNEXT / "billcraft_connector/sidebar/billcraft/billcraft.json").read_text())
+        # ERPNext looks for them without a context. Frappe has the first two, and the third is the same in German.
+        known = {"Overview", "Configuration", "Uploads"} | {text for text, *context in self.erpnext() if not context}
+        self.assertEqual({item["label"] for item in menu["items"]} - known, set())
+
     def test_odoo_has_all_texts(self):
         found = self.odoo()
         browser = self.javascript(ODOO / "static/src/page/shared.js", ODOO / "static/src/page/page.js")
