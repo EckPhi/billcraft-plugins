@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_root" name="BillCraft" web_icon="billcraft_connector,static/description/icon.png" sequence="56"/>
+    <!-- Not the IDs menu_page, menu_upload and menu_routing of older versions: an upgrade keeps the translations of an
+         existing menu, so a renamed one would show its old name in other languages. -->
+    <menuitem id="menu_overview" name="Overview" parent="menu_root" action="action_page" sequence="10"
+              groups="account.group_account_invoice,account.group_account_readonly"/>
+    <menuitem id="menu_uploads" name="Uploads" parent="menu_root" action="action_upload" sequence="20"/>
+    <menuitem id="menu_configuration" name="Configuration" parent="menu_root" sequence="90" groups="base.group_system">
+        <menuitem id="menu_bill_routing" name="Routing" action="action_routing" sequence="10"/>
+    </menuitem>
+</odoo>

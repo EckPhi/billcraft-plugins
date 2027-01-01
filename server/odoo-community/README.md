@@ -1,4 +1,4 @@
-# BillCraft Connector for Odoo Community 20.0
+# BillCraft for Odoo Community 20.0
 
 This Odoo module serves the [ERP server protocol](../../docs/erp-server-protocol.md) that BillCraft's
 **Odoo Community** adapter uses. BillCraft can create and update draft vendor bills and credit notes, attach the original
@@ -13,7 +13,7 @@ versions and Odoo Enterprise are not tested.
 ## Install
 
 1. Copy the folder `billcraft_connector` into a directory of Odoo's `addons_path` and restart Odoo.
-2. Enable developer mode, select **Apps → Update Apps List**, and install **BillCraft Connector**.
+2. Enable developer mode, select **Apps → Update Apps List**, and install **BillCraft**.
 3. Serve Odoo over HTTPS through a reverse proxy, and set `proxy_mode = True`. The proxy must send
    `X-Forwarded-Host` and `X-Forwarded-Proto`. Without them, bills have no link in BillCraft.
 4. Allow request bodies of at least 25 MiB in the proxy, for example with `client_max_body_size 26m;` in
@@ -209,7 +209,7 @@ their own setting.
 
 1. In BillCraft, open **Settings → Server → Automation credentials**. Create a credential for the
    organization of this company with only the scope `upload`.
-2. In Odoo, open **Accounting → Configuration → BillCraft Routing** (**Invoicing** in some installations). You
+2. In Odoo, open **BillCraft → Configuration → Routing**. You
    need the rights for the settings and for accounting. Add the company, BillCraft's address and the
    credential. The address must use HTTPS. HTTP only works for a server on the same computer.
 3. Save, select **Check Connection**, and then turn the setting on.
@@ -232,7 +232,7 @@ phone. Files that somebody attaches to an existing bill are not sent, nor are up
   invoices without a PDF, such as XRechnung. A PDF with embedded data (ZUGFeRD, Factur-X) is sent as a PDF.
 - There is no automatic export and no bill in Odoo. The draft appears after the review, if BillCraft sends
   invoices to Odoo.
-- **Vendors → BillCraft Uploads** lists every file with its result: accepted, already in BillCraft, or failed
+- **BillCraft → Uploads** lists every file with its result: accepted, already in BillCraft, or failed
   with the reason. Odoo keeps the file, and **Try Again** sends a failed one again. If BillCraft could not be
   reached, Odoo also repeats this every hour, up to 10 attempts. This never creates a second invoice in
   BillCraft, because it recognises the same PDF.
@@ -278,7 +278,7 @@ BillCraft's ERP preview. This changes nothing in Odoo.
 
 ## BillCraft page
 
-**Accounting → Vendors → BillCraft** (**Invoicing** in some installations) shows for one company:
+**BillCraft → Overview** shows for one company:
 
 - **What is open in BillCraft:** invoices to review, ERP records that need a decision, and open issues, with links. An
   administrator of BillCraft turns this on with **Show open work in the ERP** on the page of the Odoo plugin. It is off
@@ -406,7 +406,7 @@ transaction or a payment changed. BillCraft then reads the change right away ins
 This needs no settings in Odoo beyond the **BillCraft Connector** group of the service account, and also works with BillCraft's desktop app, because Odoo never calls BillCraft.
 
 It needs version 0.5.0 of the plugin for the open work and the links on the [BillCraft page](#billcraft-page), 0.9.0 for the vendor sync, and 0.4.0 for the rest. BillCraft asks to approve its new requests once after the update.
-The plugin's page in BillCraft shows whether the connection works. **Accounting → Configuration → BillCraft Routing** shows the same in Odoo.
+The plugin's page in BillCraft shows whether the connection works. **BillCraft → Configuration → Routing** shows the same in Odoo.
 
 - **Web server:** a request stays open for up to 25 seconds. Allow at least 40 seconds in the reverse proxy, for example
   `proxy_read_timeout 60s;` in nginx, which is also its default. Odoo's own `limit_time_real` must also be longer. The default is 120 seconds.
@@ -436,7 +436,7 @@ above.
 1. In BillCraft, open **Settings → Server → Automation credentials**, and create a credential for the
    organization of this company with the scope `notify`. If you also route vendor bills, choose `upload` and
    `notify` for the same credential.
-2. In Odoo, open **Accounting → Configuration → BillCraft Routing**, and enter the company, BillCraft's address
+2. In Odoo, open **BillCraft → Configuration → Routing**, and enter the company, BillCraft's address
    and the credential.
 3. Save, select **Check Connection**, and then turn on **Notify BillCraft about changes**.
 

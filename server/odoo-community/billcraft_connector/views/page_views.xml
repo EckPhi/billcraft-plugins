@@ -5,7 +5,4 @@
         <field name="tag">billcraft_connector.page</field>
         <field name="path">billcraft</field>
     </record>
-
-    <menuitem id="menu_page" action="action_page" parent="account.menu_finance_payables" sequence="85"
-              groups="account.group_account_invoice,account.group_account_readonly"/>
 </odoo>
