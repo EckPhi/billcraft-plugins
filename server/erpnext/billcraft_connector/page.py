@@ -70,7 +70,7 @@ def recent(company):
         order_by="creation desc", limit_page_length=RECENT,
     )  # fmt: skip
     return [
-        {"id": row.name, "file_name": row.file_name, "state": STATES[row.status], "text": row.reason,
+        {"id": row.name, "file_name": row.file_name, "state": STATES[row.status], "text": uploads.shown(row.reason),
          "at": moment(row.sent_at or row.creation)}
         for row in rows
     ]  # fmt: skip

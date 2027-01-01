@@ -175,9 +175,10 @@ class BillcraftUpload(models.Model):
         self.write({"state": state, "reason": reason, "document": document, "attempts": self.attempts + 1,
                     "sent_at": fields.Datetime.now()})
         if self.create_uid.active and not self.source_email:
+            # The request comes from BillCraft's account, but the person reads the result.
+            text = self.with_context(lang=self.create_uid.lang)._billcraft_text(state, reason)
             self.create_uid._bus_send("simple_notification", {
-                "type": "warning" if state == client.FAILED else "success", "title": self.name,
-                "message": self.result})
+                "type": "warning" if state == client.FAILED else "success", "title": self.name, "message": text})
 
     def action_retry(self):
         self.check_access("read")

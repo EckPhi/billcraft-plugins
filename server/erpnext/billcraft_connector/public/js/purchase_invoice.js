@@ -19,10 +19,10 @@ async function billcraft_notice(frm) {
 	frm.billcraft_notice = true;
 	frm.set_intro("");
 	frm.set_intro(
-		__("Supplier invoices of this company go through BillCraft, so you cannot save a new one here.") +
+		__("Supplier invoices of this company go through BillCraft, so you cannot save a new one here.", null, "BillCraft") +
 			(inbox
-				? ` <a href="${frappe.utils.escape_html(inbox)}" target="_blank" rel="noopener">${__("Open BillCraft")}</a>`
-				: ` <a href="/app/purchase-invoice">${__("Upload the PDF in the list of purchase invoices.")}</a>`),
+				? ` <a href="${frappe.utils.escape_html(inbox)}" target="_blank" rel="noopener">${__("Open BillCraft", null, "BillCraft")}</a>`
+				: ` <a href="/app/purchase-invoice">${__("Upload the PDF in the list of purchase invoices.", null, "BillCraft")}</a>`),
 		"orange"
 	);
 }

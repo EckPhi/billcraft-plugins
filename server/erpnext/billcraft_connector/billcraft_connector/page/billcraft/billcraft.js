@@ -1,7 +1,7 @@
 {% include "billcraft_connector/billcraft_connector/page/billcraft/shared.js" %}
 
 frappe.pages["billcraft"].on_page_load = (wrapper) => {
-	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("BillCraft"), single_column: true });
+	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("BillCraft", null, "BillCraft"), single_column: true });
 	const METHOD = "/api/method/billcraft_connector.";
 
 	async function call(method, { query, form, json } = {}) {
@@ -22,7 +22,7 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 		const messages = JSON.parse(reply._server_messages || "[]").map((text) => JSON.parse(text).message);
 		// ERPNext can format its messages.
 		const text = new DOMParser().parseFromString(messages.join(" "), "text/html").body.textContent;
-		const error = new Error(text || (response.status === 403 ? __("You cannot see supplier invoices of this company.") : __("ERPNext refused the request.")));
+		const error = new Error(text || (response.status === 403 ? __("You cannot see supplier invoices of this company.", null, "BillCraft") : __("ERPNext refused the request.", null, "BillCraft")));
 		error.refused = response.status === 403;
 		throw error;
 	}
@@ -42,7 +42,7 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 	wrapper.billcraft = window.billcraftPage.mount(page.main[0], {
 		erp: "ERPNext",
 		locale: (frappe.boot.lang || "en").replace("_", "-"),
-		_t: (text) => __(text),
+		_t: (text) => __(text, null, "BillCraft"),
 		load: (company) => call("page.state", { query: company ? { company } : {} }),
 		upload: async (company, file) => uploaded(await call("uploads.upload", { form: form({ company, file: [file, file.name] }) })),
 		retry: async (name) => uploaded(await call("uploads.retry", { form: form({ name }) })),
@@ -72,8 +72,8 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 			undo: (company, assignment) => call("credit_notes.undo", { form: form({ company, assignment }) }),
 			address: (id) => frappe.utils.get_form_link("Purchase Invoice", id),
 			booking: ({ id }) => frappe.utils.get_form_link("Bank Transaction", id),
-			assignNote: __("ERPNext books a journal entry dated today for each invoice, with its Payment Reconciliation. If the exchange rates differ, it also books the difference."),
-			undoNote: __("ERPNext cancels the journal entry. The credit note and the invoice are open again."),
+			assignNote: __("ERPNext books a journal entry dated today for each invoice, with its Payment Reconciliation. If the exchange rates differ, it also books the difference.", null, "BillCraft"),
+			undoNote: __("ERPNext cancels the journal entry. The credit note and the invoice are open again.", null, "BillCraft"),
 		},
 		bank: {
 			load: (company, limit) => call("bank_matching.state", { query: { company, limit } }),
@@ -82,8 +82,8 @@ frappe.pages["billcraft"].on_page_load = (wrapper) => {
 				call("bank_matching.match", { form: form({ company, booking, invoices: JSON.stringify(invoices), token }) }),
 			undo: (company, match) => call("bank_matching.undo", { form: form({ company, match }) }),
 			link: ({ id }) => frappe.utils.get_form_link("Bank Transaction", id),
-			matchNote: __("ERPNext books a payment entry dated %s and matches it with the booking."),
-			undoNote: __("ERPNext cancels the payment entry. The booking and the invoices are open again."),
+			matchNote: __("ERPNext books a payment entry dated %s and matches it with the booking.", null, "BillCraft"),
+			undoNote: __("ERPNext cancels the payment entry. The booking and the invoices are open again.", null, "BillCraft"),
 		},
 	});
 };

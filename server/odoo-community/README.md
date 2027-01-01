@@ -288,7 +288,7 @@ it never gets a credential, and the page also opens while BillCraft is off. It t
 Odoo deletes it after a week without contact, or if BillCraft turns it off.
 
 The page is for people with the invoicing or read-only rights of accounting. It follows the companies that are active in
-the company menu.
+the company menu. It is in English and German, in the language of the person.
 
 ### Match bank bookings
 

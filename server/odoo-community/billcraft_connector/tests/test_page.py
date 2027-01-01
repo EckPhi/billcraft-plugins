@@ -197,6 +197,21 @@ class TestPage(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(sorted(loaded), [
             f"/billcraft_connector/static/src/page/{name}" for name in ("billcraft.css", "page.js", "page.xml", "shared.js")])
 
+    def test_german(self):
+        self.env["res.lang"]._activate_lang("de_DE")
+        self.person.lang = "de_DE"
+        self.assertEqual(self.call("retry", upload_id=0), "Den Upload gibt es nicht mehr.")
+        found = self.url_open("/web/webclient/translations?lang=de_DE&mods=billcraft_connector").json()
+        texts = {text["id"]: text["string"] for text in found["modules"]["billcraft_connector"]["messages"]}
+        self.assertEqual((texts["Open"], texts["Match"]), ("Offen", "Abgleichen"))
+        # The answer comes with BillCraft's account, which has another language.
+        position = self.poll(None, accepts=["upload"])["position"]
+        self.upload(b"%PDF-1.7 a")
+        [request] = self.poll(position, accepts=["upload"])["requests"]
+        with patch.object(type(self.person), "_bus_send") as told:
+            self.answer(request, "refused", None, "rejected")
+        self.assertEqual(told.call_args.args[1]["message"], "BillCraft hat diese Datei nicht angenommen. Nur PDFs sind möglich.")
+
     def test_only_web_addresses_become_links(self):
         for url in ("javascript:alert(1)", "https:", "//x", 1):
             with self.assertRaises(ValueError):
