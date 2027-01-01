@@ -302,7 +302,9 @@ it never gets a credential, and the page also opens while BillCraft is off. It t
 Odoo deletes it after a week without contact, or if BillCraft turns it off.
 
 The page is for people with the invoicing or read-only rights of accounting. It follows the companies that are active in
-the company menu. It is in English and German, in the language of the person.
+the company menu. The page, the settings, and the fields and lists of the module are in English and German, in the
+language of the person. In German, **BillCraft Routing** is called **BillCraft-Einstellungen**, and the groups **BillCraft
+Direct Bills** and **BillCraft Vendor Sync** are called **BillCraft-Direkterfassung** and **BillCraft-Lieferantenabgleich**.
 
 ### Match bank bookings
 
