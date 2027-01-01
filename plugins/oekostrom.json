@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "oekostrom",
   "name": "oekostrom AG",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "minBillCraftVersion": "2.8.0",
   "description": "Collects original invoice PDFs and credit notes from the Austrian oekostrom customer portal. Experimental; authenticated validation pending.",
   "homepage": "https://oekostrom.at",
@@ -85,5 +85,10 @@
         }
       ]
     }
-  ]
+  ],
+  "translations": {
+    "de": {
+      "Collects original invoice PDFs and credit notes from the Austrian oekostrom customer portal. Experimental; authenticated validation pending.": "Holt die Original-PDFs von Rechnungen und Gutschriften aus dem österreichischen Kundenportal von oekostrom. Noch in Erprobung; mit einem echten Konto noch nicht geprüft."
+    }
+  }
 }

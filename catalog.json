@@ -1,11 +1,20 @@
 {
   "schemaVersion": 1,
-  "generation": 28,
+  "generation": 29,
   "plugins": [
     {
       "id": "billcraft-azure-ocr",
       "kind": "ocr-provider",
       "releases": [
+        {
+          "version": "1.0.1",
+          "minBillCraftVersion": "2.12.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-azure-ocr-v1.0.1/billcraft-azure-ocr.zip",
+          "sha256": "f8388c4285b74dc592fa5dad6b06c4b09ae45658232f926e0a67e860f80d19b1",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.0.0",
           "minBillCraftVersion": "2.12.0",
@@ -23,6 +32,15 @@
       "kind": "ocr-provider",
       "releases": [
         {
+          "version": "1.0.1",
+          "minBillCraftVersion": "2.12.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-docling-ocr-v1.0.1/billcraft-docling-ocr.zip",
+          "sha256": "8f659cb1b2bb5d53886b61fc9eac82bd2aab9ddbf8b102d8af52ae7277b162e9",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "1.0.0",
           "minBillCraftVersion": "2.12.0",
           "packageSchemaVersion": 1,
@@ -39,6 +57,15 @@
       "kind": "ocr-provider",
       "releases": [
         {
+          "version": "1.0.1",
+          "minBillCraftVersion": "2.12.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-google-ocr-v1.0.1/billcraft-google-ocr.zip",
+          "sha256": "839446a3059fc92921d9b08b00b43cc50fb2b44a9c4277af980e9ccfb609196d",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "1.0.0",
           "minBillCraftVersion": "2.12.0",
           "packageSchemaVersion": 1,
@@ -54,6 +81,15 @@
       "id": "billcraft-lexware",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.2.1",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-lexware-v1.2.1/billcraft-lexware.zip",
+          "sha256": "4eeda4851afc478b636fe6be1bc250f226fbad18ab6f2831b7323400fe5dc75a",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.2.0",
           "minBillCraftVersion": "2.8.0",
@@ -116,6 +152,15 @@
       "kind": "ocr-provider",
       "releases": [
         {
+          "version": "1.0.1",
+          "minBillCraftVersion": "2.12.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-mistral-ocr-v1.0.1/billcraft-mistral-ocr.zip",
+          "sha256": "b7f17de4d5411b74f363acba81bc6f58f5383259d7cd9968acd8d6531a5b9d85",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "1.0.0",
           "minBillCraftVersion": "2.12.0",
           "packageSchemaVersion": 1,
@@ -131,6 +176,15 @@
       "id": "billcraft-paperless",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.2.1",
+          "minBillCraftVersion": "2.15.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-paperless-v1.2.1/billcraft-paperless.zip",
+          "sha256": "3c3cc89b1b32af51055f4910c38908352605dff1acba31ab3ec4c440bcadfdce",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.2.0",
           "minBillCraftVersion": "2.15.0",
@@ -201,6 +255,15 @@
       "id": "billcraft-sevdesk",
       "kind": "exporter",
       "releases": [
+        {
+          "version": "1.3.1",
+          "minBillCraftVersion": "2.15.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/billcraft-sevdesk-v1.3.1/billcraft-sevdesk.zip",
+          "sha256": "cf25f2a0fe71b9f1d6996ca95b91a604c835699ec3cecd018058495133114fbf",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "1.3.0",
           "minBillCraftVersion": "2.15.0",
@@ -281,6 +344,13 @@
       "kind": "invoice-collector",
       "releases": [
         {
+          "version": "0.1.5",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/drei-at-v0.1.5/drei-at.json",
+          "sha256": "1f6fb7e1d2b77e03de886ef135ac75a67fb19b1799dfa47e7f7362726b7c722c"
+        },
+        {
           "version": "0.1.4",
           "minBillCraftVersion": "2.8.0",
           "packageSchemaVersion": 1,
@@ -301,6 +371,13 @@
       "id": "energie-ag",
       "kind": "invoice-collector",
       "releases": [
+        {
+          "version": "0.1.2",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/energie-ag-v0.1.2/energie-ag.json",
+          "sha256": "6d8b9e11e4a06e0d943f7247b3de199b4d409d932492c2bd099c8d28ae5edce3"
+        },
         {
           "version": "0.1.1",
           "minBillCraftVersion": "2.8.0",
@@ -447,6 +524,15 @@
       "kind": "supplier-data-provider",
       "releases": [
         {
+          "version": "0.3.1",
+          "minBillCraftVersion": "2.11.0",
+          "packageSchemaVersion": 2,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/firmenbuch-hvd-v0.3.1/firmenbuch-hvd.zip",
+          "sha256": "51d3c1ce1f9ca08d58cf1bb56aa042106f56c81d86c2aed3a6016526dfebc3b9",
+          "contractVersion": 2,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "0.3.0",
           "minBillCraftVersion": "2.11.0",
           "packageSchemaVersion": 2,
@@ -472,6 +558,15 @@
       "kind": "supplier-data-provider",
       "releases": [
         {
+          "version": "0.1.4",
+          "minBillCraftVersion": "2.10.0",
+          "packageSchemaVersion": 2,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/gisa-v1-v0.1.4/gisa-v1.zip",
+          "sha256": "3dd4a5be5af45642b7d4ff86e4f367dd7c92a9ac77862f97df5c7c436c72763c",
+          "contractVersion": 1,
+          "wasmAbiVersion": 1
+        },
+        {
           "version": "0.1.3",
           "minBillCraftVersion": "2.10.0",
           "packageSchemaVersion": 2,
@@ -487,6 +582,13 @@
       "id": "gogreenenergy",
       "kind": "invoice-collector",
       "releases": [
+        {
+          "version": "0.1.5",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/gogreenenergy-v0.1.5/gogreenenergy.json",
+          "sha256": "b86f19781c68c13d900324ab09bdca1b7f9720dc04abbba82e9943b9c65ff2cc"
+        },
         {
           "version": "0.1.4",
           "minBillCraftVersion": "2.8.0",
@@ -516,6 +618,13 @@
       "kind": "invoice-collector",
       "releases": [
         {
+          "version": "0.2.2",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/lidl-connect-at-v0.2.2/lidl-connect-at.json",
+          "sha256": "1cdf359d66ddb274de678044157f4e64e854200f2df1aea782bf5c426f5e2d17"
+        },
+        {
           "version": "0.2.1",
           "minBillCraftVersion": "2.8.0",
           "packageSchemaVersion": 1,
@@ -536,6 +645,13 @@
       "id": "netcup",
       "kind": "invoice-collector",
       "releases": [
+        {
+          "version": "0.1.4",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/netcup-v0.1.4/netcup.json",
+          "sha256": "69ae21615e3f415426aeadb83d86db7c8577efeb103c08727d175b4a559043c5"
+        },
         {
           "version": "0.1.3",
           "minBillCraftVersion": "2.8.0",
@@ -682,6 +798,13 @@
       "kind": "invoice-collector",
       "releases": [
         {
+          "version": "0.1.8",
+          "minBillCraftVersion": "2.8.0",
+          "packageSchemaVersion": 1,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/oekostrom-v0.1.8/oekostrom.json",
+          "sha256": "1856f92442fa60f096200f32035a6f95454f2287297423289d8f9930999732bb"
+        },
+        {
           "version": "0.1.7",
           "minBillCraftVersion": "2.8.0",
           "packageSchemaVersion": 1,
@@ -702,6 +825,15 @@
       "id": "vies",
       "kind": "supplier-data-provider",
       "releases": [
+        {
+          "version": "0.1.2",
+          "minBillCraftVersion": "2.9.0",
+          "packageSchemaVersion": 2,
+          "downloadUrl": "https://github.com/EckPhi/billcraft-plugins/releases/download/vies-v0.1.2/vies.zip",
+          "sha256": "ccbfcabc2a65d09667719a9097d8113aa8800d485993f7f629d3bc6fcd903599",
+          "contractVersion": 2,
+          "wasmAbiVersion": 1
+        },
         {
           "version": "0.1.1",
           "minBillCraftVersion": "2.9.0",
