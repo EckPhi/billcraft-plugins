@@ -312,8 +312,10 @@ class TestVendors(AccountTestInvoicingCommon, HttpCase):
     def test_other_accounts_are_added_beside_the_first_one(self):
         supplier = self.supplier()
         first = self.account(supplier)
-        self.account(supplier, "12345")
-        self.assertEqual(self.read(supplier)["other_accounts"], [])
+        # BillCraft cannot use an account without an IBAN, even if it is the first one.
+        self.account(supplier, "12345").sequence = first.sequence - 1
+        found = self.read(supplier)
+        self.assertEqual((found["values"]["iban"], found["other_accounts"]), (IBAN, []))
         third = "GB82WEST12345698765432"
         text = f"{OTHER_IBAN} COBADEFF, {third}"
         self.share([self.entry(supplier, ("other_banks", "to_erp", text, ""), condition="waiting")])

@@ -55,11 +55,12 @@ def primary(doctype, supplier):
 
 
 def accounts(supplier, **filters):
-    """The bank accounts of a supplier, the default one first."""
-    return frappe.get_all(
+    """The bank accounts of a supplier, the default one first. BillCraft only knows accounts with an IBAN, so others come last."""
+    found = frappe.get_all(
         ACCOUNT, {"party_type": SUPPLIER, "party": supplier, "is_company_account": 0, **filters},
         ["name", "iban", "bank", "disabled", "is_default", "modified", "modified_by"], order_by="is_default desc, creation, name",
     )  # fmt: skip
+    return sorted(found, key=lambda row: not vendors.is_iban(vendors.letters(row.iban)))
 
 
 def snapshot(name):

@@ -53,9 +53,10 @@ class ResPartner(models.Model):
                 ("partner_share", "=", True), ("ref_company_ids", "=", False)]
 
     def _billcraft_accounts(self):
-        """The bank accounts that the company can use, the first one first."""
-        return self.bank_ids.filtered_domain(
+        """The bank accounts that the company can use, the first one first. BillCraft only knows accounts with an IBAN, so others come last."""
+        banks = self.bank_ids.filtered_domain(
             [("active", "=", True), *self.env["res.partner.bank"]._check_company_domain(self.env.company)]).sorted(lambda bank: (bank.sequence, bank.id))
+        return banks.sorted(lambda bank: not vendors.is_iban(vendors.letters(bank.account_number)))
 
     def _billcraft_vendor_snapshot(self):
         self.ensure_one()
