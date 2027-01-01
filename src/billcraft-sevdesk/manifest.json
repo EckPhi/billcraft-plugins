@@ -1,7 +1,7 @@
 {
   "id": "billcraft-sevdesk",
   "name": "sevdesk",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "minBillCraftVersion": "2.15.0",
   "kind": "exporter",
   "schemaVersion": 1,
@@ -56,6 +56,26 @@
           "User-Agent": "BillCraft"
         }
       }
+    }
+  },
+  "translations": {
+    "de": {
+      "Upload invoices to sevdesk": "Lädt Rechnungen zu sevdesk hoch",
+      "API token": "API-Token",
+      "sevdesk settings → Users → API token": "Einstellungen von sevdesk → Benutzer → API-Token",
+      "Default tax rate (%)": "Standard-Steuersatz (%)",
+      "Used for vouchers when no tax amount is known.": "Gilt für Belege, wenn kein Steuerbetrag bekannt ist.",
+      "API key saved; it is checked on the first export": "API-Schlüssel gespeichert; er wird beim ersten Export geprüft",
+      "Sent without the tags {0}. {1}": "Ohne die Schlagwörter {0} gesendet. {+1}",
+      "Sent without the tag {0}. {1}": "Ohne das Schlagwort {0} gesendet. {+1}",
+      "Sent without the tags {0}, and {1} more. {2}": "Ohne die Schlagwörter {0} und {1} weitere gesendet. {+2}",
+      "BillCraft sends {0} tags at most": "BillCraft sendet höchstens {0} Schlagwörter",
+      "Adding tags failed with status {0}": "Das Hinzufügen der Schlagwörter ist fehlgeschlagen, Status {0}",
+      "sevdesk did not return the ID of the voucher": "sevdesk hat keine ID des Belegs zurückgegeben",
+      "sevdesk upload did not return filename": "sevdesk hat beim Hochladen keinen Dateinamen zurückgegeben",
+      "sevdesk upload failed: {0}": "Das Hochladen zu sevdesk ist fehlgeschlagen: {0}",
+      "sevdesk voucher creation failed: {0}": "Der Beleg konnte in sevdesk nicht angelegt werden: {0}",
+      "Adding tags failed: {0}": "Das Hinzufügen der Schlagwörter ist fehlgeschlagen: {0}"
     }
   }
 }

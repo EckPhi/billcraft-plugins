@@ -1,7 +1,7 @@
 {
   "id": "firmenbuch-hvd",
   "name": "Austrian Firmenbuch HVD",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "minBillCraftVersion": "2.11.0",
   "kind": "supplier-data-provider",
   "schemaVersion": 2,
@@ -49,5 +49,11 @@
     "url": "https://justizonline.gv.at/jop/web/iwg/terms",
     "notice": "Firmenbuch HVD is provided by the Republic of Austria, represented by the Ministry of Justice (BMJ). Each lookup sends the Firmenbuch number, and each company search the entered name, from your server to JustizOnline. You need your own API key and an approved JustizOnline application that covers your intended use. The right of use is not transferable. You may share the data with parent, subsidiary and other linked companies (§ 189a Z 6-9 UGB) only if they commit to the terms. Do not pass essentially unchanged raw data to other companies. If you reuse the data, name the source, clearly mark changes and additions, and comply with data protection law. The BMJ may ask for free access to check your use, and may end it with 30 days' notice for good cause.",
     "checkedOn": "2026-12-27"
+  },
+  "translations": {
+    "de": {
+      "Official Austrian company name and registered business address by Firmenbuch number, and a search by company name.": "Amtlicher Firmenname und Geschäftsanschrift in Österreich nach Firmenbuchnummer, und eine Suche nach dem Firmennamen.",
+      "Firmenbuch HVD is provided by the Republic of Austria, represented by the Ministry of Justice (BMJ). Each lookup sends the Firmenbuch number, and each company search the entered name, from your server to JustizOnline. You need your own API key and an approved JustizOnline application that covers your intended use. The right of use is not transferable. You may share the data with parent, subsidiary and other linked companies (§ 189a Z 6-9 UGB) only if they commit to the terms. Do not pass essentially unchanged raw data to other companies. If you reuse the data, name the source, clearly mark changes and additions, and comply with data protection law. The BMJ may ask for free access to check your use, and may end it with 30 days' notice for good cause.": "Firmenbuch HVD wird von der Republik Österreich, vertreten durch das Bundesministerium für Justiz (BMJ), bereitgestellt. Jede Abfrage sendet die Firmenbuchnummer und jede Firmensuche den eingegebenen Namen von Ihrem Server an JustizOnline. Sie brauchen einen eigenen API-Schlüssel und einen genehmigten Antrag bei JustizOnline, der Ihre geplante Nutzung abdeckt. Das Nutzungsrecht ist nicht übertragbar. Mit Mutter-, Tochter- und anderen verbundenen Unternehmen (§ 189a Z 6-9 UGB) dürfen Sie die Daten nur teilen, wenn diese sich zu den Bedingungen verpflichten. Geben Sie im Wesentlichen unveränderte Rohdaten nicht an andere Unternehmen weiter. Wenn Sie die Daten weiterverwenden, nennen Sie die Quelle, kennzeichnen Sie Änderungen und Ergänzungen deutlich und halten Sie das Datenschutzrecht ein. Das BMJ kann kostenlosen Zugang verlangen, um Ihre Nutzung zu prüfen, und sie aus wichtigem Grund mit einer Frist von 30 Tagen beenden."
+    }
   }
 }

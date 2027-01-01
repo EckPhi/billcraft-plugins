@@ -1,7 +1,7 @@
 {
   "id": "gisa-v1",
   "name": "GISA v1",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "minBillCraftVersion": "2.10.0",
   "kind": "supplier-data-provider",
   "schemaVersion": 2,
@@ -39,5 +39,10 @@
         "content_type": "application/xml"
       }
     ]
+  },
+  "translations": {
+    "de": {
+      "GISA is run by the Austrian Federal Ministry for Economy, Energy and Tourism. Each lookup sends the trade number and the holder's name from your server to GISA. The holder can be a private individual. The interface is only for validating individual persons or businesses. Bulk queries, such as lists of industries or founders, are outside its purpose. You are responsible for meeting the data protection obligations that apply to your use, including the GDPR. The operator does not guarantee that the data is correct or complete, or that the service is available. Check that your setup and use comply before you activate this provider.": "GISA wird vom österreichischen Bundesministerium für Wirtschaft, Energie und Tourismus betrieben. Jede Abfrage sendet die GISA-Zahl und den Namen des Inhabers von Ihrem Server an GISA. Der Inhaber kann eine Privatperson sein. Die Schnittstelle dient nur der Überprüfung einzelner Personen oder Unternehmen. Massenabfragen, etwa Listen von Branchen oder Gründern, entsprechen nicht ihrem Zweck. Sie sind dafür verantwortlich, die Pflichten zum Datenschutz zu erfüllen, die für Ihre Nutzung gelten, auch die der DSGVO. Der Betreiber garantiert weder, dass die Daten richtig oder vollständig sind, noch dass der Dienst verfügbar ist. Prüfen Sie, ob Ihre Einrichtung und Nutzung den Bedingungen entsprechen, bevor Sie diesen Anbieter einschalten."
+    }
   }
 }
