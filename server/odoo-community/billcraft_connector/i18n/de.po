@@ -120,7 +120,7 @@ msgstr "Höher als üblich"
 #. odoo-javascript
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Missing tag"
-msgstr "Tag fehlt"
+msgstr "Schlagwort fehlt"
 
 #. module: billcraft_connector
 #. odoo-javascript
@@ -984,7 +984,7 @@ msgstr "BillCraft weiß nicht, welcher Lieferant in %s das ist. Wählen Sie ihn 
 #. odoo-javascript
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "The invoice in BillCraft lacks something, for example a date or a required tag. So BillCraft has not looked for it."
-msgstr "Der Rechnung in BillCraft fehlt etwas, zum Beispiel ein Datum oder ein Pflicht-Tag. Deshalb hat BillCraft nicht nach ihr gesucht."
+msgstr "Der Rechnung in BillCraft fehlt etwas, zum Beispiel ein Datum oder ein Pflicht-Schlagwort. Deshalb hat BillCraft nicht nach ihr gesucht."
 
 #. module: billcraft_connector
 #. odoo-javascript
@@ -1644,7 +1644,7 @@ msgstr "%s Lieferanten sind auf beiden Seiten gleich."
 #. odoo-javascript
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Start their sync"
-msgstr "Ihren Abgleich starten"
+msgstr "Abgleich dieser Lieferanten starten"
 
 #. module: billcraft_connector
 #. odoo-javascript

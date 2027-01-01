@@ -16,7 +16,7 @@ Payment unknown,Zahlung unbekannt,BillCraft
 Invoice or credit note?,Rechnung oder Gutschrift?,BillCraft
 Same invoice twice?,Rechnung doppelt?,BillCraft
 Higher than usual,Höher als üblich,BillCraft
-Missing tag,Tag fehlt,BillCraft
+Missing tag,Schlagwort fehlt,BillCraft
 Missing PDF,PDF fehlt,BillCraft
 Missing invoice,Rechnung fehlt,BillCraft
 Export failed,Export fehlgeschlagen,BillCraft
@@ -158,7 +158,7 @@ The assignment of %s was undone.,Die Zuordnung von %s wurde rückgängig gemacht
 Same invoice number and supplier,Gleiche Rechnungsnummer und gleicher Lieferant,BillCraft
 Names this BillCraft document,Nennt dieses BillCraft-Dokument,BillCraft
 "BillCraft does not know which supplier in %s this is. Choose it in BillCraft, on the page of the plugin.","BillCraft weiß nicht, welcher Lieferant in %s das ist. Wählen Sie ihn in BillCraft auf der Seite des Plugins aus.",BillCraft
-"The invoice in BillCraft lacks something, for example a date or a required tag. So BillCraft has not looked for it.","Der Rechnung in BillCraft fehlt etwas, zum Beispiel ein Datum oder ein Pflicht-Tag. Deshalb hat BillCraft nicht nach ihr gesucht.",BillCraft
+"The invoice in BillCraft lacks something, for example a date or a required tag. So BillCraft has not looked for it.","Der Rechnung in BillCraft fehlt etwas, zum Beispiel ein Datum oder ein Pflicht-Schlagwort. Deshalb hat BillCraft nicht nach ihr gesucht.",BillCraft
 BillCraft could not search %s for this invoice. Check again later.,BillCraft konnte %s nicht nach dieser Rechnung durchsuchen. Prüfen Sie später erneut.,BillCraft
 The invoice in BillCraft has changed.,Die Rechnung in BillCraft hat sich geändert.,BillCraft
 The invoice in %s has changed.,Die Rechnung in %s hat sich geändert.,BillCraft
@@ -268,7 +268,7 @@ All linked suppliers are the same in BillCraft.,Alle verknüpften Lieferanten si
 BillCraft compares the suppliers now.,BillCraft vergleicht die Lieferanten jetzt.,BillCraft
 BillCraft has not compared the suppliers yet.,BillCraft hat die Lieferanten noch nicht verglichen.,BillCraft
 %s suppliers are the same on both sides.,%s Lieferanten sind auf beiden Seiten gleich.,BillCraft
-Start their sync,Ihren Abgleich starten,BillCraft
+Start their sync,Abgleich dieser Lieferanten starten,BillCraft
 Asked for on this page,Auf dieser Seite veranlasst,BillCraft
 Next suppliers,Nächste Lieferanten,BillCraft
 Start the sync,Abgleich starten,BillCraft
@@ -390,6 +390,9 @@ Enter this value in ERPNext.,Tragen Sie diesen Wert in ERPNext ein.
 You need the right to change bank accounts.,"Sie brauchen das Recht, Bankkonten zu ändern."
 BillCraft has to compare the supplier again before you can confirm its bank account. Select Check again.,"BillCraft muss den Lieferanten erneut vergleichen, bevor Sie sein Bankkonto bestätigen können. Wählen Sie „Erneut prüfen“."
 {0} suppliers,{0} Lieferanten
+The name of the supplier is too long for ERPNext.,Der Name des Lieferanten ist zu lang für ERPNext.
+The VAT ID of the supplier is too long for ERPNext.,Die UID-Nummer des Lieferanten ist zu lang für ERPNext.
+The website of the supplier is too long for ERPNext.,Die Website des Lieferanten ist zu lang für ERPNext.
 ERPNext does not delete an address. Remove it in the supplier.,ERPNext löscht keine Adresse. Entfernen Sie sie beim Lieferanten.
 Disable the bank account of the supplier in ERPNext to remove it.,"Deaktivieren Sie das Bankkonto des Lieferanten in ERPNext, um es zu entfernen."
 The contact has more email addresses. Remove them in ERPNext.,Der Kontakt hat weitere E-Mail-Adressen. Entfernen Sie sie in ERPNext.

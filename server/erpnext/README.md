@@ -302,6 +302,7 @@ administrator who does not want the link should hide it instead of deleting it, 
 The page is in English and German, in the language of the person. ERPNext stores the result of an upload in the
 language of the person who uploaded the file. You can change or add texts under **Translation**. For the texts of the page,
 enter `BillCraft` as the context, so that the same words elsewhere in ERPNext stay as they are.
+Messages from the server, such as the result of an upload, have no context.
 
 ### Match bank bookings
 
