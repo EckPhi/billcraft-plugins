@@ -284,8 +284,8 @@ BillCraft's ERP preview. This changes nothing in ERPNext.
 
 ## BillCraft page
 
-In ERPNext 16, **BillCraft** is a tile on the start page, with a menu of its own: **Overview**, **Uploads**, and for a
-System Manager **Configuration → BillCraft Routing**. In ERPNext 15, the page is beside **Purchase Invoice** in the workspace
+In ERPNext 16 (Frappe 16.50 or later), **BillCraft** is a tile on the start page, with a menu of its own: **Overview**, **Uploads**, and for a
+System Manager **Configuration → BillCraft Routing**. Before that, the page is beside **Purchase Invoice** in the workspace
 **Payables**. You can always open it at `/app/billcraft`. It shows for one company:
 
 - **What is open in BillCraft:** invoices to review, ERP records that need a decision, and open issues, with links. An
@@ -315,7 +315,7 @@ limit them to some suppliers or invoices see no open work, because BillCraft's l
 shown to people who can open the page and read purchase invoices. In ERPNext 15, an administrator who does not want the link
 should hide it instead of deleting it, because an upgrade adds a missing one again.
 
-Older versions put the page into the sidebar of **Accounts** in ERPNext 16. The upgrade removes that link.
+Older versions put the page into the sidebar of **Accounts** there. The upgrade removes that link.
 
 The page, the settings, and the fields and lists of the app are in English and German, in the language of the person.
 ERPNext stores the result of an upload in the language of the person who uploaded the file. You can change or add texts

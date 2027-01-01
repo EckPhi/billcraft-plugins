@@ -12,7 +12,7 @@ PAGE = "billcraft"
 
 
 def add_to_workspace():
-    """Offer the page beside the purchase invoices in ERPNext 15. In ERPNext 16, BillCraft is an app with its own menu.
+    """Offer the page beside the purchase invoices in ERPNext 15. Since Frappe 16.50, BillCraft is an app with its own menu.
 
     An update of ERPNext can replace the link. Repeating this changes nothing."""
     if frappe.db.exists("DocType", "Dock"):
