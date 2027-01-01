@@ -96,6 +96,8 @@ class PageTests(unittest.TestCase):
 
         found = get_all_translations("de")
         self.assertEqual((found["Open:BillCraft"], found["Match:BillCraft"]), ("Offen", "Abgleichen"))
+        for text in ("Not Sent:BillCraft Upload", "Service From:Purchase Invoice", "Check Connection:BillCraft", "BillCraft Routing"):
+            self.assertIn(text, found)
         # The app does not change a text of ERPNext.
         own, others = (get_translations_from_apps("de", apps) for apps in (["billcraft_connector"], ["frappe", "erpnext"]))
         self.assertTrue(own)

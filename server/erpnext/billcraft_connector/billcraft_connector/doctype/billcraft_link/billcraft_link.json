@@ -96,7 +96,7 @@
  ],
  "in_create": 1,
  "links": [],
- "modified": "2026-12-31 14:00:00.000000",
+ "modified": "2027-01-01 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "BillCraft Connector",
  "name": "BillCraft Link",
@@ -111,5 +111,9 @@
  ],
  "sort_field": "creation",
  "sort_order": "DESC",
- "states": []
+ "states": [
+  {"color": "Orange", "title": "Waiting"},
+  {"color": "Green", "title": "Linked"},
+  {"color": "Red", "title": "Failed"}
+ ]
 }

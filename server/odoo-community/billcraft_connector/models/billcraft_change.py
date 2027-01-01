@@ -39,8 +39,8 @@ class BillcraftChange(models.Model):
     position = fields.Integer()
     # Instead of a change, something that a person asks BillCraft to do.
     kind = fields.Char()
-    upload_id = fields.Many2one("billcraft.upload", index="btree_not_null", ondelete="cascade")
-    link_id = fields.Many2one("billcraft.link", index="btree_not_null", ondelete="cascade")
+    upload_id = fields.Many2one("billcraft.upload", "BillCraft Upload", index="btree_not_null", ondelete="cascade")
+    link_id = fields.Many2one("billcraft.link", "BillCraft Link", index="btree_not_null", ondelete="cascade")
     # How many of BillCraft's invoices to leave out of the list.
     skip = fields.Integer()
     # The same for its vendors, and what a person asks it to do with one.
