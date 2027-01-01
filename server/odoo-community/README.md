@@ -382,7 +382,7 @@ by default. It needs BillCraft 2.14.0 or later, version 0.9.0 of the plugin, the
   is off is compared when it returns.
 - **Bank accounts:** a new bank account from BillCraft is saved only after a person has compared the old and the new one here
   and confirmed it, while BillCraft is connected. A new one from Odoo waits for a person in BillCraft.
-- **Several bank accounts:** the other accounts of a supplier are compared as one detail, by their IBANs, and confirmed in the same way.
+- **Several bank accounts:** the other accounts of a supplier are compared as one detail, by their IBANs, once both sides have the same main account. They are confirmed in the same way.
   Saving adds the missing ones and leaves the main account as it is. [Bank matching](#match-bank-bookings) uses all of them. Archive an account in
   Odoo if the supplier no longer uses it. This needs version 0.12.0 of the plugin.
 - **Only on one side:** the page lists them and suggests pairs with the same VAT ID or IBAN. A person links them, or creates the missing
