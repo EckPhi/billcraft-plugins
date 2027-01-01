@@ -1,7 +1,7 @@
 {
   "id": "billcraft-lexware",
   "name": "Lexware Office",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "minBillCraftVersion": "2.8.0",
   "kind": "exporter",
   "schemaVersion": 1,
@@ -42,6 +42,17 @@
           "Accept": "application/json"
         }
       }
+    }
+  },
+  "translations": {
+    "de": {
+      "Upload invoices to Lexware": "Lädt Rechnungen zu Lexware hoch",
+      "Create a key at app.lexware.de/addons/public-api": "Erstellen Sie einen Schlüssel unter app.lexware.de/addons/public-api",
+      "API key": "API-Schlüssel",
+      "API key saved; it is checked on the first export": "API-Schlüssel gespeichert; er wird beim ersten Export geprüft",
+      "Lexware file upload failed: {0}": "Der Datei-Upload zu Lexware ist fehlgeschlagen: {0}",
+      "Lexware voucher creation failed: {0}": "Der Beleg konnte in Lexware nicht angelegt werden: {0}",
+      "Lexware voucher creation did not return voucher ID": "Lexware hat beim Anlegen des Belegs keine Beleg-ID zurückgegeben"
     }
   }
 }

@@ -1,7 +1,7 @@
 {
   "id": "billcraft-mistral-ocr",
   "name": "Mistral OCR 4.1",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Reads payment slips and the invoice fields that you choose.",
   "homepage": "https://mistral.ai",
   "minBillCraftVersion": "2.12.0",
@@ -15,5 +15,21 @@
     {"id": "region", "label": "Processing location", "type": "choice", "options": [["eu", "EU endpoint"], ["global", "Global endpoint"]]}
   ],
   "address": {"setting": "region", "values": {"eu": "https://api.eu.mistral.ai/v1/ocr", "global": "https://api.mistral.ai/v1/ocr"}},
-  "key": {"type": "bearer"}
+  "key": {"type": "bearer"},
+  "translations": {
+    "de": {
+      "Reads payment slips and the invoice fields that you choose.": "Liest Zahlscheine und die Rechnungsfelder, die Sie auswählen.",
+      "The request contains the PDF and the names of the wanted fields. Requests use your Mistral account's billing, region and retention settings.": "Die Anfrage enthält die PDF und die Namen der gewünschten Felder. Für Abrechnung, Region und Aufbewahrung gelten die Einstellungen Ihres Mistral-Kontos.",
+      "Processing location": "Ort der Verarbeitung",
+      "EU endpoint": "EU-Endpunkt",
+      "Global endpoint": "Globaler Endpunkt",
+      "The answer has no document annotation": "Die Antwort enthält keine Angaben zum Dokument",
+      "The answer has no model version": "Die Antwort nennt keine Version des Modells",
+      "The document annotation is not valid": "Die Angaben zum Dokument sind ungültig",
+      "The answer has no pages": "Die Antwort hat keine Seiten",
+      "A page has no number": "Eine Seite hat keine Nummer",
+      "The answer has an unknown format": "Die Antwort hat ein unbekanntes Format",
+      "The result is not valid": "Das Ergebnis ist ungültig"
+    }
+  }
 }

@@ -256,6 +256,11 @@ Raise `version` in the manifest whenever the package changes. CI rejects a chang
 reuses a published version. A change in `shared/` can affect every plugin, so raise the version
 of each one that CI reports.
 
+When you change a text that BillCraft shows, change it in `translations` of the manifest too. The
+English text is the key, and `tests/test_translations.py` names what is missing. BillCraft's
+[PLUGINS.md](https://github.com/EckPhi/billcraft/blob/main/PLUGINS.md#translations) explains the
+format. This also applies to the messages in `src/lib.rs`.
+
 ### Test the packages in BillCraft
 
 CI installs the built ZIP files in a disposable BillCraft server and runs them against local test

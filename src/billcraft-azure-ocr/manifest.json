@@ -1,7 +1,7 @@
 {
   "id": "billcraft-azure-ocr",
   "name": "Azure Document Intelligence",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Reads payment slips with the prebuilt-layout model.",
   "homepage": "https://azure.microsoft.com",
   "minBillCraftVersion": "2.12.0",
@@ -18,5 +18,24 @@
     {"id": "tier", "label": "Azure pricing tier", "type": "choice", "options": [["f0", "F0 (free)"], ["s0", "S0 (standard)"]]}
   ],
   "address": {"setting": "endpoint"},
-  "key": {"type": "header", "name": "Ocp-Apim-Subscription-Key"}
+  "key": {"type": "header", "name": "Ocp-Apim-Subscription-Key"},
+  "translations": {
+    "de": {
+      "Reads payment slips with the prebuilt-layout model.": "Liest Zahlscheine mit dem Modell prebuilt-layout.",
+      "The request contains the PDF. F0 lists 500 free pages per month and limits each request to 2 pages and 4 MB. BillCraft rejects larger PDFs before the upload. S0 has standard charges. Set quotas in Azure, because BillCraft cannot guarantee free usage.": "Die Anfrage enthält die PDF. F0 umfasst laut Azure 500 kostenlose Seiten pro Monat und höchstens 2 Seiten und 4 MB pro Anfrage. Größere PDFs lehnt BillCraft vor dem Hochladen ab. S0 kostet die üblichen Gebühren. Legen Sie Kontingente in Azure fest, denn BillCraft kann eine kostenlose Nutzung nicht garantieren.",
+      "Azure F0 supports up to 2 pages and 4 MB. Choose S0 or split the PDF": "Azure F0 unterstützt höchstens 2 Seiten und 4 MB. Wählen Sie S0 oder teilen Sie die PDF",
+      "Azure resource endpoint": "Endpunkt der Azure-Ressource",
+      "The HTTPS address that ends with .cognitiveservices.azure.com.": "Die HTTPS-Adresse, die auf .cognitiveservices.azure.com endet.",
+      "Azure pricing tier": "Azure-Tarif",
+      "F0 (free)": "F0 (kostenlos)",
+      "S0 (standard)": "S0 (Standard)",
+      "The analysis failed. Check your Azure resource before you retry": "Die Analyse ist fehlgeschlagen. Prüfen Sie Ihre Azure-Ressource, bevor Sie es noch einmal versuchen",
+      "Unknown status of the analysis": "Unbekannter Status der Analyse",
+      "The answer has no pages": "Die Antwort hat keine Seiten",
+      "A page has no number": "Eine Seite hat keine Nummer",
+      "A line has no text": "Eine Zeile hat keinen Text",
+      "The answer has an unknown format": "Die Antwort hat ein unbekanntes Format",
+      "The result is not valid": "Das Ergebnis ist ungültig"
+    }
+  }
 }

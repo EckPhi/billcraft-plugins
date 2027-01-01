@@ -1,7 +1,7 @@
 {
   "id": "billcraft-docling-ocr",
   "name": "Docling",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Reads payment slips on your own Docling server.",
   "homepage": "https://docling.ai",
   "minBillCraftVersion": "2.12.0",
@@ -16,5 +16,31 @@
     {"id": "preset", "label": "Docling OCR preset", "type": "text", "optional": true, "hint": "Optional. Without one, the server uses its default."}
   ],
   "address": {"setting": "endpoint"},
-  "key": {"type": "header", "name": "X-Api-Key", "optional": true}
+  "key": {"type": "header", "name": "X-Api-Key", "optional": true},
+  "translations": {
+    "de": {
+      "Reads payment slips on your own Docling server.": "Liest Zahlscheine auf Ihrem eigenen Docling-Server.",
+      "The request contains the PDF. This plugin uses the standard pipeline of Docling Serve and does not install Docling. To keep PDFs local, disable remote services on that server.": "Die Anfrage enthält die PDF. Dieses Plugin verwendet die Standard-Pipeline von Docling Serve und installiert Docling nicht. Damit PDFs bei Ihnen bleiben, schalten Sie externe Dienste auf diesem Server aus.",
+      "Docling server address": "Adresse des Docling-Servers",
+      "HTTP is allowed only in local and private networks. Docker host names need BC_DOCLING_HTTP_ORIGINS.": "HTTP ist nur in lokalen und privaten Netzwerken erlaubt. Hostnamen in Docker brauchen BC_DOCLING_HTTP_ORIGINS.",
+      "Docling version": "Docling-Version",
+      "Change this label after you update the models, so that BillCraft does not mix the results.": "Ändern Sie diese Bezeichnung, nachdem Sie die Modelle aktualisiert haben, damit BillCraft die Ergebnisse nicht vermischt.",
+      "Docling OCR preset": "OCR-Voreinstellung von Docling",
+      "Optional. Without one, the server uses its default.": "Optional. Ohne Angabe verwendet der Server seine eigene Voreinstellung.",
+      "A part of the document is missing": "Ein Teil des Dokuments fehlt",
+      "A table cell has no row": "Eine Tabellenzelle hat keine Zeile",
+      "A table has too many cells": "Eine Tabelle hat zu viele Zellen",
+      "Some text has no page": "Ein Text hat keine Seite",
+      "Some text is on a page that is missing": "Ein Text steht auf einer Seite, die fehlt",
+      "The answer has no reading order": "Die Antwort hat keine Lesereihenfolge",
+      "The conversion did not succeed. Check the configuration of the server": "Die Umwandlung ist fehlgeschlagen. Prüfen Sie die Konfiguration des Servers",
+      "The document contains itself": "Das Dokument enthält sich selbst",
+      "The document has too many parts": "Das Dokument hat zu viele Teile",
+      "The page numbers contradict each other": "Die Seitennummern widersprechen einander",
+      "The answer has no pages": "Die Antwort hat keine Seiten",
+      "A page has no number": "Eine Seite hat keine Nummer",
+      "The answer has an unknown format": "Die Antwort hat ein unbekanntes Format",
+      "The result is not valid": "Das Ergebnis ist ungültig"
+    }
+  }
 }

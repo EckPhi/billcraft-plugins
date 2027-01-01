@@ -1,7 +1,7 @@
 {
   "id": "vies",
   "name": "VIES VAT check",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minBillCraftVersion": "2.9.0",
   "kind": "supplier-data-provider",
   "schemaVersion": 2,
@@ -110,5 +110,11 @@
         "content_type": "application/json"
       }
     ]
+  },
+  "translations": {
+    "de": {
+      "Checks EU and Northern Ireland VAT numbers with the European Commission's VIES service.": "Prüft UID-Nummern aus der EU und Nordirland mit dem Dienst VIES der Europäischen Kommission.",
+      "VIES is run by the European Commission. Each lookup sends the supplier's VAT number from your server to the Commission. If you approve them, it also sends your own VAT number and, for Spanish suppliers, the name, address and company type. The terms describe checking the VAT numbers of customers in trade between EU countries, and do not mention checking suppliers. They forbid other uses, and copying or passing on the data, except as needed for legitimate use. Excessive use can get your IP address blocked. Check that your setup and use comply before you activate this provider.": "VIES wird von der Europäischen Kommission betrieben. Jede Abfrage sendet die UID-Nummer des Lieferanten von Ihrem Server an die Kommission. Wenn Sie dem zustimmen, sendet sie auch Ihre eigene UID-Nummer und bei spanischen Lieferanten Name, Adresse und Rechtsform. Die Bedingungen beschreiben die Prüfung der UID-Nummern von Kunden im Handel zwischen EU-Ländern und erwähnen die Prüfung von Lieferanten nicht. Sie verbieten andere Verwendungen sowie das Kopieren und Weitergeben der Daten, soweit es nicht für eine berechtigte Nutzung nötig ist. Bei übermäßiger Nutzung kann Ihre IP-Adresse gesperrt werden. Prüfen Sie, ob Ihre Einrichtung und Nutzung den Bedingungen entsprechen, bevor Sie diesen Anbieter einschalten."
+    }
   }
 }

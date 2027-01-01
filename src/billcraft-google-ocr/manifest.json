@@ -1,7 +1,7 @@
 {
   "id": "billcraft-google-ocr",
   "name": "Google Document AI",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Reads payment slips with an Enterprise Document OCR processor.",
   "homepage": "https://cloud.google.com",
   "minBillCraftVersion": "2.12.0",
@@ -20,5 +20,28 @@
     {"id": "version", "label": "Google processor version", "type": "text", "optional": true, "hint": "Optional. Without one, the processor uses its default version."}
   ],
   "address": {"setting": "region", "values": {"eu": "https://eu-documentai.googleapis.com", "us": "https://us-documentai.googleapis.com"}},
-  "key": {"type": "google-service-account"}
+  "key": {"type": "google-service-account"},
+  "translations": {
+    "de": {
+      "Reads payment slips with an Enterprise Document OCR processor.": "Liest Zahlscheine mit einem Prozessor für Enterprise Document OCR.",
+      "The request contains the PDF. Google lists the first 1,000 pages as free. You need a Google Cloud project with billing, the Document AI API, an OCR processor and a service account. A request can have up to 15 pages.": "Die Anfrage enthält die PDF. Laut Google sind die ersten 1.000 Seiten kostenlos. Sie brauchen ein Google-Cloud-Projekt mit Abrechnung, die Document AI API, einen OCR-Prozessor und ein Dienstkonto. Eine Anfrage kann höchstens 15 Seiten haben.",
+      "Google supports up to 15 pages per request. Split the PDF": "Google unterstützt höchstens 15 Seiten pro Anfrage. Teilen Sie die PDF",
+      "Processing location": "Ort der Verarbeitung",
+      "US": "USA",
+      "Google project ID": "Google-Projekt-ID",
+      "Google OCR processor ID": "ID des Google-OCR-Prozessors",
+      "Create an Enterprise Document OCR processor (OCR_PROCESSOR), not an invoice or form parser.": "Erstellen Sie einen Prozessor für Enterprise Document OCR (OCR_PROCESSOR), keinen Parser für Rechnungen oder Formulare.",
+      "Google processor version": "Version des Google-Prozessors",
+      "Optional. Without one, the processor uses its default version.": "Optional. Ohne Angabe verwendet der Prozessor seine Standardversion.",
+      "Select an Enterprise Document OCR processor (OCR_PROCESSOR). Other types have different prices and results": "Wählen Sie einen Prozessor für Enterprise Document OCR (OCR_PROCESSOR). Andere Typen haben andere Preise und Ergebnisse",
+      "A line refers to text that is missing": "Eine Zeile verweist auf Text, der fehlt",
+      "The answer has no document text": "Die Antwort enthält keinen Text des Dokuments",
+      "The processing of the document failed": "Die Verarbeitung des Dokuments ist fehlgeschlagen",
+      "The answer has no pages": "Die Antwort hat keine Seiten",
+      "A page has no number": "Eine Seite hat keine Nummer",
+      "A line has no text": "Eine Zeile hat keinen Text",
+      "The answer has an unknown format": "Die Antwort hat ein unbekanntes Format",
+      "The result is not valid": "Das Ergebnis ist ungültig"
+    }
+  }
 }

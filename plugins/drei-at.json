@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/invoiceradar/plugins/main/schema.json",
   "id": "drei-at",
   "name": "Drei Austria",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "minBillCraftVersion": "2.8.0",
   "description": "Collects original Kundenzone invoice PDFs for the signed-in billing account, across available years and pages. Uses saved login credentials and starts FriendlyCaptcha. Supports a separate saved Kundenkennwort for invoice access.",
   "homepage": "https://www.drei.at",
@@ -153,5 +153,11 @@
         }
       ]
     }
-  ]
+  ],
+  "translations": {
+    "de": {
+      "Collects original Kundenzone invoice PDFs for the signed-in billing account, across available years and pages. Uses saved login credentials and starts FriendlyCaptcha. Supports a separate saved Kundenkennwort for invoice access.": "Holt die Original-PDFs der Rechnungen aus der Kundenzone für das angemeldete Rechnungskonto, über alle verfügbaren Jahre und Seiten. Verwendet gespeicherte Zugangsdaten und startet FriendlyCaptcha. Ein eigenes Kundenkennwort für die Rechnungen lässt sich speichern.",
+      "Separate Drei customer password used to unlock invoices after MeinDrei login. This may differ from your login password. Leave empty to enter it manually.": "Eigenes Kennwort von Drei, das nach der Anmeldung bei MeinDrei die Rechnungen freischaltet. Es kann sich von Ihrem Anmeldepasswort unterscheiden. Leer lassen, um es selbst einzugeben."
+    }
+  }
 }

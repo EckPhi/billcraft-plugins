@@ -1,7 +1,7 @@
 {
   "id": "billcraft-paperless",
   "name": "Paperless-ngx",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "minBillCraftVersion": "2.15.0",
   "kind": "exporter",
   "schemaVersion": 1,
@@ -75,6 +75,31 @@
           "Accept": "application/json; version=9"
         }
       }
+    }
+  },
+  "translations": {
+    "de": {
+      "Upload invoices to your Paperless-ngx instance": "Lädt Rechnungen in Ihr Paperless-ngx hoch",
+      "Paperless address": "Adresse von Paperless",
+      "For example https://paperless.example.com": "Zum Beispiel https://paperless.example.com",
+      "API token": "API-Token",
+      "Paperless settings → API token": "Einstellungen von Paperless → API-Token",
+      "Sent without the tags {0}": "Ohne die Schlagwörter {0} gesendet",
+      "Sent without the tag {0}": "Ohne das Schlagwort {0} gesendet",
+      "BillCraft sends {0} tags at most": "BillCraft sendet höchstens {0} Schlagwörter",
+      "The Paperless user may not add new tags": "Der Paperless-Benutzer darf keine neuen Schlagwörter anlegen",
+      "The Paperless user may not view tags": "Der Paperless-Benutzer darf Schlagwörter nicht ansehen",
+      "Adding tags to Paperless failed with status {0}: {1}": "Das Anlegen von Schlagwörtern in Paperless ist fehlgeschlagen, Status {0}: {1}",
+      "Adding tags to Paperless failed: {0}": "Das Anlegen von Schlagwörtern in Paperless ist fehlgeschlagen: {0}",
+      "Looking up tags failed with status {0}": "Das Suchen der Schlagwörter ist fehlgeschlagen, Status {0}",
+      "Looking up tags failed: {0}": "Das Suchen der Schlagwörter ist fehlgeschlagen: {0}",
+      "Paperless did not return a list of tags": "Paperless hat keine Liste der Schlagwörter zurückgegeben",
+      "Paperless did not return the added tag": "Paperless hat das angelegte Schlagwort nicht zurückgegeben",
+      "Connected": "Verbunden",
+      "Connected. Invoices are sent without their tags, because the Paperless user may not view tags": "Verbunden. Rechnungen werden ohne ihre Schlagwörter gesendet, weil der Paperless-Benutzer Schlagwörter nicht ansehen darf",
+      "Invalid API token": "Ungültiges API-Token",
+      "Connection failed with status {0}": "Die Verbindung ist fehlgeschlagen, Status {0}",
+      "Paperless request failed with status {0}: {1}": "Die Anfrage an Paperless ist fehlgeschlagen, Status {0}: {1}"
     }
   }
 }
