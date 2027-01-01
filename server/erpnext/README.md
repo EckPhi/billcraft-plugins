@@ -313,10 +313,14 @@ The page is for the roles **Accounts User**, **Accounts Manager**, **Purchase Us
 limit them to some suppliers or invoices see no open work, because BillCraft's list contains all of them. An
 administrator who does not want the link should hide it instead of deleting it, because an upgrade adds a missing one again.
 
-The page is in English and German, in the language of the person. ERPNext stores the result of an upload in the
-language of the person who uploaded the file. You can change or add texts under **Translation**. For the texts of the page,
-enter `BillCraft` as the context, so that the same words elsewhere in ERPNext stay as they are.
-Messages from the server, such as the result of an upload, have no context.
+The page, the settings, and the fields and lists of the app are in English and German, in the language of the person.
+ERPNext stores the result of an upload in the language of the person who uploaded the file. You can change or add texts
+under **Translation**. Enter a context, so that the same words elsewhere in ERPNext stay as they are:
+
+- `BillCraft` for the texts of the page, and for buttons and messages in the browser.
+- The name of the DocType for its fields, their descriptions and their options, for example `Purchase Invoice`.
+- No context for the names of DocTypes and roles, the description of a table, and messages from the server, such as the
+  result of an upload.
 
 ### Match bank bookings
 

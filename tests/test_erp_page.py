@@ -14,6 +14,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 SERVER = Path(__file__).resolve().parents[1] / "server"
 ERPNEXT, ODOO = SERVER / "erpnext/billcraft_connector", SERVER / "odoo-community/billcraft_connector"
@@ -293,14 +294,42 @@ class GermanTests(unittest.TestCase):
         self.assertEqual(len(found), text.count("\nmsgid ") - 1)
         return found
 
+    def erpnext_forms(self):
+        """What forms and lists show, with the context that ERPNext looks for. The names of doctypes and roles have none."""
+        shown, custom = set(), mock.Mock()
+        packages = {name: mock.MagicMock() for name in (
+            "frappe", "frappe.custom", "frappe.custom.doctype", "frappe.custom.doctype.custom_field", "billcraft_connector")}
+        with mock.patch.dict(sys.modules, {
+                **packages, "frappe.custom.doctype.custom_field.custom_field": types.SimpleNamespace(create_custom_fields=custom),
+                "billcraft_connector.routing": types.SimpleNamespace(ROLE="BillCraft Direct Bills")}):
+            sys.modules.pop("erp_files.install", None)
+            importlib.import_module("erp_files.install").prepare()
+        fields = dict(custom.call_args.args[0])
+        for file in (ERPNEXT / "billcraft_connector/doctype").glob("*/*.json"):
+            doctype = json.loads(file.read_text())
+            shown.add((doctype["name"],))
+            fields[doctype["name"]] = doctype["fields"]
+        for doctype, added in fields.items():
+            for field in added:
+                texts = [field.get("label"), field.get("description")]
+                if field["fieldtype"] == "Select":
+                    texts += field["options"].split("\n")
+                shown |= {(text, doctype) for text in texts if text}
+                # ERPNext looks for the description of a table without a context.
+                if field["fieldtype"] == "Table":
+                    shown.add((field["description"],))
+        return shown | {("BillCraft Direct Bills",)}
+
     def test_erpnext_has_all_texts(self):
-        browser = self.javascript(PAGE / "shared.js", PAGE / "billcraft.js", *(ERPNEXT / "public/js").glob("*.js"))
+        scripts = [PAGE / "billcraft.js", *(ERPNEXT / "public/js").glob("*.js"), *(ERPNEXT / "billcraft_connector/doctype").glob("*/*.js")]
+        browser = self.javascript(PAGE / "shared.js", *scripts)
         # These come from variables: the states of an upload, and why a PDF is refused.
         browser |= {"Accepted", "Already in BillCraft", "Failed", "Not Sent"}
         server = self.python(ERPNEXT) | {"ERPNext cannot read this PDF.", "ERPNext does not accept PDFs with scripts."}
-        self.assertEqual(set(self.erpnext()), {(text, "BillCraft") for text in browser} | {(text,) for text in server})
-        for file in (PAGE / "billcraft.js", *(ERPNEXT / "public/js").glob("*.js")):
-            self.assertEqual(re.findall(r'(?<![\w$])__\((?!(?:"[^"]*"|\w+), null, "BillCraft"\)).*', file.read_text()), [], file)
+        self.assertEqual(set(self.erpnext()),
+                         {(text, "BillCraft") for text in browser} | {(text,) for text in server} | self.erpnext_forms())
+        for file in scripts:
+            self.assertEqual(re.findall(r'(?<![\w$])__\((?!(?:"[^"]*"|\w+), (?:null|\[.*?\]), "BillCraft"\)).*', file.read_text()), [], file)
 
     def test_odoo_has_all_texts(self):
         found = self.odoo()

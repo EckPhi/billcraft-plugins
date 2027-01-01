@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from odoo import Command
 from odoo.tests import HttpCase, tagged
-from odoo.tools import mute_logger
+from odoo.tools import file_path, mute_logger
+from odoo.tools.translate import PoFileReader, TranslationModuleReader
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 
@@ -211,6 +212,24 @@ class TestPage(AccountTestInvoicingCommon, HttpCase):
         with patch.object(type(self.person), "_bus_send") as told:
             self.answer(request, "refused", None, "rejected")
         self.assertEqual(told.call_args.args[1]["message"], "BillCraft hat diese Datei nicht angenommen. Nur PDFs sind möglich.")
+
+    def test_forms_and_lists_have_german_texts(self):
+        def of_records(rows, source="src"):
+            return {row[source] for row in rows if row["type"].startswith("model")}
+
+        names = ("module", "type", "name", "res_id", "src", "value", "comments")
+        rows = [dict(zip(names, row)) for row in TranslationModuleReader(self.env.cr, ["billcraft_connector"])]
+        # Odoo itself translates the names of its own models.
+        shown = of_records(row for row in rows if not (row["name"] == "ir.model,name" and ".model_billcraft_" not in f".{row['res_id']}"))
+        with open(file_path("billcraft_connector/i18n/de.po"), "rb") as file:
+            german = list(PoFileReader(file))
+        self.assertEqual(of_records(german), shown)
+        self.assertEqual([row["src"] for row in german if not row["value"]], [])
+        self.env["res.lang"]._activate_lang("de_DE")
+        self.env["ir.module.module"]._load_module_terms(["billcraft_connector"], ["de_DE"])
+        found = self.env["billcraft.routing"].with_context(lang="de_DE").get_view(view_type="form")["arch"]
+        self.assertIn("kommen in den Eingang von BillCraft", found)
+        self.assertNotIn("Leave the address", found)
 
     def test_only_web_addresses_become_links(self):
         for url in ("javascript:alert(1)", "https:", "//x", 1):

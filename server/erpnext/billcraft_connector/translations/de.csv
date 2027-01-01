@@ -45,7 +45,7 @@ BillCraft has not connected yet,BillCraft hat sich noch nicht verbunden,BillCraf
 Company,Unternehmen,BillCraft
 Try again,Erneut versuchen,BillCraft
 Open BillCraft,BillCraft öffnen,BillCraft
-"An administrator can turn on the plugin for %s in BillCraft, under Settings, Plugins.","Ein Administrator kann das Plugin für %s in BillCraft unter „Settings“, „Plugins“ einschalten.",BillCraft
+"An administrator can turn on the plugin for %s in BillCraft, under Settings, Plugins.","Ein Administrator kann das Plugin für %s in BillCraft unter „Einstellungen“, „Plugins“ (englisch „Settings“, „Plugins“) einschalten.",BillCraft
 Last contact: %s,Letzter Kontakt: %s,BillCraft
 BillCraft did not get the last change notification. %s,BillCraft hat die letzte Änderungsmeldung nicht erhalten. %s,BillCraft
 Without a name,Ohne Namen,BillCraft
@@ -56,7 +56,7 @@ Show %s more,%s weitere anzeigen,BillCraft
 %s more are only in BillCraft.,%s weitere gibt es nur in BillCraft.,BillCraft
 This BillCraft does not send its open work. Update BillCraft and its plugin for %s.,Dieses BillCraft sendet seine offenen Aufgaben nicht. Aktualisieren Sie BillCraft und sein Plugin für %s.,BillCraft
 What is open in BillCraft appears here after it has connected.,"Was in BillCraft offen ist, erscheint hier, sobald es sich verbunden hat.",BillCraft
-BillCraft does not share its open work. An administrator can turn on “Show open work in the ERP” on the page of the plugin for %s in BillCraft.,BillCraft teilt seine offenen Aufgaben nicht. Ein Administrator kann in BillCraft auf der Seite des Plugins für %s „Show open work in the ERP“ einschalten.,BillCraft
+BillCraft does not share its open work. An administrator can turn on “Show open work in the ERP” on the page of the plugin for %s in BillCraft.,BillCraft teilt seine offenen Aufgaben nicht. Ein Administrator kann in BillCraft auf der Seite des Plugins für %s „Offene Aufgaben im ERP anzeigen“ (englisch „Show open work in the ERP“) einschalten.,BillCraft
 "You can only see some supplier invoices, so the open work of BillCraft is not shown to you.",Sie dürfen nur manche Eingangsrechnungen sehen. Deshalb werden Ihnen die offenen Aufgaben von BillCraft nicht angezeigt.,BillCraft
 Open work in BillCraft,Offene Aufgaben in BillCraft,BillCraft
 This is the open work from %s. It can have changed.,Das sind die offenen Aufgaben vom %s. Sie können sich geändert haben.,BillCraft
@@ -179,7 +179,7 @@ Without a number,Ohne Nummer,BillCraft
 Invoices to link,Rechnungen zum Verknüpfen,BillCraft
 Checking…,Wird geprüft…,BillCraft
 Check again,Erneut prüfen,BillCraft
-Here you can link invoices that BillCraft and %s both have. An administrator can turn on “Let people link invoices in the ERP” on the page of the plugin in BillCraft.,"Hier können Sie Rechnungen verknüpfen, die es in BillCraft und in %s gibt. Ein Administrator kann in BillCraft auf der Seite des Plugins „Let people link invoices in the ERP“ einschalten.",BillCraft
+Here you can link invoices that BillCraft and %s both have. An administrator can turn on “Let people link invoices in the ERP” on the page of the plugin in BillCraft.,"Hier können Sie Rechnungen verknüpfen, die es in BillCraft und in %s gibt. Ein Administrator kann in BillCraft auf der Seite des Plugins „Verknüpfen von Rechnungen im ERP erlauben“ (englisch „Let people link invoices in the ERP“) einschalten.",BillCraft
 "You can only see some supplier invoices, so the invoices of BillCraft are not shown to you.",Sie dürfen nur manche Eingangsrechnungen sehen. Deshalb werden Ihnen die Rechnungen von BillCraft nicht angezeigt.,BillCraft
 BillCraft is not connected right now. This list can have changed.,BillCraft ist gerade nicht verbunden. Diese Liste kann sich geändert haben.,BillCraft
 "BillCraft has these invoices, but does not know them in %s.","BillCraft hat diese Rechnungen, kennt sie aber nicht in %s.",BillCraft
@@ -261,7 +261,7 @@ Same VAT ID,Gleiche UID-Nummer,BillCraft
 Same IBAN,Gleiche IBAN,BillCraft
 Chosen here before,Hier schon einmal ausgewählt,BillCraft
 Suppliers to compare,Lieferanten zum Vergleichen,BillCraft
-BillCraft and %s can keep the details of suppliers the same. An administrator can turn on “Sync vendors with the ERP” on the page of the plugin in BillCraft.,BillCraft und %s können die Daten der Lieferanten auf dem gleichen Stand halten. Ein Administrator kann in BillCraft auf der Seite des Plugins „Sync vendors with the ERP“ einschalten.,BillCraft
+BillCraft and %s can keep the details of suppliers the same. An administrator can turn on “Sync vendors with the ERP” on the page of the plugin in BillCraft.,BillCraft und %s können die Daten der Lieferanten auf dem gleichen Stand halten. Ein Administrator kann in BillCraft auf der Seite des Plugins „Lieferanten mit dem ERP abgleichen“ (englisch „Sync vendors with the ERP“) einschalten.,BillCraft
 You need the right to change all suppliers to see what is different in BillCraft.,"Um Unterschiede zu BillCraft zu sehen, brauchen Sie das Recht, alle Lieferanten zu ändern.",BillCraft
 These suppliers are linked with BillCraft and need a person.,"Diese Lieferanten sind mit BillCraft verknüpft, und jemand muss sich um sie kümmern.",BillCraft
 All linked suppliers are the same in BillCraft.,Alle verknüpften Lieferanten sind in BillCraft gleich.,BillCraft
@@ -405,7 +405,7 @@ This address also belongs to {0}. Change it in ERPNext.,Diese Adresse gehört au
 This contact also belongs to {0}. Change it in ERPNext.,Dieser Kontakt gehört auch zu {0}. Ändern Sie ihn in ERPNext.
 ERPNext does not have the bank {0} yet. Ask somebody with the right to create banks to add it.,"ERPNext hat die Bank {0} noch nicht. Bitten Sie jemanden mit dem Recht, Banken anzulegen, sie hinzuzufügen."
 ERPNext does not have the country {0}.,ERPNext kennt das Land {0} nicht.
-The file is in the BillCraft inbox. The draft appears here after the review.,Die Datei ist im Posteingang von BillCraft. Der Entwurf erscheint hier nach der Prüfung.
+The file is in the BillCraft inbox. The draft appears here after the review.,Die Datei ist im Eingang von BillCraft. Der Entwurf erscheint hier nach der Prüfung.
 BillCraft is not connected right now. It fetches the file as soon as it runs.,"BillCraft ist gerade nicht verbunden. Es holt die Datei ab, sobald es läuft."
 "BillCraft already has this file. If you cannot find it, also look at the ignored and deleted invoices.","BillCraft hat diese Datei schon. Wenn Sie sie nicht finden, sehen Sie auch bei den ignorierten und gelöschten Rechnungen nach."
 BillCraft could not be reached. Try again later.,BillCraft war nicht erreichbar. Versuchen Sie es später erneut.
@@ -424,7 +424,7 @@ BillCraft does not accept uploads from ERPNext yet. An administrator can allow t
 BillCraft fetches the file now.,BillCraft holt die Datei jetzt ab.
 The file is larger than 20 MiB.,Die Datei ist größer als 20 MiB.
 Only PDF files are possible.,Nur PDF-Dateien sind möglich.
-BillCraft already has this file. It is waiting in the inbox for its review.,BillCraft hat diese Datei schon. Sie wartet im Posteingang auf ihre Prüfung.
+BillCraft already has this file. It is waiting in the inbox for its review.,BillCraft hat diese Datei schon. Sie wartet im Eingang auf ihre Prüfung.
 "BillCraft already has this file, and the invoice was accepted there.","BillCraft hat diese Datei schon, und die Rechnung wurde dort angenommen."
 "BillCraft already has this file, but the invoice was ignored there. Restore it in BillCraft before a draft can appear here.","BillCraft hat diese Datei schon, aber die Rechnung wurde dort ignoriert. Stellen Sie sie in BillCraft wieder her, damit hier ein Entwurf erscheinen kann."
 "BillCraft already has this file, but the invoice was deleted there. Restore it in BillCraft before a draft can appear here.","BillCraft hat diese Datei schon, aber die Rechnung wurde dort gelöscht. Stellen Sie sie in BillCraft wieder her, damit hier ein Entwurf erscheinen kann."
@@ -433,3 +433,132 @@ ERPNext cannot read this PDF.,ERPNext kann dieses PDF nicht lesen.
 ERPNext does not accept PDFs with scripts.,ERPNext nimmt keine PDFs mit Skripten an.
 Accounts for drafts from BillCraft: {0} has more than one row.,Konten für Entwürfe von BillCraft: {0} hat mehr als eine Zeile.
 Drafts from BillCraft cannot use the account {0} in {1}.,Entwürfe von BillCraft können das Konto {0} in {1} nicht verwenden.
+BillCraft Bank Retraction,Zurückgezogene Bankdaten für BillCraft
+BillCraft Change,Änderung für BillCraft
+BillCraft Connection,BillCraft-Verbindung
+BillCraft Direct Bills,BillCraft-Direkterfassung
+BillCraft Link,BillCraft-Verknüpfung
+BillCraft Request,BillCraft-Anfrage
+BillCraft Routing,Rechnungen über BillCraft
+BillCraft Supplier Account,BillCraft-Lieferantenkonto
+BillCraft Supplier Alias,Frühere Nummer eines Lieferanten für BillCraft
+BillCraft Upload,BillCraft-Upload
+BillCraft Vendor Request,BillCraft-Lieferantenanfrage
+BillCraft ID,BillCraft-ID,Bank Account
+BillCraft ID,BillCraft-ID,Bank Transaction
+BillCraft has not connected yet. Turn on the ERPNext plugin in BillCraft.,BillCraft hat sich noch nicht verbunden. Schalten Sie das ERPNext-Plugin in BillCraft ein.,BillCraft
+BillCraft is not ready. Try again later.,BillCraft ist nicht bereit. Versuchen Sie es später erneut.,BillCraft
+Change notifications,Änderungsmeldungen,BillCraft
+Check Connection,Verbindung prüfen,BillCraft
+Connected,Verbunden,BillCraft
+"Connected, but BillCraft does not accept uploads. An administrator can allow them on the page of the ERPNext plugin in BillCraft.","Verbunden, aber BillCraft nimmt keine Dateien an. Ein Administrator kann das in BillCraft auf der Seite des ERPNext-Plugins erlauben.",BillCraft
+Live connection,Live-Verbindung,BillCraft
+Not connected. BillCraft last asked for changes {0}.,Nicht verbunden. BillCraft hat zuletzt am {0} nach Änderungen gefragt.,BillCraft
+Save the settings first.,Speichern Sie zuerst die Einstellungen.,BillCraft
+Sending to BillCraft…,Wird an BillCraft gesendet…,BillCraft
+The last change notification failed. {0},Die letzte Änderungsmeldung ist fehlgeschlagen. {0},BillCraft
+There is no BillCraft server at this address.,Unter dieser Adresse gibt es keinen BillCraft-Server.,BillCraft
+Try Again,Erneut versuchen,BillCraft
+Uploads,Hochladen,BillCraft
+Works,Funktioniert,BillCraft
+Account,Konto,BillCraft Bank Retraction
+Booking Date,Buchungsdatum,BillCraft Bank Retraction
+Booking ID,Nummer der Buchung,BillCraft Bank Retraction
+Company,Unternehmen,BillCraft Bank Retraction
+Kind,Art,BillCraft Bank Retraction
+Payload,Inhalt,BillCraft Bank Retraction
+Bank Account ID,Nummer des Bankkontos,BillCraft Change
+Booking Date,Buchungsdatum,BillCraft Change
+Company,Unternehmen,BillCraft Change
+Failed Attempts,Fehlgeschlagene Versuche,BillCraft Change
+Invoice ID,Nummer der Rechnung,BillCraft Change
+Position,Position,BillCraft Change
+Request,Anfrage,BillCraft Change
+Requested For,Angefragt für,BillCraft Change
+Supplier ID,Nummer des Lieferanten,BillCraft Change
+Accepted Requests,Angenommene Anfragen,BillCraft Connection
+Company,Unternehmen,BillCraft Connection
+Invoices to Link,Rechnungen zum Verknüpfen,BillCraft Connection
+Invoices to Link Received At (Unix Time),Rechnungen zum Verknüpfen erhalten am (Unix-Zeit),BillCraft Connection
+Last Contact (Unix Time),Letzter Kontakt (Unix-Zeit),BillCraft Connection
+Last Position Confirmed,Letzte bestätigte Position,BillCraft Connection
+Last Position Sent,Letzte gesendete Position,BillCraft Connection
+List,Liste,BillCraft Connection
+Open Work,Offene Aufgaben,BillCraft Connection
+Open Work Received At (Unix Time),Offene Aufgaben erhalten am (Unix-Zeit),BillCraft Connection
+Problem with the Invoices to Link,Problem mit den Rechnungen zum Verknüpfen,BillCraft Connection
+Problem with the Suppliers to Check,Problem mit den Lieferanten zum Prüfen,BillCraft Connection
+Read Everything Again At (Unix Time),Alles neu lesen am (Unix-Zeit),BillCraft Connection
+Reader,Leser,BillCraft Connection
+Suppliers to Check,Lieferanten zum Prüfen,BillCraft Connection
+Suppliers to Check Received At (Unix Time),Lieferanten zum Prüfen erhalten am (Unix-Zeit),BillCraft Connection
+Waiting Request,Wartende Anfrage,BillCraft Connection
+Waiting Until (Unix Time),Wartet bis (Unix-Zeit),BillCraft Connection
+BillCraft Document,BillCraft-Dokument,BillCraft Link
+BillCraft Invoice,Rechnung in BillCraft,BillCraft Link
+BillCraft Version,Fassung in BillCraft,BillCraft Link
+Changed At (Unix Time),Geändert am (Unix-Zeit),BillCraft Link
+Company,Unternehmen,BillCraft Link
+Failed,Fehlgeschlagen,BillCraft Link
+Linked,Verknüpft,BillCraft Link
+Linked By,Verknüpft von,BillCraft Link
+Purchase Invoice ID,Nummer der Eingangsrechnung,BillCraft Link
+Purchase Invoice Revision,Fassung der Eingangsrechnung,BillCraft Link
+Reason,Grund,BillCraft Link
+Status,Status,BillCraft Link
+Waiting,Wartet,BillCraft Link
+BillCraft Document,BillCraft-Dokument,BillCraft Request
+Company,Unternehmen,BillCraft Request
+Operation,Vorgang,BillCraft Request
+Reply,Antwort,BillCraft Request
+Request Digest,Prüfsumme der Anfrage,BillCraft Request
+"An automation credential from BillCraft that belongs to this company's organization. It needs the scope upload to route invoices, and the scope notify for notifications.","Ein Zugangsschlüssel für Automatisierung aus BillCraft, der zur Organisation dieses Unternehmens gehört. Für Rechnungen braucht er das Recht „upload“, für Benachrichtigungen das Recht „notify“.",BillCraft Routing
+BillCraft Address,Adresse von BillCraft,BillCraft Routing
+Company,Unternehmen,BillCraft Routing
+Credential,Zugangsschlüssel,BillCraft Routing
+"For example https://billcraft.example.com. Leave the address and the credential empty if BillCraft fetches the uploads itself, for example the desktop app.","Zum Beispiel https://billcraft.example.com. Lassen Sie die Adresse und den Zugangsschlüssel leer, wenn BillCraft die Dateien selbst abholt, zum Beispiel die Desktop-App.",BillCraft Routing
+Last Notification,Letzte Benachrichtigung,BillCraft Routing
+Notification Result,Ergebnis der Benachrichtigung,BillCraft Routing
+Notify BillCraft About Changes,Änderungen an BillCraft melden,BillCraft Routing
+"Only needed if BillCraft has no live connection to ERPNext. BillCraft then reads changed invoices, bank transactions and payments right away instead of with its next scheduled read.","Nur nötig, wenn BillCraft keine Live-Verbindung zu ERPNext hat. BillCraft liest geänderte Rechnungen, Banktransaktionen und Zahlungen dann sofort statt erst beim nächsten geplanten Lesen.",BillCraft Routing
+Route Supplier Invoices Through BillCraft,Eingangsrechnungen über BillCraft leiten,BillCraft Routing
+"Uploaded supplier invoices go to the BillCraft inbox. New purchase invoices can then only come from BillCraft, except for users with the role BillCraft Direct Bills.",Hochgeladene Eingangsrechnungen kommen in den Eingang von BillCraft. Neue Eingangsrechnungen können dann nur noch aus BillCraft kommen. Ausgenommen sind Benutzer mit der Rolle „BillCraft-Direkterfassung“.,BillCraft Routing
+Account for Credit Notes,Konto für Gutschriften,BillCraft Supplier Account
+Account for Invoices,Konto für Rechnungen,BillCraft Supplier Account
+Company,Unternehmen,BillCraft Supplier Account
+Supplier ID,Nummer des Lieferanten,BillCraft Supplier Alias
+Accepted,Angenommen,BillCraft Upload
+Already in BillCraft,Schon in BillCraft,BillCraft Upload
+BillCraft Document,BillCraft-Dokument,BillCraft Upload
+Company,Unternehmen,BillCraft Upload
+Failed,Fehlgeschlagen,BillCraft Upload
+File,Datei,BillCraft Upload
+File Name,Dateiname,BillCraft Upload
+Last Attempt,Letzter Versuch,BillCraft Upload
+Not Sent,Nicht gesendet,BillCraft Upload
+Result,Ergebnis,BillCraft Upload
+SHA-256,SHA-256,BillCraft Upload
+Status,Status,BillCraft Upload
+Asked By,Angefragt von,BillCraft Vendor Request
+Changed At (Unix Time),Geändert am (Unix-Zeit),BillCraft Vendor Request
+Company,Unternehmen,BillCraft Vendor Request
+Done,Erledigt,BillCraft Vendor Request
+Failed,Fehlgeschlagen,BillCraft Vendor Request
+Input,Eingabe,BillCraft Vendor Request
+Reason,Grund,BillCraft Vendor Request
+Request,Anfrage,BillCraft Vendor Request
+Status,Status,BillCraft Vendor Request
+Supplier,Lieferant,BillCraft Vendor Request
+Waiting,Wartet,BillCraft Vendor Request
+BillCraft ID,BillCraft-ID,Cost Center
+Bank Transaction Matched on the BillCraft Page,Auf der BillCraft-Seite abgeglichene Banktransaktion,Payment Entry
+BillCraft,BillCraft,Purchase Invoice
+BillCraft Document,BillCraft-Dokument,Purchase Invoice
+BillCraft ID,BillCraft-ID,Purchase Invoice
+Service From,Leistung von,Purchase Invoice
+Service Through,Leistung bis,Purchase Invoice
+Values Reviewed in BillCraft,In BillCraft geprüfte Werte,Purchase Invoice
+Accounts for Drafts from BillCraft,Konten für Entwürfe von BillCraft,Supplier
+BillCraft ID,BillCraft-ID,Supplier
+New drafts use these accounts instead of the default expense account of the company.,Neue Entwürfe verwenden diese Konten statt des Standard-Aufwandskontos des Unternehmens.,Supplier
+New drafts use these accounts instead of the default expense account of the company.,Neue Entwürfe verwenden diese Konten statt des Standard-Aufwandskontos des Unternehmens.
