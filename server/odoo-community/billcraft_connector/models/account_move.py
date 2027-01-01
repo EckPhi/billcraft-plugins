@@ -390,7 +390,8 @@ class AccountMove(models.Model):
             account = self._billcraft_account(vendor, refund) or positions._get_fiscal_position(vendor).map_account(default)
             # Another account is the choice of a person.
             if account and lines.account_id in automatic and lines.account_id != account:
-                values["account_id"] = account.id
+                # Together with the tax, because Odoo would otherwise add the default one of the account.
+                values.update(account_id=account.id, tax_ids=[Command.set(lines.tax_ids.ids)])
         result = {"billcraft_tax_summary": self.billcraft_tax_summary and summary}
         if not same_amounts:
             if self.billcraft_tax_summary and lines.tax_ids:

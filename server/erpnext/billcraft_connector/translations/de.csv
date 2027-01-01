@@ -427,3 +427,5 @@ BillCraft already has this file. It is waiting in the inbox for its review.,Bill
 {0} Upload the file in BillCraft instead.,{0} Laden Sie die Datei stattdessen in BillCraft hoch.
 ERPNext cannot read this PDF.,ERPNext kann dieses PDF nicht lesen.
 ERPNext does not accept PDFs with scripts.,ERPNext nimmt keine PDFs mit Skripten an.
+Accounts for drafts from BillCraft: {0} has more than one row.,Konten für Entwürfe von BillCraft: {0} hat mehr als eine Zeile.
+Drafts from BillCraft cannot use the account {0} in {1}.,Entwürfe von BillCraft können das Konto {0} in {1} nicht verwenden.

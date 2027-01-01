@@ -69,6 +69,7 @@ doc_events["Purchase Invoice"] = {
     "on_cancel": ["billcraft_connector.bank.after_payment_change", "billcraft_connector.changes.invoice_changed"],
     "on_trash": "billcraft_connector.changes.invoice_changed",
 }
+doc_events["Company"] = {"on_trash": "billcraft_connector.supplier_accounts.company_deleted"}
 doc_events["Email Account"] = {"validate": "billcraft_connector.routing.check_email_account"}
 
 scheduler_events = {"cron": {"*/5 * * * *": ["billcraft_connector.changes.deliver_waiting"]}}

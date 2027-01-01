@@ -1382,6 +1382,13 @@ class NativeTests(unittest.TestCase):
                 self.choose("vendor", *rows)
             frappe.db.rollback()
 
+    def test_a_company_can_be_deleted_with_its_accounts_of_a_supplier(self):
+        company = admin.insert("Company", company_name=new("Gone"), abbr=new("G")[-6:], country="Austria", default_currency="EUR")
+        supplier = self.choose("vendor", (company.name, self.account("Energy", company.name), None))
+        frappe.delete_doc("Company", company.name)
+        self.commit()
+        self.assertEqual(supplier.reload().billcraft_accounts, [])
+
     def test_the_accounts_of_another_company_do_not_hide_a_supplier(self):
         other = SETTINGS["other_company"]
         self.choose("vendor", (other, self.account("Elsewhere", other), None))

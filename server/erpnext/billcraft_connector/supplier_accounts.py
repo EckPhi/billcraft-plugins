@@ -56,3 +56,8 @@ def validate(supplier, method=None):
 
 def values(row):
     return (row.company, *(row.get(field) or None for field in FIELDS))
+
+
+def company_deleted(company, method=None):
+    """ERPNext removes its own accounts of the suppliers too. The rows would prevent deleting the company."""
+    frappe.db.delete(TABLE, {"company": company.name})

@@ -1052,6 +1052,9 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
             {"name": "Plain", "is_company": True}])
         default = self.create_bill(vendor=str(plain.id)).invoice_line_ids.account_id
         self.vendor.billcraft_bill_account_id = first
+        # Nobody has reviewed the default taxes of an account.
+        (first | default).tax_ids = self._tax(10)
+        second.tax_ids = self._tax(7, price_include_override="tax_included")
         for amounts in ({}, self.taxed()):
             draft = self.draft(**amounts)
             bill = self.send(draft)
@@ -1060,7 +1063,7 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
                 self.send({**draft, "vendor": str(vendor.id), "expected": self.expected(bill)})
                 self.assertEqual((bill.commercial_partner_id, bill.invoice_line_ids.account_id), (vendor, account))
                 self.assertEqual((bill.invoice_line_ids.tax_ids, bill.amount_total), (taxes, 120.10))
-            bill.invoice_line_ids.account_id = second
+            bill.invoice_line_ids.write({"account_id": second.id, "tax_ids": [Command.set(taxes.ids)]})
             # Without another vendor, a new setting changes nothing. Neither does an amount.
             self.send({**draft, "total": self.money("99.00"), "subtotal": None, "taxes": [], "expected": self.expected(bill)}
                       if not amounts else {**draft, "due_date": "2026-12-20", "expected": self.expected(bill)})
