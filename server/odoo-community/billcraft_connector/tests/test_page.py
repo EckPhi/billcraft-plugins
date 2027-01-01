@@ -199,7 +199,7 @@ class TestPage(AccountTestInvoicingCommon, HttpCase):
         # Nobody gets an app without anything in it.
         self.assertEqual(visible(self._user("nobody", "base.group_user")), [])
         self.assertEqual(visible(self._user("admin of Odoo", "base.group_system")),
-                         ["root", "uploads", "configuration", "bill_routing"])
+                         ["root", "configuration", "bill_routing"])
         self.assertTrue(self.env.ref("billcraft_connector.menu_root").web_icon_data)
         self.assertTrue(self.env["ir.module.module"].search([("name", "=", "billcraft_connector")]).application)
         files = self.env["ir.asset"]._get_asset_paths("web.assets_backend", {})

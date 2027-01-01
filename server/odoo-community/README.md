@@ -210,7 +210,7 @@ their own setting.
 1. In BillCraft, open **Settings → Server → Automation credentials**. Create a credential for the
    organization of this company with only the scope `upload`.
 2. In Odoo, open **BillCraft → Configuration → Routing**. You
-   need the rights for the settings and for accounting. Add the company, BillCraft's address and the
+   need the rights for the settings. Add the company, BillCraft's address and the
    credential. The address must use HTTPS. HTTP only works for a server on the same computer.
 3. Save, select **Check Connection**, and then turn the setting on.
 
@@ -465,6 +465,7 @@ above.
 
 To upgrade the module within Odoo 20, replace the folder, restart Odoo, and upgrade the module in **Apps** or
 with `odoo -d <database> -u billcraft_connector --stop-after-init`.
+Since version 20.0.1.22.0, the module is an app of its own, and its pages are no longer in the menus of accounting.
 
 There is no supported upgrade from the module for Odoo 18. These steps do not migrate an Odoo 18 database, and
 the module has not been tested with one that other tools have migrated. If you migrate one anyway, test it on a
