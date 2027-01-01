@@ -463,10 +463,18 @@ impl Records<'_> {
             "record": self.id(&json!("vendor"), &found["id"])?, "revision": found["revision"],
         });
         vendor["values"] = one_line(&found["values"]);
-        vendor["values"]
-            .is_object()
-            .then_some(vendor)
-            .ok_or_else(unusable)
+        if !vendor["values"].is_object() {
+            return Err(unusable());
+        }
+        // An older server module only reports the main account.
+        if let Some(accounts) = found.get("other_accounts").filter(|value| !value.is_null()) {
+            let accounts = list(accounts)?.iter();
+            let accounts: Vec<_> = accounts
+                .map(|account| one_line(&pick(account, &["iban", "bic"])))
+                .collect();
+            vendor["values"]["other_accounts"] = accounts.into();
+        }
+        Ok(vendor)
     }
 
     fn snapshot(&self, found: &Value) -> Result<Value, Failure> {
@@ -1126,6 +1134,19 @@ mod tests {
         assert_eq!(
             sent[0]["query"],
             json!({"company": "ACME", "cursor": "page-2"})
+        );
+
+        // A server module that knows all bank accounts of a supplier.
+        let mut all = found.clone();
+        all["other_accounts"] = json!([{"iban": "DE1 ", "bic": "", "bank": "x"}]);
+        let (reply, _) = ask(
+            json!({"operation": "list_vendors"}),
+            Value::Null,
+            &[ok(json!({"items": [all], "next_cursor": null}))],
+        );
+        assert_eq!(
+            reply["data"]["data"]["items"][0]["values"]["other_accounts"],
+            json!([{"iban": "DE1", "bic": ""}])
         );
 
         let input = json!({"expected": {"record": record("vendor", "v2"), "revision": "r1"},

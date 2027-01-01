@@ -309,6 +309,29 @@ class TestVendors(AccountTestInvoicingCommon, HttpCase):
         [entry] = self.state()["entries"]
         self.assertIn("archived", self.call("suppliers/save", **self.choose(entry)))
 
+    def test_other_accounts_are_added_beside_the_first_one(self):
+        supplier = self.supplier()
+        first = self.account(supplier)
+        self.account(supplier, "12345")
+        self.assertEqual(self.read(supplier)["other_accounts"], [])
+        third = "GB82WEST12345698765432"
+        text = f"{OTHER_IBAN} COBADEFF, {third}"
+        self.share([self.entry(supplier, ("other_banks", "to_erp", text, ""), condition="waiting")])
+        [entry] = self.state()["entries"]
+        self.assertTrue(entry["details"][0]["savable"])
+        with patch.object(type(self.env["billcraft.vendor.request"]), "_billcraft_may_change_accounts", return_value=False):
+            self.assertIn("bank accounts", self.call("suppliers/save", **self.choose(entry)))
+        self.assertEqual(self.call("suppliers/save", **self.choose(entry)), {"changed": False})
+        found = self.read(supplier)
+        self.assertEqual(found["other_accounts"], [{"iban": OTHER_IBAN, "bic": "COBADEFF"}, {"iban": third, "bic": ""}])
+        self.assertEqual((found["values"]["iban"], supplier._billcraft_accounts()[:1]), (IBAN, first))
+        # Only a person removes an account.
+        self.share([self.entry(supplier, ("other_banks", "to_erp", "", text), condition="waiting")])
+        [entry] = self.state()["entries"]
+        self.assertFalse(entry["details"][0]["savable"])
+        supplier.bank_ids.filtered(lambda bank: bank.sanitized_account_number == third).active = False
+        self.assertEqual([row["iban"] for row in self.read(supplier)["other_accounts"]], [OTHER_IBAN])
+
     def test_starting_and_keeping_ask_billcraft(self):
         one, two, three = self.supplier(), self.supplier(), self.supplier(website="http://erp.example")
         self.share([self.entry(one, condition="start"), self.entry(two, condition="start"),

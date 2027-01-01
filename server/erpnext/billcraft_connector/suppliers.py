@@ -73,7 +73,9 @@ def snapshot(name):
             ADDRESS, found, ["name", "address_line1", "address_line2", "pincode", "city", "state", "country", "modified", "modified_by"], as_dict=True)  # fmt: skip
     if found := primary(CONTACT, supplier):
         contact = frappe.db.get_value(CONTACT, found, ["name", "email_id", "modified", "modified_by"], as_dict=True)
-    account = next(iter(accounts(name, disabled=0)), None)
+    usable = accounts(name, disabled=0)
+    account = usable[0] if usable else None
+    bics = dict(frappe.get_all("Bank", {"name": ["in", [row.bank for row in usable]]}, ["name", "swift_number"], as_list=True)) if usable else {}
     values = {
         "name": supplier.supplier_name or name,
         "vat_id": supplier.tax_id or "",
@@ -84,9 +86,10 @@ def snapshot(name):
             "city": address.city or "", "region": address.state or "", "country": country_code(address.country),
         } if address else dict.fromkeys(vendors.ADDRESS, ""),
         "iban": vendors.letters(account.iban) if account else "",
-        "bic": vendors.letters(frappe.db.get_value("Bank", account.bank, "swift_number")) if account else "",
+        "bic": vendors.letters(bics.get(account.bank)) if account else "",
+        "other_accounts": vendors.other_accounts(account.iban if account else "", [(row.iban, bics.get(row.bank)) for row in usable]),
     }  # fmt: skip
-    last = max((row for row in (supplier, address, contact, account) if row), key=lambda row: get_datetime(row.modified))
+    last = max((row for row in (supplier, address, contact, *usable) if row), key=lambda row: get_datetime(row.modified))
     active = not supplier.disabled
     records = [row.name if row else None for row in (address, contact, account)]
     return {
@@ -123,7 +126,7 @@ def read(company, ids):
     for name in filter(None, found.values()):
         # Otherwise, BillCraft would take a supplier that its account cannot see for a deleted one.
         frappe.has_permission(SUPPLIER, "read", name, throw=True)
-    return [{"requested": id, "vendor": snapshot(name) if name else None} for id, name in found.items()]
+    return [{"requested": id, "vendor": vendors.reply(snapshot(name)) if name else None} for id, name in found.items()]
 
 
 def every(company, cursor):
@@ -134,7 +137,7 @@ def every(company, cursor):
     filters = [*mapped_records.usable(SUPPLIER, company), ["billcraft_id", ">", cursor or ""]]
     rows = frappe.get_list(SUPPLIER, filters=filters, fields=["name", "billcraft_id"], order_by="billcraft_id asc", limit_page_length=PAGE + 1)
     return {
-        "items": [snapshot(row.name) for row in rows[:PAGE]],
+        "items": [vendors.reply(snapshot(row.name)) for row in rows[:PAGE]],
         "next_cursor": rows[PAGE - 1].billcraft_id if len(rows) > PAGE else None,
     }
 
@@ -163,7 +166,7 @@ def update(company, expected, values):
         save(name, values)
     finally:
         frappe.flags.billcraft_vendor = None
-    return snapshot(name)
+    return vendors.reply(snapshot(name))
 
 
 def lock(name):
@@ -191,6 +194,8 @@ def save(name, values):
     supplier.save()
     if "iban" in values:
         save_account(supplier, values["iban"], values["bic"])
+    for account in values.get("other_accounts", ()):
+        add_account(supplier, account["iban"], account["bic"])
 
 
 def shared_with(doc, supplier):
@@ -259,23 +264,13 @@ def save_account(supplier, iban, bic):
     if not iban:
         frappe.throw(_("Disable the bank account of the supplier in ERPNext to remove it."))
     known = accounts(supplier.name)
-    found = next((row for row in known if vendors.letters(row.iban) == iban), None)
-    if found:
-        if found.disabled:
-            # Somebody had a reason for this.
-            raise Refused(400, _("This bank account is disabled in ERPNext. Enable it there first if it is right."))
+    if found := account_with(known, iban):
         doc = frappe.get_doc(ACCOUNT, found.name)
         current = frappe.db.get_value("Bank", doc.bank, "swift_number")
         if bic and current and not vendors.same_bic(current, bic):
             doc.bank = bank_of(iban, bic)
     else:
-        bank = bank_of(iban, bic)
-        title = supplier.supplier_name[:100]
-        # ERPNext names the account after both.
-        taken = frappe.db.exists(ACCOUNT, f"{title} - {bank}")
-        doc = frappe.get_doc({
-            "doctype": ACCOUNT, "account_name": f"{title} {iban[-6:]}" if taken else title, "bank": bank, "iban": iban, "party_type": SUPPLIER,
-            "party": supplier.name})  # fmt: skip
+        doc = new_account(supplier, iban, bic)
     doc.is_default = 1
     doc.save()
     # ERPNext itself only does this for accounts of the same company.
@@ -283,6 +278,30 @@ def save_account(supplier, iban, bic):
         if row.is_default and row.name != doc.name:
             frappe.has_permission(ACCOUNT, "write", row.name, throw=True)
             frappe.db.set_value(ACCOUNT, row.name, "is_default", 0)
+
+
+def add_account(supplier, iban, bic):
+    """Add a bank account that the supplier also uses. The default one stays. Only a person does this."""
+    if not account_with(accounts(supplier.name), iban):
+        new_account(supplier, iban, bic).insert()
+
+
+def account_with(known, iban):
+    found = next((row for row in known if vendors.letters(row.iban) == iban), None)
+    if found and found.disabled:
+        # Somebody had a reason for this.
+        raise Refused(400, _("This bank account is disabled in ERPNext. Enable it there first if it is right."))
+    return found
+
+
+def new_account(supplier, iban, bic):
+    bank = bank_of(iban, bic)
+    title = supplier.supplier_name[:100]
+    # ERPNext names the account after both.
+    taken = frappe.db.exists(ACCOUNT, f"{title} - {bank}")
+    return frappe.get_doc({
+        "doctype": ACCOUNT, "account_name": f"{title} {iban[-6:]}" if taken else title, "bank": bank, "iban": iban, "party_type": SUPPLIER,
+        "party": supplier.name})  # fmt: skip
 
 
 def bank_of(iban, bic):

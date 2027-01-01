@@ -296,6 +296,10 @@ Until now it was %s.,Bisher war es %s.,BillCraft
 "Ask the supplier first, with a phone number that you already know. Changed bank details are a common fraud.","Fragen Sie zuerst beim Lieferanten nach, über eine Telefonnummer, die Sie schon kennen. Geänderte Bankdaten sind eine häufige Betrugsmasche.",BillCraft
 Saving…,Wird gespeichert…,BillCraft
 Save this bank account,Dieses Bankkonto speichern,BillCraft
+Other bank accounts,Weitere Bankkonten,BillCraft
+The supplier then also has %s.,Der Lieferant hat dann auch %s.,BillCraft
+Add to the supplier,Beim Lieferanten ergänzen,BillCraft
+"If an account is no longer valid, disable it on the supplier in %s.","Wenn ein Konto nicht mehr gültig ist, deaktivieren Sie es beim Lieferanten in %s.",BillCraft
 Check the bank account,Bankkonto prüfen,BillCraft
 Use the value of BillCraft,Wert von BillCraft verwenden,BillCraft
 BillCraft takes the value of %s now.,BillCraft übernimmt jetzt den Wert von %s.,BillCraft

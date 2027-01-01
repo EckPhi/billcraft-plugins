@@ -59,7 +59,8 @@ class ResPartner(models.Model):
 
     def _billcraft_vendor_snapshot(self):
         self.ensure_one()
-        account = self._billcraft_accounts()[:1]
+        accounts = self._billcraft_accounts()
+        account = accounts[:1]
         values = {
             "name": self.name or self.display_name,
             "vat_id": self.vat or "",
@@ -71,8 +72,9 @@ class ResPartner(models.Model):
             },
             "iban": vendors.letters(account.account_number),
             "bic": vendors.letters(account.bank_bic),
+            "other_accounts": vendors.other_accounts(account.account_number, [(bank.account_number, bank.bank_bic) for bank in accounts]),
         }
-        last = max([self, *account], key=lambda record: record.write_date)
+        last = max([self, *accounts], key=lambda record: record.write_date)
         return {
             "id": str(self.id),
             "revision": hashlib.sha256(json.dumps([values, self.active, account.id], sort_keys=True).encode()).hexdigest(),
@@ -92,6 +94,8 @@ class ResPartner(models.Model):
         self.write(self._billcraft_vendor_columns(values))
         if "iban" in values:
             self._billcraft_save_account(values["iban"], values["bic"])
+        for account in values.get("other_accounts", ()):
+            self._billcraft_add_account(account["iban"], account["bic"])
 
     def _billcraft_vendor_columns(self, values):
         _ = self.env._
@@ -127,15 +131,8 @@ class ResPartner(models.Model):
         _ = self.env._
         if not iban:
             raise UserError(_("Archive the bank account of the supplier in Odoo to remove it."))
-        banks = self.env["res.partner.bank"]
         others = self._billcraft_accounts()
-        # Odoo allows a number only once for each contact, also if it is archived or belongs to another company.
-        account = banks.sudo().with_context(active_test=False).search([("partner_id", "=", self.id), ("sanitized_account_number", "=", iban)]).sudo(False)
-        if account and not account.active:
-            # Somebody had a reason for this.
-            raise UserError(_("This bank account is archived in Odoo. Unarchive it there first if it is right."))
-        if account and not account.filtered_domain(banks._check_company_domain(self.env.company)):
-            raise UserError(_("Another company has this bank account of the supplier. Change it in Odoo."))
+        account = self._billcraft_account(iban)
         first = min(others.mapped("sequence"), default=10)
         if account:
             values = {}
@@ -146,8 +143,28 @@ class ResPartner(models.Model):
             if values:
                 account.write(values)
         else:
-            # Odoo does not trust a new account until somebody with that right says so.
-            banks.create({"partner_id": self.id, "account_number": iban, "bank_bic": bic or False, "sequence": first - 1})
+            self._billcraft_new_account(iban, bic, first - 1)
+
+    def _billcraft_add_account(self, iban, bic):
+        """Adds a bank account that the supplier also uses. The first one stays. Only a person does this."""
+        if not self._billcraft_account(iban):
+            self._billcraft_new_account(iban, bic, max(self._billcraft_accounts().mapped("sequence"), default=10) + 1)
+
+    def _billcraft_account(self, iban):
+        _ = self.env._
+        banks = self.env["res.partner.bank"]
+        # Odoo allows a number only once for each contact, also if it is archived or belongs to another company.
+        account = banks.sudo().with_context(active_test=False).search([("partner_id", "=", self.id), ("sanitized_account_number", "=", iban)]).sudo(False)
+        if account and not account.active:
+            # Somebody had a reason for this.
+            raise UserError(_("This bank account is archived in Odoo. Unarchive it there first if it is right."))
+        if account and not account.filtered_domain(banks._check_company_domain(self.env.company)):
+            raise UserError(_("Another company has this bank account of the supplier. Change it in Odoo."))
+        return account
+
+    def _billcraft_new_account(self, iban, bic, sequence):
+        # Odoo does not trust a new account until somebody with that right says so.
+        self.env["res.partner.bank"].create({"partner_id": self.id, "account_number": iban, "bank_bic": bic or False, "sequence": sequence})
 
     @api.model
     def _billcraft_vendor_create(self, details):

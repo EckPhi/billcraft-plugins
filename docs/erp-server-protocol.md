@@ -206,11 +206,12 @@ unexplained. Leave it out if the ERP cannot explain the amounts.
 
 A snapshot has `id`, `revision`, `active`, `changed_at`, `changed_by`, `url` and `values`: `name`, `vat_id`, `email`, `website`, `iban`,
 `bic` and `address` with `street`, `street2`, `postal_code`, `city`, `region` and `country`, the code with two letters. An empty text
-means that the ERP has no value.
+means that the ERP has no value. Beside `values`, `other_accounts` has up to 40 other bank accounts of the supplier as a list of `iban`
+and `bic`, only those with a valid IBAN. Leave it out if the module only knows the main one.
 
 - Many ERPs keep addresses, contacts and bank accounts as records of their own. Use the one that the supplier has as its primary
   one, always the same without such a choice, and change that record. Only create one if there is none.
-- `revision` covers all values, `active`, and which address, contact and bank account they come from.
+- `revision` covers all values, `other_accounts`, `active`, and which address, contact and bank account they come from.
 - `vendor` is null only if the supplier does not exist any more, or if the company cannot use it. For a supplier that was
   merged into another one, return the other one. Reply 403 if only the account cannot see it. Return a disabled supplier with
   `active` false.

@@ -19,7 +19,7 @@ from test_native import SETTINGS, NativeTests, new, send
 from test_page import PageTests
 from test_routing import API, PERSON, RoutingTests
 
-from billcraft_connector import live, supplier_sync, suppliers, vendors
+from billcraft_connector import bank_matching, live, supplier_sync, suppliers, vendors
 
 KINDS = [vendors.FIND, *vendors.ACTIONS]
 IBAN, OTHER_IBAN = "AT611904300234573201", "DE89370400440532013000"
@@ -395,6 +395,36 @@ class VendorTests(unittest.TestCase):
         self.assertIn("disabled", self.call("save", self.choose(entry))[1])
         # Another supplier at the same bank gets the same bank record.
         self.assertEqual(suppliers.bank_of("AT021904300000000000", ""), frappe.get_all("Bank Account", {"iban": ["like", "AT%"]}, pluck="bank", order_by="creation")[0])
+
+    def test_other_accounts_are_added_beside_the_default_one(self):
+        supplier = self.stored()
+        first = self.account(supplier, is_default=1)
+        self.assertEqual(self.read(supplier)["other_accounts"], [])
+        third = "GB82WEST12345698765432"
+        self.share([self.entry(supplier, ("other_banks", "to_erp", f"{OTHER_IBAN}, {third}", ""), condition="waiting")])
+        [entry] = self.state()["entries"]
+        self.assertTrue(entry["details"][0]["savable"])
+        _, limited = self.user("Purchase Manager", "Purchase User")
+        self.assertIn("bank accounts", self.call("save", self.choose(entry), authorization=limited)[1])
+        for iban in (OTHER_IBAN, third):
+            # A bank that ERPNext finds by the code in the IBAN.
+            self.account(self.stored(), iban)
+        self.assertEqual(self.call("save", self.choose(entry)), (200, {"changed": False}))
+        found = self.read(supplier)
+        self.assertEqual(([row["iban"] for row in found["other_accounts"]], found["values"]["iban"]), ([OTHER_IBAN, third], IBAN))
+        self.assertEqual(first.reload().is_default, 1)
+        # Matching uses all of them.
+        self.assertEqual(sorted(bank_matching.supplier_ibans([supplier.name])[supplier.name]), sorted([IBAN, OTHER_IBAN, third]))
+        # Only a person removes an account.
+        self.share([self.entry(supplier, ("other_banks", "to_erp", OTHER_IBAN, self.text(found)), condition="waiting")])
+        [entry] = self.state()["entries"]
+        self.assertFalse(entry["details"][0]["savable"])
+        frappe.db.set_value("Bank Account", {"party": supplier.name, "iban": third}, "disabled", 1)
+        self.assertEqual([row["iban"] for row in self.read(supplier)["other_accounts"]], [OTHER_IBAN])
+
+    @staticmethod
+    def text(found):
+        return vendors.value("other_banks", {"other_accounts": found["other_accounts"]})
 
     def test_starting_and_keeping_ask_billcraft(self):
         one, two, three = self.stored(), self.stored(), self.stored(website="erp.example.com")

@@ -120,6 +120,23 @@ class VendorTests(unittest.TestCase):
         self.assertEqual(vendors.value("name", values), "A B")
         self.assertTrue(vendors.same_bic("BKAUATWWXXX", "bkauatww"))
 
+    def test_other_bank_accounts_are_one_detail(self):
+        others = vendors.other_accounts(IBAN, [(IBAN, ""), ("gb82 west 1234 5698 7654 32", None), (OTHER_IBAN, "cobadeff"), (OTHER_IBAN, ""), ("12345", "")])
+        self.assertEqual(others, [{"iban": OTHER_IBAN, "bic": "COBADEFF"}, {"iban": "GB82WEST12345698765432", "bic": ""}])
+        text = vendors.value("other_banks", {"other_accounts": others})
+        self.assertEqual(text, f"{OTHER_IBAN} COBADEFF, GB82WEST12345698765432")
+        self.assertEqual(vendors.value("other_banks", {"other_accounts": []}), "")
+        detail = {**DETAIL, "field": "other_banks", "billcraft": text}
+        self.assertEqual(vendors.update_of({**detail, "erp": ""}), {"other_accounts": others})
+        self.assertEqual(vendors.update_of({**detail, "erp": OTHER_IBAN}), {"other_accounts": others[1:]})
+        # A person removes what BillCraft no longer has.
+        self.assertIsNone(vendors.update_of({**detail, "billcraft": "", "erp": text}))
+        new = {**VENDOR, "details": [*VENDOR["details"], ["other_banks", text]]}
+        self.assertEqual(vendors.new_supplier(new), ({"name": "Water", "address": PARTS}, ["tax_id", "bank", "other_banks"]))
+        values = {"name": "Water", "other_accounts": others}
+        sent = vendors.reply({"id": "s", "values": values})
+        self.assertEqual(sent, {"id": "s", "values": {"name": "Water"}, "other_accounts": others})
+
     def test_a_new_supplier_gets_what_can_be_saved(self):
         self.assertEqual(vendors.new_supplier(VENDOR), ({"name": "Water", "address": PARTS}, ["tax_id", "bank"]))
         self.assertEqual(vendors.new_supplier({**VENDOR, "address": None})[1], ["postal_address", "tax_id", "bank"])
@@ -597,6 +614,27 @@ const wait = (time = 20) => new Promise((done) => setTimeout(done, time));
         self.assertEqual(did, [["save", "a", {"vendor": "v1", "field": "bank", "billcraft": IBAN, "erp": OTHER_IBAN}]])
         [text] = self.run_page(script, suppliers=self.suppliers(bank, bank=False))
         self.assertIn("You need the right to change bank accounts", text)
+
+    def test_only_missing_accounts_are_added(self):
+        third = "GB82WEST12345698765432"
+        values = {"field": "other_banks", "billcraft": f"{OTHER_IBAN} COBADEFF, {third}", "erp": OTHER_IBAN}
+        script = self.SUPPLIERS + """
+            await click("waiting/v1");
+            const text = $(".bc-choice").textContent;
+            if (!has("waiting/v1/other_banks/save")) return [text];
+            await click("waiting/v1/other_banks/save");
+            const asked = $(".bc-link-confirm").textContent;
+            await click("waiting/v1/other_banks/yes");
+            return [text, asked, did()];
+        """
+        text, asked, did = self.run_page(script, suppliers=self.suppliers({"details": [{**values, "step": "to_erp"}]}))
+        self.assertIn("Other bank accounts", text)
+        self.assertIn(f"The supplier then also has {third}.", asked)
+        self.assertNotIn(OTHER_IBAN, asked)
+        self.assertEqual(did, [["save", "a", {"vendor": "v1", **values}]])
+        gone = {**values, "billcraft": "", "step": "to_erp", "savable": False}
+        [text] = self.run_page(script, suppliers=self.suppliers({"details": [gone]}))
+        self.assertIn("disable it on the supplier in Example ERP", text)
 
     def test_nothing_starts_before_the_preview(self):
         found = self.run_page(self.SUPPLIERS + """
