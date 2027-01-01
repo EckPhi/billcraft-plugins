@@ -379,6 +379,18 @@ class AccountMove(models.Model):
                 raise Conflict("A person has distributed the bill among analytic accounts.")
             # Always set, so that Odoo adds no tag that nobody reviewed. The same applies to the tax below.
             values["analytic_distribution"] = distribution
+        if not lines:
+            if account := self._billcraft_account(vendor, refund):
+                values["account_id"] = account.id
+        elif old_vendor != vendor and len(lines) == 1:
+            # Without an account of the vendor, Odoo uses the one of the journal.
+            default, positions = self.journal_id.default_account_id, self.env["account.fiscal.position"]
+            automatic = (self._billcraft_account(old_vendor, refund, usable=False)
+                         | self.fiscal_position_id.map_account(default))
+            account = self._billcraft_account(vendor, refund) or positions._get_fiscal_position(vendor).map_account(default)
+            # Another account is the choice of a person.
+            if account and lines.account_id in automatic and lines.account_id != account:
+                values["account_id"] = account.id
         result = {"billcraft_tax_summary": self.billcraft_tax_summary and summary}
         if not same_amounts:
             if self.billcraft_tax_summary and lines.tax_ids:
@@ -391,6 +403,15 @@ class AccountMove(models.Model):
         if values:
             result["invoice_line_ids"] = [Command.update(lines.id, values) if lines else Command.create(values)]
         return result
+
+    def _billcraft_account(self, vendor, refund, usable=True):
+        """The account that people have chosen for the vendor in this company. Empty if there is none."""
+        name = "billcraft_credit_account_id" if refund else "billcraft_bill_account_id"
+        account = vendor.with_company(self.env.company)[name]
+        if usable and account and not account.active:
+            # Odoo's default could be wrong without anybody noticing.
+            raise BadRequest("The account of the vendor is archived.")
+        return account
 
     def _billcraft_has_amounts(self, summary):
         """Whether the bill already has the reviewed amounts, as far as they are known."""

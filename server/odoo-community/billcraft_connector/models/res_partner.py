@@ -12,9 +12,24 @@ _logger = logging.getLogger(__name__)
 
 WATCHED = {"name", "vat", "email", "website", "street", "street2", "zip", "city", "state_id", "country_id", "active", "parent_id", "is_company", "company_id"}
 
+# Not the accounts that Odoo itself uses for the other side of a bill.
+LINE_ACCOUNTS = [("account_type", "not in", ("asset_receivable", "liability_payable", "off_balance"))]
+
 
 class ResPartner(models.Model):
     _inherit = "res.partner"
+
+    # Each company has its own. A credit note can be income, for example for electricity fed into the grid.
+    billcraft_bill_account_id = fields.Many2one(
+        "account.account", "Account for Bills", company_dependent=True, check_company=True, ondelete="restrict",
+        domain=LINE_ACCOUNTS, help="New draft bills from BillCraft use this account instead of the default one.")
+    billcraft_credit_account_id = fields.Many2one(
+        "account.account", "Account for Credit Notes", company_dependent=True, check_company=True, ondelete="restrict",
+        domain=LINE_ACCOUNTS, help="New draft credit notes from BillCraft use this account instead of the default one.")
+
+    @api.model
+    def _commercial_fields(self):
+        return [*super()._commercial_fields(), "billcraft_bill_account_id", "billcraft_credit_account_id"]
 
     # Reading
 

@@ -1277,6 +1277,119 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(invoice.supplier_name, frappe.db.get_value("Supplier", invoice.supplier, "supplier_name"))
         self.assertEqual(invoice.title, invoice.supplier_name)
 
+    def account(self, name, company=None, **values):
+        """The name of a new account."""
+        company = company or SETTINGS["company"]
+        root = values.get("root_type", "Expense")
+        parent = frappe.db.get_value("Account", {"company": company, "root_type": root, "is_group": 1, "parent_account": ["is", "not set"]})
+        return admin.insert("Account", account_name=new(name), company=company, parent_account=parent, **values).name
+
+    def choose(self, vendor, *rows):
+        """Choose the accounts of a supplier as a person does. The test ends without them."""
+        supplier = frappe.get_doc("Supplier", self.supplier(vendor))
+        supplier.set("billcraft_accounts", [
+            dict(zip(("company", "invoice_account", "credit_note_account"), row)) for row in rows
+        ])  # fmt: skip
+        supplier.save()
+        self.commit()
+        if rows:
+            self.addCleanup(self.choose, vendor)
+        return supplier
+
+    def line_account(self, sent):
+        [line] = self.doc(sent).items
+        return line.expense_account
+
+    def test_a_supplier_has_an_account_for_invoices_and_one_for_credit_notes(self):
+        company, other = SETTINGS["company"], SETTINGS["other_company"]
+        costs, income = self.account("Energy"), self.account("Feed-in", root_type="Income")
+        default = frappe.db.get_value("Company", company, "default_expense_account")
+        self.choose("vendor", (other, self.account("Elsewhere", other), None), (company, None, income))
+        self.assertEqual(self.line_account(self.create()[1]), default)
+        note = self.doc(self.create_credit()[1])
+        self.assertEqual((note.items[0].expense_account, note.grand_total), (income, -120.10))
+        self.choose("vendor", (company, costs, income))
+        self.assertEqual(self.line_account(self.create()[1]), costs)
+        self.assertEqual(self.line_account(self.create_credit()[1]), income)
+        self.assertEqual(self.line_account(self.create(vendor=SETTINGS["other_vendor"])[1]), default)
+        # The income goes to this account.
+        note.reload()
+        note.submit()
+        booked = frappe.db.get_value("GL Entry", {"voucher_no": note.name, "account": income}, ["debit", "credit"])
+        self.assertEqual(booked, (0, 120.10))
+        self.commit()
+
+    def test_an_account_of_the_supplier_replaces_a_missing_default(self):
+        costs = self.account("Energy")
+        self.choose("vendor", (SETTINGS["company"], costs, None))
+        with self.changed("Company", SETTINGS["company"], default_expense_account=None):
+            frappe.clear_document_cache("Company", SETTINGS["company"])
+            self.assertEqual(self.line_account(self.create()[1]), costs)
+        frappe.clear_document_cache("Company", SETTINGS["company"])
+
+    def test_a_disabled_account_of_the_supplier_is_refused(self):
+        costs = self.account("Energy")
+        self.choose("vendor", (SETTINGS["company"], costs, None))
+        draft, sent = self.create()
+        with self.changed("Account", costs, disabled=1):
+            self.refused(400, send("draft", body=self.draft(), key=new("key")))
+            self.create_credit()
+            # The line of this draft stays as it is.
+            status, reply = self.update(draft, sent, invoice_number=new("R"))
+            self.assertEqual(status, 200, reply)
+            # Other changes of the supplier, for example by the vendor sync, are still possible.
+            supplier = frappe.get_doc("Supplier", self.supplier("vendor"))
+            supplier.website = "https://example.com"
+            supplier.save()
+            self.commit()
+
+    def test_a_new_vendor_brings_its_account_unless_a_person_has_chosen_one(self):
+        company = SETTINGS["company"]
+        first, second = self.account("First"), self.account("Second")
+        default = frappe.db.get_value("Company", company, "default_expense_account")
+        draft, sent = self.create()
+        self.choose("other_vendor", (company, second, None))
+
+        def save(**changes):
+            status, reply = self.update(draft, sent, **changes)
+            self.assertEqual(status, 200, reply)
+            return reply["invoice"]
+
+        sent = save(vendor=SETTINGS["other_vendor"])
+        self.assertEqual(self.line_account(sent), second)
+        sent = save()
+        self.assertEqual(self.line_account(sent), default)
+        # A setting that is changed later does not change the draft.
+        self.choose("vendor", (company, first, None))
+        sent = save(total=money("99.00"))
+        self.assertEqual(self.line_account(sent), default)
+        sent = save(vendor=SETTINGS["other_vendor"], total=money("98.00"))
+        self.assertEqual(self.line_account(sent), second)
+        invoice = self.doc(sent)
+        invoice.items[0].expense_account = chosen = self.account("Chosen")
+        invoice.save()
+        self.commit()
+        self.assertEqual(self.line_account(save()), chosen)
+
+    def test_a_supplier_only_takes_accounts_that_a_draft_can_use(self):
+        company, other = SETTINGS["company"], SETTINGS["other_company"]
+        costs = self.account("Energy")
+        payable = frappe.db.get_value("Account", {"company": company, "account_type": "Payable", "is_group": 0})
+        group = frappe.db.get_value("Account", {"company": company, "root_type": "Expense", "is_group": 1})
+        for rows in ([(other, costs, None)], [(company, None, payable)], [(company, group, None)],
+                     [(company, costs, None), (company, None, costs)]):
+            with self.subTest(rows=rows), self.assertRaises(frappe.ValidationError):
+                self.choose("vendor", *rows)
+            frappe.db.rollback()
+
+    def test_the_accounts_of_another_company_do_not_hide_a_supplier(self):
+        other = SETTINGS["other_company"]
+        self.choose("vendor", (other, self.account("Elsewhere", other), None))
+        # The service account can only use the first company.
+        status, reply = send("search", {"company": SETTINGS["company"], "kind": "vendor", "text": "Example & Co"})
+        self.assertEqual((status, reply.get("items", [{}])[0].get("id")), (200, SETTINGS["vendor"]), reply)
+        self.create()
+
     def test_payment_terms_do_not_replace_the_due_date(self):
         term = admin.insert("Payment Term", payment_term_name=new("Term"), invoice_portion=100,
                             due_date_based_on="Day(s) after invoice date", credit_days=60)

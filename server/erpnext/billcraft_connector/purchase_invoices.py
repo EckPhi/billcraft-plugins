@@ -16,6 +16,7 @@ from frappe.utils.pdf import pdf_contains_js
 from billcraft_connector.errors import Refused
 from billcraft_connector.mapped_records import containing, name_of, record_id, supplier_of, url, usable
 from billcraft_connector.routing import FROM_BILLCRAFT
+from billcraft_connector.supplier_accounts import account_for, chosen, default
 
 INVOICE = "Purchase Invoice"
 STATES = ("draft", "posted", "cancelled")
@@ -90,6 +91,11 @@ def fill(invoice, current, company, draft):
 
     same_supplier = supplier == invoice.supplier
     if not same_supplier:
+        if len(invoice.items) == 1:
+            [line] = invoice.items
+            # Another account is the choice of a person.
+            if line.expense_account in (chosen(company, invoice.supplier, invoice.is_return), default(company)):
+                line.expense_account = account_for(company, supplier, invoice.is_return)
         invoice.update(dict.fromkeys(FROM_SUPPLIER))
         invoice.title = frappe.db.get_value("Supplier", supplier, "supplier_name")
     invoice_date, due_date = day(draft, "invoice_date", required=True), day(draft, "due_date")
@@ -251,16 +257,13 @@ def set_lines(invoice, reviewed, cost_center):
     # ERPNext has credit notes with a negative quantity, and so with negative amounts.
     sign = -1 if invoice.is_return else 1
     if not invoice.items:
-        account = frappe.get_cached_value("Company", invoice.company, "default_expense_account")
-        if not account:
-            raise Refused(400, "The company has no default expense account.")
         invoice.append(
             "items",
             {
                 "item_name": "Supplier invoice",
                 "uom": frappe.db.get_single_value("Stock Settings", "stock_uom") or "Nos",
                 "conversion_factor": 1,
-                "expense_account": account,
+                "expense_account": account_for(invoice.company, invoice.supplier, invoice.is_return),
             },
         )
     invoice.items[0].update(

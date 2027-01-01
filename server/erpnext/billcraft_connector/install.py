@@ -128,6 +128,17 @@ def prepare():
             "search_index": 1,
         },
     ]
+    fields["Supplier"].append(
+        {
+            "fieldname": "billcraft_accounts",
+            "label": "Accounts for Drafts from BillCraft",
+            "fieldtype": "Table",
+            "options": "BillCraft Supplier Account",
+            "description": "New drafts use these accounts instead of the default expense account of the company.",
+            "insert_after": "accounts",
+            "read_only": 0,
+        }
+    )
     add_to_menu()
     create_custom_fields(
         {doctype: [{**COMMON, **field} for field in added] for doctype, added in fields.items()}

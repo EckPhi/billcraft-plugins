@@ -25,7 +25,7 @@ Then restart the bench. With Docker, add the app to your image, because containe
 
 - Installing adds the fields **BillCraft ID** (Supplier, Cost Center, Purchase Invoice), and **BillCraft
   Document**, **Service From**, **Service Through** and **Values Reviewed in BillCraft** (Purchase Invoice).
-  Existing records get an ID.
+  Existing records get an ID. Suppliers also get the table **Accounts for Drafts from BillCraft**.
 - Set a **Default Expense Account** in each company that BillCraft uses. Otherwise the connection test
   reports `degraded`, and new drafts are refused.
 - A PDF can have 25 MiB. The limits of the site (`max_file_size`) and the web server must allow that.
@@ -77,7 +77,7 @@ as a password.
 | Invoice number and date | Supplier Invoice No and Supplier Invoice Date |
 | Posting date | Posting Date. Without one, ERPNext uses the day on which someone submits the invoice, and BillCraft sees no date until then. |
 | Due date | Due Date. It takes priority over the supplier's payment terms. Without one, ERPNext calculates it. |
-| Total | One line without an item, on the default expense account, plus taxes. The rounded total is disabled. If someone enables it, BillCraft gets the rounded total. |
+| Total | One line without an item, on the [account of the supplier](#accounts-of-a-supplier) or else on the default expense account, plus taxes. The rounded total is disabled. If someone enables it, BillCraft gets the rounded total. |
 | Original PDF | Private file. A code is added to its name, so that it cannot replace another file. |
 | Service period | **Service From** and **Service Through**, both read-only |
 | Subtotal, taxes, payment details | **Values Reviewed in BillCraft**, as text |
@@ -113,6 +113,20 @@ as a password.
   supplier's payment terms.
 - **Cancelled invoices** still count as the invoice of their document. Amend them in ERPNext, or delete them
   before sending the document again.
+
+### Accounts of a supplier
+
+Without a setting, every draft uses the default expense account of the company. To use another one, open the supplier, go to
+the **Accounting** tab and add a row for the company under **Accounts for Drafts from BillCraft**. Invoices and credit notes have
+separate accounts, and both are optional. An income account is possible too, for example if your electricity supplier credits the
+electricity that you feed into the grid, while its bills stay expenses.
+
+- The accounts apply to new drafts. Change the account of an existing draft on its line.
+- An account that someone has changed on a draft stays. If BillCraft sends another vendor for a draft with one line that still has
+  the account of the old supplier or the default one, the draft gets the account of the new supplier.
+- A new draft is refused while the account of its supplier is disabled.
+- The row belongs to the supplier in ERPNext, so BillCraft neither shows nor changes it. If you merge two suppliers, ERPNext only
+  keeps the rows of the one that is left.
 
 ### Credit notes
 
