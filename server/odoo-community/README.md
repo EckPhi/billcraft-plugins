@@ -30,7 +30,9 @@ Create an internal user for BillCraft:
   bills and vendor credit notes. It cannot use Odoo's **Confirm** action, see payments or customer invoices, or change vendors.
 - Allowed companies: only those that BillCraft may use.
 - API key: sign in as this user and create one in **Preferences → Account Security**. The
-  group allows a key to last up to a year, and a key that already exists keeps its date. Note its expiry date. BillCraft disables the connection when Odoo rejects the key.
+  group allows a key to last up to a year, and a key that already exists keeps its date. BillCraft
+  shows the date on the page of the plugin and warns three weeks before it (BillCraft 2.16.0 and version 0.11.0 of the
+  plugin). Create a new key in time, because BillCraft disables the connection when Odoo rejects the key.
 
 The group is enough for Odoo's `account` module. Another module can read its own records when a bill is
 created. If BillCraft then reports missing rights, give the account read access to those records. Odoo's

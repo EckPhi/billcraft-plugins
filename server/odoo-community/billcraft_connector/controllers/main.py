@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Unauthorized
 
 from odoo import http, release
+from odoo.addons.base.models.res_users import INDEX_SIZE, KEY_CRYPT_CONTEXT
 from odoo.http import request
 from odoo.tools.sql import escape_psql
 
@@ -45,6 +46,18 @@ def signed_in():
     # Without this header, auth="bearer" falls back to a browser session.
     if not request.httprequest.headers.get("Authorization", "").lower().startswith("bearer "):
         raise Unauthorized("The API key is missing.")
+
+
+def key_expiry():
+    """When the API key of this request expires, or None if it never does."""
+    key = request.httprequest.headers["Authorization"].split(None, 1)[1].strip()
+    # Odoo's model has no field for the hash of a key, which tells several keys of the account apart.
+    request.env.cr.execute(
+        "SELECT key, expiration_date FROM res_users_apikeys WHERE user_id = %s AND index = %s",
+        [request.env.uid, key[:INDEX_SIZE]])
+    expires = next((expires for saved, expires in request.env.cr.fetchall()
+                    if KEY_CRYPT_CONTEXT.verify(key, saved)), None)
+    return expires and expires.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def env_for(company):
@@ -118,6 +131,7 @@ class BillcraftController(http.Controller):
             "state": "ready" if ready else "degraded",
             "provider_version": f"Odoo {release.version}",
             "observed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "credential_expires_at": key_expiry(),
         })
 
     @route("companies", "GET")

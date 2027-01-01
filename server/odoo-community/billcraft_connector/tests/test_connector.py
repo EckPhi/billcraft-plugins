@@ -5,6 +5,7 @@ Simultaneous requests are in dev/test_concurrency.py, because Odoo's tests share
 import base64
 import hashlib
 import json
+from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import Command, fields
@@ -1336,6 +1337,18 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
 
     def test_the_key_of_the_service_account_can_last_a_year(self):
         self.assertEqual(self.env.ref("billcraft_connector.group_connector").api_key_duration, 365)
+
+    def test_the_expiry_of_the_key_in_the_request_is_reported(self):
+        params = {"company": str(self.company.id)}
+        self.assertIsNone(self.call("GET", "health", params=params)["credential_expires_at"])
+        Keys = self.env["res.users.apikeys"].with_user(self.service).sudo()
+        for days in (20, 40):
+            expires = fields.Datetime.now() + timedelta(days=days)
+            key = Keys._generate("rpc", "test", expires)
+            # The scheme can have any case and more than one space.
+            for scheme in ("Bearer ", "bearer  "):
+                found = self.call("GET", "health", params=params, headers={"Authorization": scheme + key})
+                self.assertEqual(found["credential_expires_at"], expires.strftime("%Y-%m-%dT%H:%M:%SZ"))
 
     def test_a_browser_session_is_not_enough(self):
         company = {"company": str(self.company.id)}

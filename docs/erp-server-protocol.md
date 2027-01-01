@@ -27,6 +27,8 @@ speak this protocol. The Wasm adapters share one translation of it to the contra
   `error` for the ERP's administrator, without credentials or record contents. BillCraft does not show it.
 - Add `"code": "company"` next to `error` in the 403 for a company that is unknown or that the account cannot
   use, so that BillCraft can tell it from a missing right. Send no other codes.
+- If credentials expire in the ERP, `credential_expires_at` in the reply to `health` is the time (UTC, RFC 3339) when
+  the one in this request does. Leave it out, or send null, if it never does. BillCraft then warns three weeks before.
 - Never post an invoice, register a payment or change bank data.
 
 ## Endpoints
@@ -35,7 +37,7 @@ The manifests assign a path to each operation.
 
 | Operation | Method | Request | Reply |
 | --- | --- | --- | --- |
-| `health` | GET | query `company` | `state` (`ready`, `degraded`, `unavailable`), `provider_version`, `observed_at` (UTC, RFC 3339) |
+| `health` | GET | query `company` | `state` (`ready`, `degraded`, `unavailable`), `provider_version`, `observed_at` (UTC, RFC 3339), optional `credential_expires_at` |
 | `list_companies` | GET | nothing | `{"companies": [{"id", "name"}]}`, up to 500 that the account can use |
 | `upsert_invoice` | POST | `Idempotency-Key` header and a [draft](#drafts) | `{"invoice": {"id", "revision"}}` |
 | `upsert_credit_note` | POST | `Idempotency-Key` header and a [credit note](#credit-notes) | `{"invoice": {"id", "revision"}}` |
