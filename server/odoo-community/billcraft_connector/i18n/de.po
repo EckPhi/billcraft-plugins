@@ -242,12 +242,16 @@ msgstr "In BillCraft"
 
 #. module: billcraft_connector
 #. odoo-javascript
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_upload__state__duplicate
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Already in BillCraft"
 msgstr "Schon in BillCraft"
 
 #. module: billcraft_connector
 #. odoo-javascript
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_link__state__failed
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_upload__state__failed
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_vendor_request__state__failed
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Failed"
 msgstr "Fehlgeschlagen"
@@ -284,6 +288,14 @@ msgstr "BillCraft hat sich noch nicht verbunden"
 
 #. module: billcraft_connector
 #. odoo-javascript
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__company_id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__company_id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__company_id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__company_id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_request__company_id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__company_id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__company_id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__company_id
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Company"
 msgstr "Unternehmen"
@@ -297,6 +309,7 @@ msgstr "Erneut versuchen"
 #. module: billcraft_connector
 #. odoo-javascript
 #. odoo-python
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_upload_form
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 #: code:addons/billcraft_connector/models/billcraft_routing.py:0
 msgid "Open BillCraft"
@@ -306,7 +319,7 @@ msgstr "BillCraft öffnen"
 #. odoo-javascript
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "An administrator can turn on the plugin for %s in BillCraft, under Settings, Plugins."
-msgstr "Ein Administrator kann das Plugin für %s in BillCraft unter „Settings“, „Plugins“ einschalten."
+msgstr "Ein Administrator kann das Plugin für %s in BillCraft unter „Einstellungen“, „Plugins“ (englisch „Settings“, „Plugins“) einschalten."
 
 #. module: billcraft_connector
 #. odoo-javascript
@@ -372,7 +385,7 @@ msgstr "Was in BillCraft offen ist, erscheint hier, sobald es sich verbunden hat
 #. odoo-javascript
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "BillCraft does not share its open work. An administrator can turn on “Show open work in the ERP” on the page of the plugin for %s in BillCraft."
-msgstr "BillCraft teilt seine offenen Aufgaben nicht. Ein Administrator kann in BillCraft auf der Seite des Plugins für %s „Show open work in the ERP“ einschalten."
+msgstr "BillCraft teilt seine offenen Aufgaben nicht. Ein Administrator kann in BillCraft auf der Seite des Plugins für %s „Offene Aufgaben im ERP anzeigen“ (englisch „Show open work in the ERP“) einschalten."
 
 #. module: billcraft_connector
 #. odoo-javascript
@@ -460,6 +473,7 @@ msgstr "IBAN"
 
 #. module: billcraft_connector
 #. odoo-javascript
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__title
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Supplier"
 msgstr "Lieferant"
@@ -1110,7 +1124,7 @@ msgstr "Erneut prüfen"
 #. odoo-javascript
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Here you can link invoices that BillCraft and %s both have. An administrator can turn on “Let people link invoices in the ERP” on the page of the plugin in BillCraft."
-msgstr "Hier können Sie Rechnungen verknüpfen, die es in BillCraft und in %s gibt. Ein Administrator kann in BillCraft auf der Seite des Plugins „Let people link invoices in the ERP“ einschalten."
+msgstr "Hier können Sie Rechnungen verknüpfen, die es in BillCraft und in %s gibt. Ein Administrator kann in BillCraft auf der Seite des Plugins „Verknüpfen von Rechnungen im ERP erlauben“ (englisch „Let people link invoices in the ERP“) einschalten."
 
 #. module: billcraft_connector
 #. odoo-javascript
@@ -1174,6 +1188,7 @@ msgstr "Auf dieser Seite verknüpft"
 
 #. module: billcraft_connector
 #. odoo-javascript
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_link__state__linked
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Linked"
 msgstr "Verknüpft"
@@ -1602,7 +1617,7 @@ msgstr "Lieferanten zum Vergleichen"
 #. odoo-javascript
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "BillCraft and %s can keep the details of suppliers the same. An administrator can turn on “Sync vendors with the ERP” on the page of the plugin in BillCraft."
-msgstr "BillCraft und %s können die Daten der Lieferanten auf dem gleichen Stand halten. Ein Administrator kann in BillCraft auf der Seite des Plugins „Sync vendors with the ERP“ einschalten."
+msgstr "BillCraft und %s können die Daten der Lieferanten auf dem gleichen Stand halten. Ein Administrator kann in BillCraft auf der Seite des Plugins „Lieferanten mit dem ERP abgleichen“ (englisch „Sync vendors with the ERP“) einschalten."
 
 #. module: billcraft_connector
 #. odoo-javascript
@@ -1678,6 +1693,7 @@ msgstr "In BillCraft anlegen"
 
 #. module: billcraft_connector
 #. odoo-javascript
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_vendor_request__state__done
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Done"
 msgstr "Erledigt"
@@ -2046,6 +2062,8 @@ msgstr "Nur PDF-Dateien sind möglich."
 
 #. module: billcraft_connector
 #. odoo-python
+#: model:ir.actions.act_window,name:billcraft_connector.action_upload
+#: model:ir.ui.menu,name:billcraft_connector.menu_upload
 #: code:addons/billcraft_connector/models/account_journal.py:0
 msgid "BillCraft Uploads"
 msgstr "BillCraft-Uploads"
@@ -2375,7 +2393,7 @@ msgstr "Die Datei wird in ein paar Minuten gesendet."
 #. odoo-python
 #: code:addons/billcraft_connector/models/billcraft_upload.py:0
 msgid "The file is in the BillCraft inbox. The draft appears here after the review."
-msgstr "Die Datei ist im Posteingang von BillCraft. Der Entwurf erscheint hier nach der Prüfung."
+msgstr "Die Datei ist im Eingang von BillCraft. Der Entwurf erscheint hier nach der Prüfung."
 
 #. module: billcraft_connector
 #. odoo-python
@@ -2502,7 +2520,7 @@ msgstr "BillCraft nimmt noch keine Dateien aus Odoo an. Ein Administrator kann d
 #. odoo-python
 #: code:addons/billcraft_connector/models/billcraft_upload.py:0
 msgid "BillCraft already has this file. It is waiting in the inbox for its review."
-msgstr "BillCraft hat diese Datei schon. Sie wartet im Posteingang auf ihre Prüfung."
+msgstr "BillCraft hat diese Datei schon. Sie wartet im Eingang auf ihre Prüfung."
 
 #. module: billcraft_connector
 #. odoo-python
@@ -2609,3 +2627,819 @@ msgstr "Odoo kennt das Land %s nicht."
 #, python-format
 msgid "Odoo does not have the state %s in this country."
 msgstr "Odoo kennt das Bundesland %s in diesem Land nicht."
+
+#. module: billcraft_connector
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_upload__state__accepted
+msgid "Accepted"
+msgstr "Angenommen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__accepts
+msgid "Accepted Requests"
+msgstr "Angenommene Anfragen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_res_partner__billcraft_bill_account_id
+#: model:ir.model.fields,field_description:billcraft_connector.field_res_users__billcraft_bill_account_id
+msgid "Account for Bills"
+msgstr "Konto für Rechnungen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_res_partner__billcraft_credit_account_id
+#: model:ir.model.fields,field_description:billcraft_connector.field_res_users__billcraft_credit_account_id
+msgid "Account for Credit Notes"
+msgstr "Konto für Gutschriften"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_needaction
+msgid "Action Needed"
+msgstr "Aktion erforderlich"
+
+#. module: billcraft_connector
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_bank_retraction__kind__allocation
+msgid "Allocation"
+msgstr "Zuordnung"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__person_id
+msgid "Asked By"
+msgstr "Angefragt von"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_attachment_count
+msgid "Attachment Count"
+msgstr "Anzahl Anhänge"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__attempts
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__attempts
+msgid "Attempts"
+msgstr "Versuche"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_bank_matching
+msgid "Bank Bookings on the BillCraft Page"
+msgstr "Bankbuchungen auf der BillCraft-Seite"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__bill_number
+msgid "Bill ID"
+msgstr "Nummer der Rechnung"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__bill_number
+msgid "Bill Number"
+msgstr "Nummer der Rechnung"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__revision
+msgid "Bill Revision"
+msgstr "Fassung der Rechnung"
+
+#. module: billcraft_connector
+#: model:ir.actions.client,name:billcraft_connector.action_page
+#: model:ir.ui.menu,name:billcraft_connector.menu_page
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_move_form
+msgid "BillCraft"
+msgstr "BillCraft"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__address
+msgid "BillCraft Address"
+msgstr "Adresse von BillCraft"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_change
+msgid "BillCraft Change"
+msgstr "Änderung für BillCraft"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_connection
+msgid "BillCraft Connection"
+msgstr "BillCraft-Verbindung"
+
+#. module: billcraft_connector
+#: model:ir.module.module,shortdesc:base.module_billcraft_connector
+#: model:res.groups,name:billcraft_connector.group_connector
+msgid "BillCraft Connector"
+msgstr "BillCraft Connector"
+
+#. module: billcraft_connector
+#: model:res.groups,name:billcraft_connector.group_direct_bills
+msgid "BillCraft Direct Bills"
+msgstr "BillCraft-Direkterfassung"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_document
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_document
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__document
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__document
+msgid "BillCraft Document"
+msgstr "BillCraft-Dokument"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__title
+msgid "BillCraft Invoice"
+msgstr "Rechnung in BillCraft"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_link
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__link_id
+msgid "BillCraft Link"
+msgstr "BillCraft-Verknüpfung"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_partner_alias
+msgid "BillCraft Merged Contact"
+msgstr "In BillCraft zusammengeführter Kontakt"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_page
+msgid "BillCraft Page"
+msgstr "BillCraft-Seite"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_request
+msgid "BillCraft Request"
+msgstr "BillCraft-Anfrage"
+
+#. module: billcraft_connector
+#: model:ir.actions.act_window,name:billcraft_connector.action_routing
+#: model:ir.model,name:billcraft_connector.model_billcraft_routing
+#: model:ir.ui.menu,name:billcraft_connector.menu_routing
+msgid "BillCraft Routing"
+msgstr "BillCraft-Einstellungen"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_upload
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__upload_id
+msgid "BillCraft Upload"
+msgstr "BillCraft-Upload"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_vendor_request
+msgid "BillCraft Vendor Request"
+msgstr "BillCraft-Lieferantenanfrage"
+
+#. module: billcraft_connector
+#: model:res.groups,name:billcraft_connector.group_vendor_sync
+msgid "BillCraft Vendor Sync"
+msgstr "BillCraft-Lieferantenabgleich"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__version
+msgid "BillCraft Version"
+msgstr "Fassung in BillCraft"
+
+#. module: billcraft_connector
+#: model:ir.actions.server,name:billcraft_connector.cron_notify_ir_actions_server
+msgid "BillCraft: notify about changes"
+msgstr "BillCraft: Änderungen melden"
+
+#. module: billcraft_connector
+#: model:ir.actions.server,name:billcraft_connector.cron_send_ir_actions_server
+msgid "BillCraft: send vendor bills"
+msgstr "BillCraft: Lieferantenrechnungen senden"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_routed
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_routed
+msgid "Billcraft Routed"
+msgstr "Läuft über BillCraft"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__unlinked
+msgid "Bills to Link"
+msgstr "Rechnungen zum Verknüpfen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__unlinked_at
+msgid "Bills to Link Received"
+msgstr "Rechnungen zum Verknüpfen erhalten"
+
+#. module: billcraft_connector
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_bank_retraction__kind__bank_transaction
+msgid "Booking"
+msgstr "Buchung"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__booking_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__booking_date
+msgid "Booking Date"
+msgstr "Buchungsdatum"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__booking_number
+msgid "Booking Number"
+msgstr "Nummer der Buchung"
+
+#. module: billcraft_connector
+#: model:res.groups,comment:billcraft_connector.group_direct_bills
+msgid "Can create vendor bills in Odoo although the company routes them through BillCraft."
+msgstr "Kann Lieferantenrechnungen in Odoo anlegen, obwohl sie im Unternehmen über BillCraft laufen."
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__changed_at
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__changed_at
+msgid "Changed At"
+msgstr "Geändert am"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_routing_form
+msgid "Check Connection"
+msgstr "Verbindung prüfen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_partner_alias__target_number
+msgid "Contact ID"
+msgstr "Nummer des Kontakts"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__create_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__create_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__create_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__create_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__create_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__create_uid
+msgid "Created by"
+msgstr "Erstellt von"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__create_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__create_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__create_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__create_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__create_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__create_date
+msgid "Created on"
+msgstr "Erstellt am"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__credential
+msgid "Credential"
+msgstr "Zugangsschlüssel"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_credited_invoice
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_credited_invoice
+msgid "Credited Bill"
+msgstr "Gutgeschriebene Rechnung"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_partner_form
+msgid "Default account"
+msgstr "Standardkonto"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_request__digest
+msgid "Digest"
+msgstr "Prüfsumme"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_journal__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move_line__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move_reversal__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_partial_reconcile__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_base_partner_merge_automatic_wizard__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_matching__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_credit_note__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_page__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_partner_alias__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_request__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_ir_attachment__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_ir_http__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_mail_thread__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_res_partner__display_name
+#: model:ir.model.fields,field_description:billcraft_connector.field_res_partner_bank__display_name
+msgid "Display Name"
+msgstr "Anzeigename"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_request__document
+msgid "Document"
+msgstr "Dokument"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_partner_form
+msgid "Drafts from BillCraft"
+msgstr "Entwürfe von BillCraft"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__evidence_id
+msgid "Evidence"
+msgstr "Nachweis"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__attachment_id
+msgid "File"
+msgstr "Datei"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__name
+msgid "File Name"
+msgstr "Dateiname"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_follower_ids
+msgid "Followers"
+msgstr "Follower"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_partner_ids
+msgid "Followers (Partners)"
+msgstr "Follower (Partner)"
+
+#. module: billcraft_connector
+#: model:res.groups,comment:billcraft_connector.group_connector
+msgid "For the service account that BillCraft signs in with."
+msgstr "Für das Dienstkonto, mit dem sich BillCraft anmeldet."
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__has_message
+msgid "Has Message"
+msgstr "Hat Nachricht"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_journal__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move_line__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move_reversal__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_partial_reconcile__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_base_partner_merge_automatic_wizard__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_matching__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_credit_note__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_page__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_partner_alias__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_request__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_ir_attachment__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_ir_http__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_mail_thread__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_res_partner__id
+#: model:ir.model.fields,field_description:billcraft_connector.field_res_partner_bank__id
+msgid "ID"
+msgstr "ID"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,help:billcraft_connector.field_billcraft_upload__message_needaction
+msgid "If checked, new messages require your attention."
+msgstr "Falls markiert, erfordern neue Nachrichten Ihre Aufmerksamkeit."
+
+#. module: billcraft_connector
+#: model:ir.model.fields,help:billcraft_connector.field_billcraft_upload__message_has_error
+#: model:ir.model.fields,help:billcraft_connector.field_billcraft_upload__message_has_sms_error
+msgid "If checked, some messages have a delivery error."
+msgstr "Falls markiert, weisen einige Nachrichten einen Zustellungsfehler auf."
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__input
+msgid "Input"
+msgstr "Eingabe"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_is_follower
+msgid "Is Follower"
+msgstr "Ist Follower"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__journal_number
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__journal_number
+msgid "Journal Number"
+msgstr "Nummer des Journals"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_request__key
+msgid "Key"
+msgstr "Schlüssel"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__kind
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__kind
+msgid "Kind"
+msgstr "Art"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__sent_at
+msgid "Last Attempt"
+msgstr "Letzter Versuch"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__seen
+msgid "Last Contact"
+msgstr "Letzter Kontakt"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__notified_at
+msgid "Last Notification"
+msgstr "Letzte Benachrichtigung"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__confirmed
+msgid "Last Position Confirmed"
+msgstr "Letzte bestätigte Position"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__handed
+msgid "Last Position Sent"
+msgstr "Letzte gesendete Position"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__write_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__write_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__write_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__write_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__write_uid
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__write_uid
+msgid "Last Updated by"
+msgstr "Zuletzt aktualisiert von"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__write_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__write_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__write_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__write_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__write_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__write_date
+msgid "Last Updated on"
+msgstr "Zuletzt aktualisiert am"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_routing_form
+msgid "Leave the address and the credential empty if BillCraft fetches the uploads itself, for example the\n                        desktop app."
+msgstr "Lassen Sie die Adresse und den Zugangsschlüssel leer, wenn BillCraft die Dateien selbst abholt, zum Beispiel die Desktop-App."
+
+#. module: billcraft_connector
+#: model:ir.module.module,summary:base.module_billcraft_connector
+msgid "Lets BillCraft create draft vendor bills and credit notes and read them back"
+msgstr "BillCraft kann damit Entwürfe für Lieferantenrechnungen und Gutschriften anlegen und wieder auslesen"
+
+#. module: billcraft_connector
+#: model:res.groups,comment:billcraft_connector.group_vendor_sync
+msgid "Lets the service account of BillCraft also change contacts. Only needed while the vendor sync is turned on in BillCraft."
+msgstr "Das Dienstkonto von BillCraft kann damit auch Kontakte ändern. Nur nötig, solange der Lieferantenabgleich in BillCraft eingeschaltet ist."
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__person_id
+msgid "Linked By"
+msgstr "Verknüpft von"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__epoch
+msgid "List"
+msgstr "Liste"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__live_state
+msgid "Live Connection"
+msgstr "Live-Verbindung"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_matched
+msgid "Matched on the BillCraft Page"
+msgstr "Auf der BillCraft-Seite abgeglichen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_partner_alias__partner_number
+msgid "Merged Contact ID"
+msgstr "Nummer des zusammengeführten Kontakts"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_has_error
+msgid "Message Delivery error"
+msgstr "Nachricht mit Zustellungsfehler"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_ids
+msgid "Messages"
+msgstr "Nachrichten"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_upload_search
+msgid "Needs Attention"
+msgstr "Handlungsbedarf"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,help:billcraft_connector.field_res_partner__billcraft_bill_account_id
+#: model:ir.model.fields,help:billcraft_connector.field_res_users__billcraft_bill_account_id
+msgid "New draft bills from BillCraft use this account instead of the default one."
+msgstr "Neue Rechnungsentwürfe von BillCraft verwenden dieses Konto statt des Standardkontos."
+
+#. module: billcraft_connector
+#: model:ir.model.fields,help:billcraft_connector.field_res_partner__billcraft_credit_account_id
+#: model:ir.model.fields,help:billcraft_connector.field_res_users__billcraft_credit_account_id
+msgid "New draft credit notes from BillCraft use this account instead of the default one."
+msgstr "Neue Gutschriftsentwürfe von BillCraft verwenden dieses Konto statt des Standardkontos."
+
+#. module: billcraft_connector
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_upload__state__waiting
+msgid "Not Sent"
+msgstr "Nicht gesendet"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__notify_problem
+msgid "Notification Problem"
+msgstr "Problem mit der Benachrichtigung"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_routing_form
+msgid "Notifications are only needed if BillCraft has no live connection to Odoo. BillCraft then reads\n                        changed bills, bank transactions and payments right away instead of with its next scheduled read."
+msgstr "Benachrichtigungen sind nur nötig, wenn BillCraft keine Live-Verbindung zu Odoo hat. BillCraft liest geänderte Rechnungen, Banktransaktionen und Zahlungen dann sofort statt erst beim nächsten geplanten Lesen."
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__notify
+msgid "Notify BillCraft about changes"
+msgstr "Änderungen an BillCraft melden"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__notify_result
+msgid "Notify Result"
+msgstr "Ergebnis der Benachrichtigung"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_needaction_counter
+msgid "Number of Actions"
+msgstr "Anzahl der Aktionen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_has_error_counter
+msgid "Number of errors"
+msgstr "Anzahl Fehler"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,help:billcraft_connector.field_billcraft_upload__message_needaction_counter
+msgid "Number of messages requiring action"
+msgstr "Anzahl der Nachrichten, die eine Aktion erfordern"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,help:billcraft_connector.field_billcraft_upload__message_has_error_counter
+msgid "Number of messages with delivery error"
+msgstr "Anzahl der Nachrichten mit Zustellungsfehler"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__overview
+msgid "Open Work"
+msgstr "Offene Aufgaben"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__overview_at
+msgid "Open Work Received"
+msgstr "Offene Aufgaben erhalten"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_request__operation
+msgid "Operation"
+msgstr "Vorgang"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_bank_retraction__payload
+msgid "Payload"
+msgstr "Inhalt"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__position
+msgid "Position"
+msgstr "Position"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__unlinked_problem
+msgid "Problem with the Bills to Link"
+msgstr "Problem mit den Rechnungen zum Verknüpfen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__vendors_problem
+msgid "Problem with the Suppliers to Check"
+msgstr "Problem mit den Lieferanten zum Prüfen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__again_at
+msgid "Read Everything Again At"
+msgstr "Alles neu lesen am"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__reader
+msgid "Reader"
+msgstr "Leser"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__reason
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__reason
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__reason
+msgid "Reason"
+msgstr "Grund"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__reference
+msgid "Reference"
+msgstr "Referenz"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_request__reply
+msgid "Reply"
+msgstr "Antwort"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__kind
+msgid "Request"
+msgstr "Anfrage"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__result
+msgid "Result"
+msgstr "Ergebnis"
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_bank_retraction
+msgid "Retracted BillCraft bank evidence"
+msgstr "Zurückgezogene Bankdaten für BillCraft"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_due_date
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_due_date
+msgid "Reviewed Due Date"
+msgstr "Geprüftes Fälligkeitsdatum"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_payment
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_payment
+msgid "Reviewed Payment Details"
+msgstr "Geprüfte Zahlungsdaten"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_tax_summary
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_tax_summary
+msgid "Reviewed Tax Summary"
+msgstr "Geprüfte Steuerübersicht"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_reviewed
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_reviewed
+msgid "Reviewed Values"
+msgstr "Geprüfte Werte"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__enabled
+msgid "Route vendor bills through BillCraft"
+msgstr "Lieferantenrechnungen über BillCraft leiten"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_ir_attachment__billcraft_sha256
+#: model:ir.model.fields,field_description:billcraft_connector.field_product_document__billcraft_sha256
+msgid "SHA-256 of the BillCraft original"
+msgstr "SHA-256 des Originals aus BillCraft"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__message_has_sms_error
+msgid "SMS Delivery error"
+msgstr "SMS-Zustellungsfehler"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__source_email
+msgid "Sender"
+msgstr "Absender"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_service_from
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_service_from
+msgid "Service From"
+msgstr "Leistung von"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_service_through
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_service_through
+msgid "Service Through"
+msgstr "Leistung bis"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__skip
+msgid "Skip"
+msgstr "Auslassen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_link__state
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_upload__state
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_vendor_request__state
+msgid "State"
+msgstr "Status"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__vendors
+msgid "Suppliers to Check"
+msgstr "Lieferanten zum Prüfen"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__vendors_at
+msgid "Suppliers to Check Received"
+msgstr "Lieferanten zum Prüfen erhalten"
+
+#. module: billcraft_connector
+#: model:ir.model.constraint,message:billcraft_connector.constraint_account_move_billcraft_document_unique
+msgid "The company already has a bill for this BillCraft document."
+msgstr "Das Unternehmen hat schon eine Rechnung zu diesem BillCraft-Dokument."
+
+#. module: billcraft_connector
+#: model:ir.model.constraint,message:billcraft_connector.constraint_billcraft_connection_company_unique
+msgid "The company already has a connection."
+msgstr "Das Unternehmen hat schon eine Verbindung."
+
+#. module: billcraft_connector
+#: model:ir.model.constraint,message:billcraft_connector.constraint_billcraft_routing_company_unique
+msgid "The company already has settings for BillCraft."
+msgstr "Das Unternehmen hat schon Einstellungen für BillCraft."
+
+#. module: billcraft_connector
+#: model:ir.model.constraint,message:billcraft_connector.constraint_billcraft_partner_alias_partner_unique
+msgid "The contact was already merged."
+msgstr "Der Kontakt wurde schon zusammengeführt."
+
+#. module: billcraft_connector
+#: model:ir.model.constraint,message:billcraft_connector.constraint_billcraft_bank_retraction_evidence_unique
+msgid "This bank fact is already recorded."
+msgstr "Diese Bankdaten sind schon erfasst."
+
+#. module: billcraft_connector
+#: model:ir.model.constraint,message:billcraft_connector.constraint_billcraft_request_key_unique
+msgid "This key was already used."
+msgstr "Dieser Schlüssel wurde schon verwendet."
+
+#. module: billcraft_connector
+#: model:ir.model.constraint,message:billcraft_connector.constraint_ir_attachment_billcraft_original_unique
+msgid "This original is already attached."
+msgstr "Dieses Original ist schon angehängt."
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__token
+msgid "Token"
+msgstr "Token"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_upload_form
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_upload_list
+msgid "Try Again"
+msgstr "Erneut versuchen"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_routing_form
+msgid "Uploaded vendor bills go to the BillCraft inbox. New vendor bills can then only come from\n                        BillCraft, except for users in the group BillCraft Direct Bills."
+msgstr "Hochgeladene Lieferantenrechnungen kommen in den Eingang von BillCraft. Neue Lieferantenrechnungen können dann nur noch aus BillCraft kommen. Ausgenommen sind Benutzer in der Gruppe „BillCraft-Direkterfassung“."
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_routing_form
+msgid "Use an automation credential that belongs to this company's organization in BillCraft. It needs\n                        the scope upload to route bills, and the scope notify for notifications."
+msgstr "Verwenden Sie einen Zugangsschlüssel für Automatisierung, der in BillCraft zur Organisation dieses Unternehmens gehört. Für Rechnungen braucht er das Recht „upload“, für Benachrichtigungen das Recht „notify“."
+
+#. module: billcraft_connector
+#: model:ir.model,name:billcraft_connector.model_billcraft_credit_note
+msgid "Vendor Credit Notes on the BillCraft Page"
+msgstr "Lieferantengutschriften auf der BillCraft-Seite"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__vendor_number
+msgid "Vendor Number"
+msgstr "Nummer des Lieferanten"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_change__vendor_request_id
+msgid "Vendor Request"
+msgstr "Lieferantenanfrage"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_move_form
+msgid "Vendor bills of this company go through BillCraft, so you cannot save a new one here. Upload the\n                    PDF instead, or add it in BillCraft."
+msgstr "Lieferantenrechnungen dieses Unternehmens laufen über BillCraft. Deshalb können Sie hier keine neue speichern. Laden Sie stattdessen das PDF hoch, oder fügen Sie die Rechnung in BillCraft hinzu."
+
+#. module: billcraft_connector
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_link__state__waiting
+#: model:ir.model.fields.selection,name:billcraft_connector.selection__billcraft_vendor_request__state__waiting
+msgid "Waiting"
+msgstr "Wartet"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__turn
+msgid "Waiting Request"
+msgstr "Wartende Anfrage"
+
+#. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_connection__waiting_until
+msgid "Waiting Until"
+msgstr "Wartet bis"
+
+#. module: billcraft_connector
+#: model_terms:ir.ui.view,arch_db:billcraft_connector.view_routing_form
+msgid "https://billcraft.example.com"
+msgstr "https://billcraft.example.com"

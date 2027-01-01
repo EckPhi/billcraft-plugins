@@ -317,10 +317,17 @@ should hide it instead of deleting it, because an upgrade adds a missing one aga
 
 Older versions put the page into the sidebar of **Accounts** in ERPNext 16. The upgrade removes that link.
 
-The page is in English and German, in the language of the person. ERPNext stores the result of an upload in the
-language of the person who uploaded the file. You can change or add texts under **Translation**. For the texts of the page,
-enter `BillCraft` as the context, so that the same words elsewhere in ERPNext stay as they are.
-Messages from the server, such as the result of an upload, have no context.
+The page, the settings, and the fields and lists of the app are in English and German, in the language of the person.
+ERPNext stores the result of an upload in the language of the person who uploaded the file. You can change or add texts
+under **Translation**. Enter a context, so that the same words elsewhere in ERPNext stay as they are:
+
+- `BillCraft` for the texts of the page, and for buttons and messages in the browser.
+- The name of the DocType for its fields, their descriptions and their options, for example `Purchase Invoice`.
+- No context for the names of DocTypes and roles, the description of a table, and messages from the server, such as the
+  result of an upload.
+
+In German, **BillCraft Routing** is called **BillCraft-Einstellungen**, and the role **BillCraft Direct Bills** is called
+**BillCraft-Direkterfassung**.
 
 ### Match bank bookings
 
