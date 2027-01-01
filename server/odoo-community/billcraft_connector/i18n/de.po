@@ -2361,7 +2361,7 @@ msgstr "Geben Sie die Adresse von BillCraft und einen Zugangsschlüssel ein."
 #: code:addons/billcraft_connector/models/billcraft_routing.py:0
 #, python-format
 msgid "Uploads: %(upload)s Change notifications: %(notify)s"
-msgstr "Hochladen: %(upload)s Änderungsmeldungen: %(notify)s"
+msgstr "Uploads: %(upload)s Änderungsmeldungen: %(notify)s"
 
 #. module: billcraft_connector
 #. odoo-python
