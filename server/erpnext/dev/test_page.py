@@ -235,18 +235,27 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("bc_test", json.dumps(found))
 
     def test_the_menu_offers_the_page_once(self):
-        links = "Sidebar Item" if frappe.db.exists("DocType", "Sidebar Item") else "Workspace Link"
+        if frappe.db.exists("DocType", "Dock"):
+            self.skipTest("BillCraft is an app with its own menu.")
+        entry = {"link_to": install.PAGE}
         install.remove_from_menu()
         for _ in range(2):
-            install.add_to_menu()
-            self.assertEqual(frappe.db.count(links, {"link_to": install.PAGE}), 1)
-        self.assert_beside_the_invoices()
+            install.add_to_workspace()
+            self.assertEqual(frappe.db.count("Workspace Link", entry), 1)
+        shown = frappe.get_all("Workspace Link", {"parent": "Payables"}, pluck="link_to", order_by="idx")
+        self.assertEqual(shown[shown.index("Purchase Invoice") + 1], install.PAGE)
         count = self.links_in_cards()
         install.remove_from_menu()
-        self.assertEqual(frappe.db.count(links, {"link_to": install.PAGE}), 0)
-        self.assertEqual(count - self.links_in_cards(), 1 if links == "Workspace Link" else 0)
-        install.add_to_menu()
+        self.assertEqual(frappe.db.count("Workspace Link", entry), 0)
+        self.assertEqual(count - self.links_in_cards(), 1)
+        install.add_to_workspace()
         self.commit()
+
+    def links_in_cards(self):
+        cards = {"parent": "Payables", "type": "Card Break"}
+        return sum(count or 0 for count in frappe.get_all("Workspace Link", cards, pluck="link_count"))
+
+    def test_a_person_can_open_the_page(self):
         with RoutingTests.as_person(self):
             shown = frappe.get_doc("Page", install.PAGE)
             self.assertTrue(shown.is_permitted())
@@ -254,18 +263,52 @@ class PageTests(unittest.TestCase):
         self.assertIn("window.billcraftPage = ", shown.script)
         self.assertNotIn("{% include", shown.script)
 
-    def links_in_cards(self):
-        cards = {"parent": "Payables", "type": "Card Break"}
-        return sum(count or 0 for count in frappe.get_all("Workspace Link", cards, pluck="link_count"))
+    def menu(self):
+        """What ERPNext 16 offers the current user: whether there is a tile, and the entries of BillCraft's menu."""
+        from frappe.boot import get_app_data, get_module_sidebars
 
-    def assert_beside_the_invoices(self):
-        if frappe.db.exists("DocType", "Sidebar Item"):
-            from frappe.desk.doctype.custom_sidebar.custom_sidebar import get_site_sidebar_layer
+        for name in ("request_cache", "role_permissions"):
+            getattr(frappe.local, name, {}).clear()
+        tile = next(app for app in get_app_data() if app["app_name"] == "billcraft_connector")["on_apps_screen"]
+        items = (get_module_sidebars().get("BillCraft") or {}).get("items", [])
+        # The browser leaves out a section without entries.
+        return tile, [item["label"] for item in items if item.get("link_to")]
 
-            shown = [item.get("link_to") for item in get_site_sidebar_layer(module="Accounts")]
-        else:
-            shown = frappe.get_all("Workspace Link", {"parent": "Payables"}, pluck="link_to", order_by="idx")
-        self.assertEqual(shown[shown.index("Purchase Invoice") + 1], install.PAGE)
+    def test_billcraft_is_an_app_of_its_own(self):
+        if not frappe.db.exists("DocType", "Dock"):
+            self.skipTest("ERPNext 15 has no menu for an app.")
+        everything = ["Overview", "Uploads", "BillCraft Routing"]
+        self.assertEqual(self.menu(), (True, everything))
+        # An upgrade keeps the menu.
+        install.prepare()
+        self.assertEqual(self.menu(), (True, everything))
+        with RoutingTests.as_person(self):
+            self.assertEqual(self.menu(), (True, ["Overview", "Uploads"]))
+        try:
+            frappe.set_user("Guest")
+            self.assertFalse(page.is_offered())
+        finally:
+            frappe.set_user("Administrator")
+
+    def test_the_upgrade_removes_the_link_from_the_accounts_menu(self):
+        if not frappe.db.exists("DocType", "Dock"):
+            self.skipTest("ERPNext 15 keeps the link.")
+        from frappe.desk.doctype.custom_sidebar.custom_sidebar import get_site_sidebar_layer, save_site_sidebar
+
+        from billcraft_connector.patches import leave_accounts_menu
+
+        def shown():
+            return [item.get("link_to") for item in get_site_sidebar_layer(module="Accounts")]
+
+        before, items = shown(), get_site_sidebar_layer(module="Accounts")
+        place = before.index("Purchase Invoice") + 1
+        items.insert(place, {"type": "Link", "link_type": "Page", "link_to": install.PAGE, "label": "BillCraft", "added": 1})
+        save_site_sidebar(module="Accounts", items=items)
+        self.assertEqual(shown(), [*before[:place], install.PAGE, *before[place:]])
+        leave_accounts_menu.execute()
+        self.assertEqual(shown(), before)
+        self.assertIn("Overview", self.menu()[1])
+        self.commit()
 
     def test_times_are_utc(self):
         with patch.object(page, "get_system_timezone", return_value="Europe/Vienna"):

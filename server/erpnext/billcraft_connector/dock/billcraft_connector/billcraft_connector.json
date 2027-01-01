@@ -1,0 +1,22 @@
+{
+ "creation": "2027-01-01 12:00:00",
+ "modified": "2027-01-01 12:00:00",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "docstatus": 0,
+ "idx": 0,
+ "standard": 1,
+ "app": "billcraft_connector",
+ "doctype": "Dock",
+ "name": "billcraft_connector",
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "receipt-text",
+   "link_to": "BillCraft",
+   "link_type": "Sidebar",
+   "title": "BillCraft"
+  }
+ ]
+}

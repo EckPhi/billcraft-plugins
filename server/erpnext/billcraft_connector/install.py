@@ -11,28 +11,12 @@ COMMON = {"module": "BillCraft Connector", "read_only": 1, "no_copy": 1, "print_
 PAGE = "billcraft"
 
 
-def add_to_menu():
-    """Offer the BillCraft page beside the purchase invoices. Repeating this changes nothing."""
-    try:
-        from frappe.desk.doctype.custom_sidebar.custom_sidebar import get_site_sidebar_layer, save_site_sidebar
-    except ImportError:
-        add_to_workspace()
-        return
-    # ERPNext 16. The item belongs to the site, so an update of ERPNext keeps it. Only the difference is stored.
-    items = get_site_sidebar_layer(module="Accounts")
-    if any(item.get("link_to") == PAGE for item in items):
-        return
-    place = next((number for number, item in enumerate(items, 1) if item.get("link_to") == "Purchase Invoice"), len(items))
-    beside = items[place - 1] if items else {}
-    items.insert(place, {
-        "type": "Link", "link_type": "Page", "link_to": PAGE, "label": "BillCraft", "icon": "receipt-text", "collapsible": 1,
-        "child": beside.get("child", 0), "indent": beside.get("indent", 0), "hidden": 0, "added": 1,
-    })  # fmt: skip
-    save_site_sidebar(module="Accounts", items=items)
-
-
 def add_to_workspace():
-    """ERPNext 15 has the links of the accounting pages in workspaces. An update of ERPNext can replace them."""
+    """Offer the page beside the purchase invoices in ERPNext 15. In ERPNext 16, BillCraft is an app with its own menu.
+
+    An update of ERPNext can replace the link. Repeating this changes nothing."""
+    if frappe.db.exists("DocType", "Dock"):
+        return
     parent = {"parenttype": "Workspace", "parentfield": "links", "parent": "Payables"}
     if frappe.db.exists("Workspace Link", {**parent, "link_type": "Page", "link_to": PAGE}):
         return
@@ -69,6 +53,11 @@ def remove_from_menu():
     for doctype in ("Workspace Link", "Sidebar Item"):
         if frappe.db.exists("DocType", doctype):
             frappe.db.delete(doctype, {"link_to": PAGE})
+    # Frappe removes the sidebar of an app, but not its dock.
+    if frappe.db.exists("DocType", "Dock"):
+        for dock in frappe.get_all("Dock", {"app": "billcraft_connector"}, pluck="name"):
+            frappe.db.delete("Dock Item", {"parenttype": "Dock", "parent": dock})
+            frappe.db.delete("Dock", {"name": dock})
     frappe.clear_cache()
 
 
@@ -139,7 +128,7 @@ def prepare():
             "read_only": 0,
         }
     )
-    add_to_menu()
+    add_to_workspace()
     create_custom_fields(
         {doctype: [{**COMMON, **field} for field in added] for doctype, added in fields.items()}
     )
