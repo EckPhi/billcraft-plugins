@@ -39,9 +39,12 @@ def state(company=None):
 
 
 def is_offered():
-    """Whether the start page shows BillCraft: to people who can open the page and read supplier invoices."""
-    return bool(frappe.get_cached_doc("Page", "billcraft").is_permitted()
-                and get_role_permissions(frappe.get_meta(routing.INVOICE)).get("read"))
+    """Whether the start page of ERPNext 16 shows BillCraft: to people who can open the page and read supplier invoices."""
+    from frappe.desk.desk_views import DeskViews
+
+    # The list that the menus use. It follows the roles set by an administrator, and the page may not exist before a migration.
+    return "billcraft" in DeskViews.get_allowed_pages(cache=True) and bool(
+        get_role_permissions(frappe.get_meta(routing.INVOICE)).get("read"))
 
 
 def check(company=None):

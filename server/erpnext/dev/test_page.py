@@ -284,6 +284,15 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.menu(), (True, everything))
         with RoutingTests.as_person(self):
             self.assertEqual(self.menu(), (True, ["Overview", "Uploads"]))
+        # An administrator can keep the page to other roles.
+        limit = frappe.get_doc({"doctype": "Custom Role", "page": install.PAGE, "roles": [{"role": "Auditor"}]}).insert()
+        try:
+            frappe.clear_cache()
+            with RoutingTests.as_person(self):
+                self.assertEqual(self.menu(), (False, ["Uploads"]))
+        finally:
+            limit.delete()
+            frappe.clear_cache()
         try:
             frappe.set_user("Guest")
             self.assertFalse(page.is_offered())
