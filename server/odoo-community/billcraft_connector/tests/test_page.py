@@ -191,9 +191,19 @@ class TestPage(AccountTestInvoicingCommon, HttpCase):
         self.assertNotIn("bc_test", json.dumps(found))
 
     def test_the_page_opens_from_the_menu(self):
-        menu = self.env.ref("billcraft_connector.menu_page")
-        self.assertIn(menu.id, self.env["ir.ui.menu"].with_user(self.person)._visible_menu_ids())
-        self.assertNotIn(menu.id, self.env["ir.ui.menu"].with_user(self._user("nobody", "base.group_user"))._visible_menu_ids())
+        names = ("root", "overview", "uploads", "configuration", "bill_routing")
+
+        def visible(user):
+            shown = self.env["ir.ui.menu"].with_user(user)._visible_menu_ids()
+            return [name for name in names if self.env.ref(f"billcraft_connector.menu_{name}").id in shown]
+
+        self.assertEqual(visible(self.person), ["root", "overview", "uploads"])
+        # Nobody gets an app without anything in it.
+        self.assertEqual(visible(self._user("nobody", "base.group_user")), [])
+        self.assertEqual(visible(self._user("admin of Odoo", "base.group_system")),
+                         ["root", "configuration", "bill_routing"])
+        self.assertTrue(self.env.ref("billcraft_connector.menu_root").web_icon_data)
+        self.assertTrue(self.env["ir.module.module"].search([("name", "=", "billcraft_connector")]).application)
         files = self.env["ir.asset"]._get_asset_paths("web.assets_backend", {})
         loaded = [path for path, *_ in files if path.startswith("/billcraft_connector/")]
         self.assertEqual(sorted(loaded), [

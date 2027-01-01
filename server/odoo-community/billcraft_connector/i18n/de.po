@@ -2063,7 +2063,6 @@ msgstr "Nur PDF-Dateien sind möglich."
 #. module: billcraft_connector
 #. odoo-python
 #: model:ir.actions.act_window,name:billcraft_connector.action_upload
-#: model:ir.ui.menu,name:billcraft_connector.menu_upload
 #: code:addons/billcraft_connector/models/account_journal.py:0
 msgid "BillCraft Uploads"
 msgstr "BillCraft-Uploads"
@@ -2362,7 +2361,7 @@ msgstr "Geben Sie die Adresse von BillCraft und einen Zugangsschlüssel ein."
 #: code:addons/billcraft_connector/models/billcraft_routing.py:0
 #, python-format
 msgid "Uploads: %(upload)s Change notifications: %(notify)s"
-msgstr "Hochladen: %(upload)s Änderungsmeldungen: %(notify)s"
+msgstr "Uploads: %(upload)s Änderungsmeldungen: %(notify)s"
 
 #. module: billcraft_connector
 #. odoo-python
@@ -2698,7 +2697,7 @@ msgstr "Fassung der Rechnung"
 
 #. module: billcraft_connector
 #: model:ir.actions.client,name:billcraft_connector.action_page
-#: model:ir.ui.menu,name:billcraft_connector.menu_page
+#: model:ir.ui.menu,name:billcraft_connector.menu_root
 #: model_terms:ir.ui.view,arch_db:billcraft_connector.view_move_form
 msgid "BillCraft"
 msgstr "BillCraft"
@@ -2766,7 +2765,6 @@ msgstr "BillCraft-Anfrage"
 #. module: billcraft_connector
 #: model:ir.actions.act_window,name:billcraft_connector.action_routing
 #: model:ir.model,name:billcraft_connector.model_billcraft_routing
-#: model:ir.ui.menu,name:billcraft_connector.menu_routing
 msgid "BillCraft Routing"
 msgstr "BillCraft-Einstellungen"
 
@@ -3443,3 +3441,23 @@ msgstr "Wartet bis"
 #: model_terms:ir.ui.view,arch_db:billcraft_connector.view_routing_form
 msgid "https://billcraft.example.com"
 msgstr "https://billcraft.example.com"
+
+#. module: billcraft_connector
+#: model:ir.ui.menu,name:billcraft_connector.menu_overview
+msgid "Overview"
+msgstr "Übersicht"
+
+#. module: billcraft_connector
+#: model:ir.ui.menu,name:billcraft_connector.menu_uploads
+msgid "Uploads"
+msgstr "Uploads"
+
+#. module: billcraft_connector
+#: model:ir.ui.menu,name:billcraft_connector.menu_configuration
+msgid "Configuration"
+msgstr "Konfiguration"
+
+#. module: billcraft_connector
+#: model:ir.ui.menu,name:billcraft_connector.menu_bill_routing
+msgid "Routing"
+msgstr "Einstellungen"
