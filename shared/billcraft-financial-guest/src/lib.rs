@@ -101,7 +101,8 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
         "capabilities" => Ok(json!(OPERATIONS)),
         "health" => {
             let found = get(json!({"company": company}))?;
-            Ok(pick(&found, &["state", "provider_version", "observed_at"]))
+            // Null if the key does not expire, or if the module is too old to tell.
+            Ok(pick(&found, &["state", "provider_version", "observed_at", "credential_expires_at"]))
         }
         // For the setup, so the company in the scope means nothing.
         "list_companies" => {
