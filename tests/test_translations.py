@@ -29,13 +29,25 @@ def shown(manifest):
         yield from (option["label"] for option in setting.get("options", []))
 
 
-def source(path):
-    """The Rust code of a plugin and of what it shares, without the tests and line breaks."""
+# Words that shared/tags.rs puts into its note.
+WORDS = {"{tags} {}": ["tag {}", "tags {}", "tags {}, and {} more"]}
+
+
+def messages(path):
+    """Patterns for the whole texts in the Rust code of a plugin and of what it shares, without the tests."""
     if path.name != "manifest.json":
-        return ""
+        return []
     files = [*path.parent.glob("src/**/*.rs"), *ROOT.glob("shared/**/*.rs")]
-    code = "\n".join(file.read_text().split("#[cfg(test)]")[0] for file in files)
-    return re.sub(r"\\\n\s*", "", code)
+    texts = []
+    for file in files:
+        code = re.sub(r"\\\n\s*", "", file.read_text().split("#[cfg(test)]")[0])
+        for text in re.findall(r'"((?:[^"\\]|\\.)*)"', code):
+            variants = [text]
+            for words, forms in WORDS.items():
+                if words in text:
+                    variants = [text.replace(words, form) for form in forms]
+            texts.extend(variants)
+    return [r"\{\d+\}".join(map(re.escape, re.split(r"\{[^{}]*\}", text))) for text in texts]
 
 
 def markers(text):
@@ -55,14 +67,12 @@ class Translations(unittest.TestCase):
             for language, translations in manifest["translations"].items():
                 with self.subTest(plugin=manifest["id"], language=language):
                     self.assertEqual(texts - translations.keys() - SAME, set())
-                    code = source(path)
+                    code = messages(path)
                     for key, text in translations.items():
                         self.assertTrue(text.strip(), key)
                         self.assertEqual(markers(text), markers(key), key)
                         if key not in texts:
-                            # "tag" and "tags" are a value in the code.
-                            for part in re.split(r"\{\d+\}|\btags? (?=\{)", key):
-                                self.assertIn(part.strip(), code, f"no text in the plugin for {key!r}")
+                            self.assertTrue(any(re.fullmatch(like, key) for like in code), f"no text in the plugin for {key!r}")
 
 
 if __name__ == "__main__":
