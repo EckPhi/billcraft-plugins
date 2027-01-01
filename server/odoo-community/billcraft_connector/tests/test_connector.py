@@ -1003,6 +1003,81 @@ class TestConnector(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual((found["posting_date"], found["due_date"], found["taxes"][0]["rate"]),
                          ("2026-12-06", "2026-12-16", "13"))
 
+    def accounts(self, count, company=None):
+        return self.env["account.account"].create([{
+            "name": self.new("Chosen"), "code": self.new("CH").replace("-", ""), "account_type": kind,
+            "company_ids": [Command.set((company or self.company).ids)],
+        } for kind in ("expense", "income", "expense_direct_cost")[:count]])
+
+    def test_a_vendor_has_an_account_for_bills_and_one_for_credit_notes(self):
+        costs, income = self.accounts(2)
+        default = self.create_bill().invoice_line_ids.account_id
+        self.vendor.billcraft_credit_account_id = income
+        # Defaults of the account must not change the reviewed amounts.
+        income.tax_ids = self.tax
+        self.assertEqual(self.create_bill().invoice_line_ids.account_id, default)
+        credit = self.create_credit()[1]
+        self.assertEqual((credit.invoice_line_ids.account_id, credit.amount_total), (income, 120.10))
+        self.assertFalse(credit.invoice_line_ids.tax_ids)
+        self.vendor.billcraft_bill_account_id = costs
+        bill = self.create_bill(**self.taxed())
+        self.assertEqual((bill.invoice_line_ids.account_id, bill.invoice_line_ids.tax_ids), (costs, self.tax))
+        self.assertEqual(self.create_credit()[1].invoice_line_ids.account_id, income)
+        # Another company has its own accounts.
+        self.assertFalse(self.vendor.with_company(self.other_company).billcraft_bill_account_id)
+        with self.assertRaises(UserError):
+            self.vendor.billcraft_bill_account_id = self.accounts(1, self.other_company)
+
+    def test_an_archived_account_of_the_vendor_is_refused(self):
+        self.vendor.billcraft_bill_account_id = account = self.accounts(1)
+        draft = self.draft()
+        bill = self.send(draft)
+        account.active = False
+        self.send(self.draft(), status=400)
+        self.create_credit()
+        # The line of this draft stays as it is, so the vendor's account does not matter.
+        account.active = True
+        bill.invoice_line_ids.account_id = other = self.accounts(1)
+        account.active = False
+        self.assertEqual(self.send({**draft, "due_date": "2026-12-20", "expected": self.expected(bill)}), bill)
+        self.assertEqual(bill.invoice_line_ids.account_id, other)
+
+    def expected(self, bill):
+        return {name: self.read(bill)[name] for name in ("id", "revision")}
+
+    def test_a_new_vendor_brings_its_account_unless_a_person_has_chosen_one(self):
+        first, _income, second = self.accounts(3)
+        other, plain = self.env["res.partner"].create([
+            {"name": "Other", "is_company": True, "billcraft_bill_account_id": second.id},
+            {"name": "Plain", "is_company": True}])
+        default = self.create_bill(vendor=str(plain.id)).invoice_line_ids.account_id
+        self.vendor.billcraft_bill_account_id = first
+        # Nobody has reviewed the default taxes of an account.
+        (first | default).tax_ids = self._tax(10)
+        second.tax_ids = self._tax(7, price_include_override="tax_included")
+        for amounts in ({}, self.taxed()):
+            draft = self.draft(**amounts)
+            bill = self.send(draft)
+            taxes = bill.invoice_line_ids.tax_ids
+            for vendor, account in ((other, second), (plain, default), (self.vendor, first)):
+                self.send({**draft, "vendor": str(vendor.id), "expected": self.expected(bill)})
+                self.assertEqual((bill.commercial_partner_id, bill.invoice_line_ids.account_id), (vendor, account))
+                self.assertEqual((bill.invoice_line_ids.tax_ids, bill.amount_total), (taxes, 120.10))
+            bill.invoice_line_ids.write({"account_id": second.id, "tax_ids": [Command.set(taxes.ids)]})
+            # Without another vendor, a new setting changes nothing. Neither does an amount.
+            self.send({**draft, "total": self.money("99.00"), "subtotal": None, "taxes": [], "expected": self.expected(bill)}
+                      if not amounts else {**draft, "due_date": "2026-12-20", "expected": self.expected(bill)})
+            self.assertEqual(bill.invoice_line_ids.account_id, second)
+            self.send({**draft, "vendor": str(plain.id), "expected": self.expected(bill)})
+            self.assertEqual(bill.invoice_line_ids.account_id, second)
+
+    def test_the_contact_form_shows_the_accounts(self):
+        accountant = self._user("accountant", "base.group_user", "base.group_partner_manager", "account.group_account_invoice")
+        income = self.accounts(2)[1]
+        with Form(self.vendor.with_user(accountant)) as form:
+            form.billcraft_credit_account_id = income
+        self.assertEqual(self.vendor.billcraft_credit_account_id, income)
+
     def create_credit(self, **changes):
         draft = self.draft(**{"credited_invoice": None, **changes})
         return draft, self.send(draft, name="credit_note")

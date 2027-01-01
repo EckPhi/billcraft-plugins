@@ -79,6 +79,8 @@ be null. `url` is null or an HTTPS link on the ERP's own address.
   person has changed its vendor, total or taxes, the snapshot has only the values that the ERP holds.
 - Keep what a person has entered in the ERP, such as accounts, split lines or installments, while the
   values it depends on stay the same. If the update would destroy it, reply 409.
+- The draft names no account. Both modules let people choose one for invoices and one for credit notes on the supplier in the ERP,
+  and otherwise use the ERP's default. Refuse a draft whose chosen account cannot be used.
 - Payment details are evidence. Do not create a bank account or a payment from them.
 
 ### Credit notes

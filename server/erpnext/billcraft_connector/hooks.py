@@ -15,6 +15,7 @@ doc_events = {
     "Cost Center": {"before_validate": "billcraft_connector.mapped_records.keep_id"},
     "Supplier": {
         "before_validate": "billcraft_connector.mapped_records.keep_id",
+        "validate": "billcraft_connector.supplier_accounts.validate",
         "on_update": "billcraft_connector.suppliers.supplier_changed",
         "before_rename": "billcraft_connector.suppliers.before_rename",
         "after_rename": "billcraft_connector.suppliers.renamed",
@@ -68,11 +69,12 @@ doc_events["Purchase Invoice"] = {
     "on_cancel": ["billcraft_connector.bank.after_payment_change", "billcraft_connector.changes.invoice_changed"],
     "on_trash": "billcraft_connector.changes.invoice_changed",
 }
+doc_events["Company"] = {"on_trash": "billcraft_connector.supplier_accounts.company_deleted"}
 doc_events["Email Account"] = {"validate": "billcraft_connector.routing.check_email_account"}
 
 scheduler_events = {"cron": {"*/5 * * * *": ["billcraft_connector.changes.deliver_waiting"]}}
 
 override_doctype_class = {"Subscription": "billcraft_connector.subscription.RoutedSubscription"}
 
-doctype_js = {"Purchase Invoice": "public/js/purchase_invoice.js"}
+doctype_js = {"Purchase Invoice": "public/js/purchase_invoice.js", "Supplier": "public/js/supplier.js"}
 doctype_list_js = {"Purchase Invoice": "public/js/purchase_invoice_list.js"}

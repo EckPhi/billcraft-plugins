@@ -70,7 +70,7 @@ Odoo's external API, where it could change every field of a contact. Keep it as 
 | Invoice date | Bill date |
 | Posting date | Accounting date. Without one, the invoice date |
 | Due date | Due date, without a payment term. Without one, the vendor's payment term applies, or the date stays empty |
-| Total | One bill line with the account that Odoo suggests |
+| Total | One bill line on the [account of the vendor](#accounts-of-a-vendor), or else on the default account of the journal |
 | Original PDF | Private attachment |
 
 - **Taxes:** The line gets a purchase tax only if the invoice has one tax rate, the company has exactly one
@@ -97,6 +97,20 @@ Odoo's external API, where it could change every field of a contact. Keep it as 
 - **Branches:** A branch can also use the vendors and analytic accounts of its parent company, as everywhere
   in Odoo.
 - **Archived records:** An archived vendor or analytic account counts as missing.
+
+### Accounts of a vendor
+
+Without a setting, every draft uses the default account of the purchase journal. To use another one, open the vendor in
+the **Contacts** or **Vendors** list, go to the **Invoicing** tab and choose an **Account for Bills** or an **Account for Credit
+Notes** under **Drafts from BillCraft**. Both are optional, and each company has its own. An income account is possible too, for example
+if your electricity supplier credits the electricity that you feed into the grid, while its bills stay expenses.
+
+- The accounts apply to new drafts, and the vendor's fiscal position does not replace them. Change the account of an existing
+  draft on its line.
+- An account that somebody has changed on a draft stays. If BillCraft sends another vendor for a draft with one line that still
+  has the account of the old vendor or the default one, the draft gets the account of the new vendor.
+- A new draft is refused while the account of its vendor is archived.
+- BillCraft neither shows nor changes the setting.
 
 ### Credit notes
 
