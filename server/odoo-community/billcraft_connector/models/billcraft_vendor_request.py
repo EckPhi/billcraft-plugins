@@ -195,11 +195,11 @@ class BillcraftVendorRequest(models.Model):
         values = vendors.update_of(detail)
         if entry["condition"] not in ("decide", "waiting") or detail["step"] not in ("conflict", "to_erp") or values is None:
             raise UserError(_("Enter this value in Odoo."))
-        if "iban" in values and not self._billcraft_may_change_accounts():
+        if vendors.changes_accounts(values) and not self._billcraft_may_change_accounts():
             raise AccessError(_("You need the right to change bank accounts."))
         if current != erp:
             return {"changed": True}
-        if "iban" in values and not vendors.is_current(connection.vendors, self._billcraft_is_waiting(company), connection._billcraft_active()):
+        if vendors.changes_accounts(values) and not vendors.is_current(connection.vendors, self._billcraft_is_waiting(company), connection._billcraft_active()):
             raise UserError(_("BillCraft has to compare the supplier again before you can confirm its bank account. Select Check again."))
         partner._billcraft_vendor_save(values)
         self._billcraft_ask_again(company)

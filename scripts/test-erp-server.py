@@ -591,7 +591,7 @@ class VendorTests(LiveTests):
 
     def test_suppliers_are_read_and_listed(self):
         found = self.vendor()
-        self.assertEqual(set(found), {"id", "revision", "active", "changed_at", "changed_by", "url", "values"})
+        self.assertEqual(set(found), {"id", "revision", "active", "changed_at", "changed_by", "url", "values", "other_accounts"})
         self.assertEqual(set(found["values"]), {"name", "vat_id", "email", "website", "address", "iban", "bic"})
         self.assertEqual((found["id"], found["active"], set(found["values"]["address"])), (SETTINGS["vendor"], True, set(self.ADDRESS)))
         self.assertIsNone(self.vendor("999999999"))

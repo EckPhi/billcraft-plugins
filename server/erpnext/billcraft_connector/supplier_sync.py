@@ -206,13 +206,13 @@ def save(company, vendor, field, billcraft, erp):
     values = vendors.update_of(detail)
     if entry["condition"] not in ("decide", "waiting") or detail["step"] not in ("conflict", "to_erp") or values is None:
         frappe.throw(_("Enter this value in ERPNext."))
-    if "iban" in values and not may_change_accounts():
+    if vendors.changes_accounts(values) and not may_change_accounts():
         frappe.throw(_("You need the right to change bank accounts."), frappe.PermissionError)
     # Both locks come first in a new transaction. The list can be another one since.
     live.lock(company)
     suppliers.lock(name)
     connection = stored(company)
-    if "iban" in values and not vendors.is_current(connection.vendors, is_waiting(company), live.is_active(company)):
+    if vendors.changes_accounts(values) and not vendors.is_current(connection.vendors, is_waiting(company), live.is_active(company)):
         frappe.throw(_("BillCraft has to compare the supplier again before you can confirm its bank account. Select Check again."))
     if not vendors.chosen_detail(connection.vendors, vendor, field, billcraft, erp) or current(company, entry, field) != erp:
         return {"changed": True}

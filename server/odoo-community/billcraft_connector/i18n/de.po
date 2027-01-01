@@ -1811,6 +1811,30 @@ msgstr "Dieses Bankkonto speichern"
 #. module: billcraft_connector
 #. odoo-javascript
 #: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Other bank accounts"
+msgstr "Weitere Bankkonten"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "The supplier then also has %s."
+msgstr "Der Lieferant hat dann auch %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "Add to the supplier"
+msgstr "Beim Lieferanten ergänzen"
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
+msgid "If an account is no longer valid, disable it on the supplier in %s."
+msgstr "Wenn ein Konto nicht mehr gültig ist, deaktivieren Sie es beim Lieferanten in %s."
+
+#. module: billcraft_connector
+#. odoo-javascript
+#: code:addons/billcraft_connector/static/src/page/shared.js:0
 msgid "Check the bank account"
 msgstr "Bankkonto prüfen"
 

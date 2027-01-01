@@ -350,7 +350,7 @@ class BillcraftController(http.Controller):
             raise BadRequest("ids is invalid.")
         found = {id: env["res.partner"]._billcraft_vendor(id) for id in ids}
         return reply({"vendors": [
-            {"requested": id, "vendor": partner._billcraft_vendor_snapshot() if partner else None} for id, partner in found.items()]})
+            {"requested": id, "vendor": vendors.reply(partner._billcraft_vendor_snapshot()) if partner else None} for id, partner in found.items()]})
 
     @route("list_vendors", "GET")
     def list_vendors(self, **_query):
@@ -359,7 +359,7 @@ class BillcraftController(http.Controller):
         partners = env["res.partner"]
         found = partners.search([*partners._billcraft_vendor_domain(), ("id", ">", after)], order="id", limit=VENDOR_PAGE + 1)
         page = found[:VENDOR_PAGE]
-        return reply({"items": [partner._billcraft_vendor_snapshot() for partner in page],
+        return reply({"items": [vendors.reply(partner._billcraft_vendor_snapshot()) for partner in page],
                       "next_cursor": str(page[-1].id) if len(found) > VENDOR_PAGE else None})
 
     @route("update_vendor", "POST")
@@ -380,7 +380,7 @@ class BillcraftController(http.Controller):
         # If somebody else changes the supplier now, PostgreSQL refuses this change, and Odoo repeats the request.
         as_billcraft(partner)._billcraft_vendor_save(values)
         env.cr.flush()
-        return reply({"vendor": partner._billcraft_vendor_snapshot()})
+        return reply({"vendor": vendors.reply(partner._billcraft_vendor_snapshot())})
 
     @route("records", "POST")
     def records(self, **_query):

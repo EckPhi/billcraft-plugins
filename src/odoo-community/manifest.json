@@ -1,7 +1,7 @@
 {
   "id": "odoo-community",
   "name": "Odoo Community",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Creates draft vendor bills and credit notes in Odoo Community 20.0. Needs the BillCraft module in Odoo.",
   "homepage": "https://github.com/EckPhi/billcraft-plugins/tree/main/server/odoo-community",
   "minBillCraftVersion": "2.16.0",

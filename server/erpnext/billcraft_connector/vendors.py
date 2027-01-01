@@ -32,10 +32,13 @@ BANK_FRESH = 300
 NOTHING = {"vendors": None, "vendors_at": 0, "vendors_problem": None}
 
 ADDRESS = ("street", "street2", "postal_code", "city", "region", "country")
+# As in BillCraft, which refuses a supplier with more.
+MAX_OTHER_ACCOUNTS = 40
 # What BillCraft may change in the ERP. A bank account is not among them.
 CHANGEABLE = ("name", "address", "vat_id", "email", "website")
 # The names of the same details in BillCraft's list.
-DETAILS = {"name": "name", "postal_address": "address", "vat_id": "vat_id", "contact_email": "email", "website": "website", "bank": "bank"}
+DETAILS = {"name": "name", "postal_address": "address", "vat_id": "vat_id", "contact_email": "email", "website": "website", "bank": "bank",
+           "other_banks": "other_accounts"}  # fmt: skip
 WAITING, DONE, FAILED = "waiting", "done", "failed"
 # The person who asked for something may no longer do so.
 NO_RIGHT = "no_right"
@@ -185,14 +188,49 @@ def value(field, values):
         town = f"{address['postal_code']} {address['city']}"
         return ", ".join(filter(None, map(line, (address["street"], address["street2"], town, address["region"], address["country"]))))
     if field == "bank":
-        iban, bic = letters(values["iban"]), letters(values["bic"])
-        return f"{iban} {bic}" if bic else iban
+        return bank_text(values["iban"], values["bic"])
+    if field == "other_banks":
+        return ", ".join(sorted(bank_text(**account) for account in values["other_accounts"]))
     return line(values.get(DETAILS.get(field, field)))
+
+
+def bank_text(iban, bic):
+    iban, bic = letters(iban), letters(bic)
+    return f"{iban} {bic}" if bic else iban
 
 
 def split_bank(bank):
     iban, _, bic = bank.partition(" ")
     return iban, bic
+
+
+def split_banks(banks):
+    return [split_bank(bank) for bank in banks.split(", ") if bank]
+
+
+def is_iban(text):
+    if not re.fullmatch(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}", text):
+        return False
+    return int("".join(str(int(char, 36)) for char in text[4:] + text[:4])) % 97 == 1
+
+
+def other_accounts(main, accounts):
+    """The accounts of a supplier besides the main one, from pairs of IBAN and BIC. BillCraft only knows accounts with an IBAN."""
+    found = {}
+    for iban, bic in accounts:
+        if is_iban(iban := letters(iban)) and iban != letters(main):
+            found.setdefault(iban, letters(bic))
+    return [{"iban": iban, "bic": bic} for iban, bic in sorted(found.items())][:MAX_OTHER_ACCOUNTS]
+
+
+def reply(snapshot):
+    """A snapshot for BillCraft. The other accounts stand beside the values, where earlier plugin versions ignore them."""
+    values = dict(snapshot["values"])
+    return {**snapshot, "other_accounts": values.pop("other_accounts"), "values": values}
+
+
+def changes_accounts(values):
+    return "iban" in values or "other_accounts" in values
 
 
 def same_bic(one, other):
@@ -207,6 +245,11 @@ def update_of(found):
     if found["field"] == "bank":
         iban, bic = split_bank(found["billcraft"])
         return {"iban": iban, "bic": bic} if iban else None
+    if found["field"] == "other_banks":
+        # Saving only adds accounts. One that BillCraft no longer has is removed by a person in the ERP.
+        known = {iban for iban, _ in split_banks(found["erp"])}
+        missing = [{"iban": iban, "bic": bic} for iban, bic in split_banks(found["billcraft"]) if iban not in known]
+        return {"other_accounts": missing} if missing else None
     if found["field"] not in DETAILS or found["field"] == "name" and not found["billcraft"].strip():
         return None
     return {DETAILS[found["field"]]: line(found["billcraft"])}
@@ -220,12 +263,12 @@ def is_current(stored, waiting, active):
 def new_supplier(found):
     """The values of a vendor for a new supplier, and the details that are left to a person.
 
-    The bank account is always left. It waits on the page until somebody has confirmed it.
+    Bank accounts are always left. They wait on the page until somebody has confirmed them.
     """
     values, left = {}, []
     for field, text in found["details"]:
-        update = update_of({"field": field, "billcraft": text, "address": found["address"]}) if text.strip() else {}
-        if update is None or field == "bank":
+        update = update_of({"field": field, "billcraft": text, "erp": "", "address": found["address"]}) if text.strip() else {}
+        if update is None or field in ("bank", "other_banks"):
             left.append(field)
         else:
             values.update(update)

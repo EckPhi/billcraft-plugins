@@ -1064,7 +1064,9 @@
 		const syncing = () => Boolean(suppliers?.waiting || suppliers?.requests?.some(({ state }) => state === "waiting"));
 		const fieldText = (field) => ({
 			name: _t("Name"), postal_address: _t("Address"), vat_id: _t("VAT ID"), tax_id: _t("Tax ID"), contact_email: _t("Email"), website: _t("Website"), bank: _t("Bank account"),
+			other_banks: _t("Other bank accounts"),
 		})[field] || field;
+		const isBank = (field) => ["bank", "other_banks"].includes(field);
 		const conditionText = ({ condition, problem: failed, details }) => failed ? [_t("Problem"), "bad"] : ({
 			start: [_t("Not started"), "warn"],
 			decide: details.length && details.every(({ changed }) => changed) ? [_t("Waiting for BillCraft"), "warn"] : [_t("Needs a decision"), "warn"],
@@ -1202,7 +1204,10 @@
 		/** What happens with one detail, and what the person can do about it. */
 		function detailRows(entry, detail, key) {
 			const { field, step: way, billcraft, erp: own, changed, savable } = detail;
-			const bankAccount = field === "bank";
+			const bankAccount = isBank(field), others = field === "other_banks";
+			// Saving adds these. The accounts that the supplier already has stay as they are.
+			const known = others ? (own || "").split(", ").map((account) => account.split(" ")[0]) : [];
+			const added = others ? (billcraft || "").split(", ").filter((account) => account && !known.includes(account.split(" ")[0])).join(", ") : "";
 			const decides = ["decide", "waiting"].includes(entry.condition) && !changed;
 			const saves = decides && way !== "from_erp", keeps = decides && way !== "from_erp" && !detail.name_taken;
 			const values = { vendor: entry.vendor, field, billcraft, erp: own };
@@ -1218,9 +1223,9 @@
 			const save = () => act(() => syncer.save(company, values), _t("%s was saved.", fieldText(field)));
 			const disabled = { "aria-disabled": deciding.busy && "true" };
 			const actions = deciding.confirm === confirmed && saves && may ? element("div", { class: "bc-link-confirm", role: "group", "aria-label": _t("Confirm the bank account") },
-				note(_t("Payments then go to %s.", billcraft), "warn", " ", own && _t("Until now it was %s.", own), " ",
+				note(others ? _t("The supplier then also has %s.", added) : _t("Payments then go to %s.", billcraft), "warn", " ", !others && own && _t("Until now it was %s.", own), " ",
 					_t("Ask the supplier first, with a phone number that you already know. Changed bank details are a common fraud.")),
-				element("div", { class: "bc-actions" }, button(deciding.busy ? _t("Saving…") : checking ? _t("Checking…") : _t("Save this bank account"), `${key}/yes`, () => { if (!checking) save(); },
+				element("div", { class: "bc-actions" }, button(deciding.busy ? _t("Saving…") : checking ? _t("Checking…") : others ? _t("Add to the supplier") : _t("Save this bank account"), `${key}/yes`, () => { if (!checking) save(); },
 						{ class: "bc-button bc-primary", "aria-disabled": (deciding.busy || checking) && "true" }),
 					button(_t("Back"), `${key}/no`, () => { if (deciding.busy) return; deciding.confirm = null; draw(); focus(`${key}/save`); }, disabled)))
 				: (saves || keeps) && element("div", { class: "bc-actions" },
@@ -1238,7 +1243,7 @@
 			return element("tbody", {},
 				element("tr", { class: way === "conflict" && "bc-link-differs bc-warn" }, element("th", { scope: "row" }, fieldText(field)), element("td", {}, billcraft || "–"), element("td", {}, own || "–")),
 				element("tr", { class: "bc-supplier-step" }, element("td", { colspan: 3 }, element("span", { class: "bc-detail" }, text,
-					saves && !savable && ` ${_t("Enter it on the supplier in %s.", erp)}`, saves && savable && !may && ` ${_t("You need the right to change bank accounts to save it.")}`,
+					saves && !savable && ` ${others ? _t("If an account is no longer valid, disable it on the supplier in %s.", erp) : _t("Enter it on the supplier in %s.", erp)}`, saves && savable && !may && ` ${_t("You need the right to change bank accounts to save it.")}`,
 					saves && savable && may && bankAccount && !suppliers.active && ` ${_t("You can check it when BillCraft is connected again.")}`), actions)));
 		}
 
@@ -1410,7 +1415,7 @@
 
 		const createSupplier = (vendor) => act(() => syncer.createSupplier(company, { vendor: vendor.id, version: vendor.version }), ({ left }) =>
 			[_t("%s was created.", vendor.name), left.includes("bank") && _t("After the start of the sync, its bank account waits here for a confirmation."),
-				left.some((field) => field !== "bank") && _t("Enter these details yourself: %s.", left.filter((field) => field !== "bank").map(fieldText).join(", "))].filter(Boolean).join(" "));
+				left.some((field) => !isBank(field)) && _t("Enter these details yourself: %s.", left.filter((field) => !isBank(field)).map(fieldText).join(", "))].filter(Boolean).join(" "));
 
 		// ---------- drawing ----------
 
