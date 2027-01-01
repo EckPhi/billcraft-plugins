@@ -1,5 +1,6 @@
 """The BillCraft page, as the browser asks for it."""
 import json
+import re
 import time
 from unittest.mock import patch
 
@@ -214,16 +215,18 @@ class TestPage(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(told.call_args.args[1]["message"], "BillCraft hat diese Datei nicht angenommen. Nur PDFs sind möglich.")
 
     def test_forms_and_lists_have_german_texts(self):
-        def of_records(rows, source="src"):
-            return {row[source] for row in rows if row["type"].startswith("model")}
+        def of_records(rows, record):
+            # Which fields a chatter adds depends on the installed modules.
+            return {row["src"] for row in rows if row["type"].startswith("model")
+                    and not re.search("field_billcraft_upload__(message_|has_message)", row[record])}
 
         names = ("module", "type", "name", "res_id", "src", "value", "comments")
         rows = [dict(zip(names, row)) for row in TranslationModuleReader(self.env.cr, ["billcraft_connector"])]
         # Odoo itself translates the names of its own models.
-        shown = of_records(row for row in rows if not (row["name"] == "ir.model,name" and ".model_billcraft_" not in f".{row['res_id']}"))
+        shown = of_records((row for row in rows if not (row["name"] == "ir.model,name" and ".model_billcraft_" not in f".{row['res_id']}")), "res_id")
         with open(file_path("billcraft_connector/i18n/de.po"), "rb") as file:
             german = list(PoFileReader(file))
-        self.assertEqual(of_records(german), shown)
+        self.assertEqual(of_records(german, "imd_name"), shown)
         self.assertEqual([row["src"] for row in german if not row["value"]], [])
         self.env["res.lang"]._activate_lang("de_DE")
         self.env["ir.module.module"]._load_module_terms(["billcraft_connector"], ["de_DE"])

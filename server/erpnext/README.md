@@ -322,6 +322,9 @@ under **Translation**. Enter a context, so that the same words elsewhere in ERPN
 - No context for the names of DocTypes and roles, the description of a table, and messages from the server, such as the
   result of an upload.
 
+In German, **BillCraft Routing** is called **BillCraft-Einstellungen**, and the role **BillCraft Direct Bills** is called
+**BillCraft-Direkterfassung**.
+
 ### Match bank bookings
 
 The page lists the submitted withdrawals of the company's bank accounts that still have an open amount. For each one it

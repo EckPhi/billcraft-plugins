@@ -315,8 +315,8 @@ class GermanTests(unittest.TestCase):
                 if field["fieldtype"] == "Select":
                     texts += field["options"].split("\n")
                 shown |= {(text, doctype) for text in texts if text}
-                # ERPNext looks for the description of a table without a context.
-                if field["fieldtype"] == "Table":
+                # ERPNext looks for these descriptions without a context.
+                if field["fieldtype"] in ("Table", "Section Break") and field.get("description"):
                     shown.add((field["description"],))
         return shown | {("BillCraft Direct Bills",)}
 

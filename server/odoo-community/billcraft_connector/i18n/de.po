@@ -2768,7 +2768,7 @@ msgstr "BillCraft-Anfrage"
 #: model:ir.model,name:billcraft_connector.model_billcraft_routing
 #: model:ir.ui.menu,name:billcraft_connector.menu_routing
 msgid "BillCraft Routing"
-msgstr "Rechnungen über BillCraft"
+msgstr "BillCraft-Einstellungen"
 
 #. module: billcraft_connector
 #: model:ir.model,name:billcraft_connector.model_billcraft_upload
@@ -3295,7 +3295,7 @@ msgstr "Geprüfte Werte"
 #. module: billcraft_connector
 #: model:ir.model.fields,field_description:billcraft_connector.field_billcraft_routing__enabled
 msgid "Route vendor bills through BillCraft"
-msgstr "Rechnungen über BillCraft leiten"
+msgstr "Lieferantenrechnungen über BillCraft leiten"
 
 #. module: billcraft_connector
 #: model:ir.model.fields,field_description:billcraft_connector.field_ir_attachment__billcraft_sha256
