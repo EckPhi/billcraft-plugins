@@ -50,7 +50,7 @@ def main():
         documents = server.for_organization(organization).request("GET", "/api/documents")[1]
         expect([(found["id"], found["status"]) for found in documents], [(document, "pending")])
         for status in ("ignored", "accepted"):
-            expect(server.request("POST", "/api/documents/status", {"ids": [document], "status": status})[0], 200)
+            expect(server.request("POST", "/api/documents/status", {"ids": [document], "status": status, "incomplete": True})[0], 200)
             expect(client.send(server.base, upload, PDF), ("duplicate", status, document))
         expect(server.request("POST", "/api/documents/delete", {"ids": [document]})[0], 200)
         expect(client.send(server.base, upload, PDF), ("duplicate", "deleted", document))

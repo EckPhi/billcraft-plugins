@@ -3279,6 +3279,12 @@ msgid "Reviewed Payment Details"
 msgstr "Geprüfte Zahlungsdaten"
 
 #. module: billcraft_connector
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_shares
+#: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_shares
+msgid "Reviewed Shares"
+msgstr "Geprüfte Aufteilung"
+
+#. module: billcraft_connector
 #: model:ir.model.fields,field_description:billcraft_connector.field_account_bank_statement_line__billcraft_tax_summary
 #: model:ir.model.fields,field_description:billcraft_connector.field_account_move__billcraft_tax_summary
 msgid "Reviewed Tax Summary"

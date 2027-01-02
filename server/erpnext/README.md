@@ -73,7 +73,7 @@ as a password.
 | BillCraft | ERPNext |
 | --- | --- |
 | Vendor | Supplier. Disabled suppliers do not appear, nor do internal suppliers that cannot transact with the company. |
-| Tag | Cost center of the line. Only enabled cost centers of the company that are not groups appear. |
+| Tag | Cost center of the line, or one line for each if the invoice is divided. Only enabled cost centers of the company that are not groups appear. |
 | Invoice number and date | Supplier Invoice No and Supplier Invoice Date |
 | Posting date | Posting Date. Without one, ERPNext uses the day on which someone submits the invoice, and BillCraft sees no date until then. |
 | Due date | Due Date. It takes priority over the supplier's payment terms. Without one, ERPNext calculates it. |
@@ -82,8 +82,10 @@ as a password.
 | Service period | **Service From** and **Service Through**, both read-only |
 | Subtotal, taxes, payment details | **Values Reviewed in BillCraft**, as text |
 
-- **Cost centers:** a line has only one, so a draft with several is refused. The app does not split
-  amounts. Without a tag, the app uses the company's cost center if there is only one that is enabled and not a
+- **Cost centers:** a line has only one. An invoice that BillCraft divides, for example among two houses, gets one line and
+  its own tax rows for each cost center, with the reviewed amounts (BillCraft 2.18.0 and version 0.13.0 of the plugin). If you
+  choose another account on one of the lines, an update keeps it for this cost center, or is refused if the cost center is no longer part of the invoice. The app never divides an invoice
+  itself, so a draft with several cost centers and no shares is refused. Without a tag, the app uses the company's cost center if there is only one that is enabled and not a
   group. BillCraft does not show it as a tag. If there are several, the cost center stays empty, and someone must
   choose it before submitting.
 - **Taxes:** the app adds a tax row for each tax if exactly one account fits. It looks in the company's
@@ -106,8 +108,8 @@ as a password.
 - **Filter by service period:** reports and other programs can use the fields `billcraft_service_from` and
   `billcraft_service_through` of the Purchase Invoice, for example through ERPNext's REST API. Invoices of older
   versions of this app get both dates when you run `bench --site <site> migrate`.
-- **Updates from BillCraft** keep the lines if the amounts and cost center are the same. If they differ and
-  someone has split the line, the update is refused.
+- **Updates from BillCraft** keep the lines if the amounts and cost centers are the same. If they differ and
+  someone has split a line, the update is refused.
 - **Payment terms and installments** stay if the vendor, total and due date are the same. If one of them
   changes and the payment has several installments, the update is refused, even if they come from the
   supplier's payment terms.
@@ -495,7 +497,7 @@ routing above.
 
 ## Not supported
 
-- Several cost centers on one invoice, and other accounting dimensions
+- Other accounting dimensions than the cost center
 - Invoices with a negative total. A document that credits an amount must be a credit note in BillCraft
 - Assigning a credit note to an invoice without a person
 - Attachments that another app keeps outside the site's own file storage

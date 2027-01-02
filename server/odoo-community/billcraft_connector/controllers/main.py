@@ -149,13 +149,27 @@ class BillcraftController(http.Controller):
     def credit_note(self, **_query):
         return self._save("credit_note")
 
+    @route("divided_invoice", "POST")
+    def divided_invoice(self, **_query):
+        """A bill or a credit note that is divided among analytic accounts."""
+        return self._save(None)
+
     def _save(self, kind):
         data = body()
         env = env_for(data.get("company"))
         # Checked first, because a saved reply needs the same rights as the write.
         env["account.move"].check_access("create")
+        operation = kind or "divided"
         try:
-            values = draft.parse(data, kind)
+            if kind is None:
+                kind = data["kind"]
+                shares = data["shares"]
+                if kind not in ("invoice", "credit_note") or not shares:
+                    raise BadRequest("kind or shares is invalid.")
+            else:
+                # Only its own endpoint divides a bill.
+                shares = []
+            values = draft.parse(data, kind, shares)
         except (KeyError, TypeError, ValueError):
             raise BadRequest("A field of the draft is missing or invalid.")
 
@@ -163,8 +177,8 @@ class BillcraftController(http.Controller):
             bill = env["account.move"]._billcraft_save(values, kind)
             return {"id": str(bill.id), "revision": bill._billcraft_snapshot()["revision"]}
 
-        # The key belongs to the kind too. Requests for bills keep the digest that older versions have stored.
-        content = digest(data) if kind == "invoice" else digest(kind, data)
+        # The key belongs to the operation too. Requests for bills keep the digest that older versions have stored.
+        content = digest(data) if operation == "invoice" else digest(operation, data)
         return reply({"invoice": env["billcraft.request"]._once(
             "draft", idempotency_key(), values["document"], content, save)})
 

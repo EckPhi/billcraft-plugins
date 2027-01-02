@@ -392,6 +392,77 @@ class ServerTests(unittest.TestCase):
         self.refused({403}, "upsert_credit_note", body=self.draft(credited_invoice=None), key=new("key"),
                      authorization=SETTINGS["readonly_authorization"])
 
+    def divided(self, totals=("72.06", "48.04"), percents=("60", "40"), **changes):
+        """A draft that is divided among two records."""
+        draft = {"kind": "invoice", "credited_invoice": None, "tags": [], **changes}
+        shares = [{"tag": SETTINGS[tag], "percent": percent, "total": self.money(total),
+                   "taxes": [None for _ in draft.get("taxes", [])]}
+                  for tag, percent, total in zip(("tag", "other_tag"), percents, totals)]
+        return self.draft(**{"shares": shares, **draft})
+
+    def parts(self, draft):
+        return sorted(({"tag": share["tag"], "total": share["total"]} for share in draft["shares"]),
+                      key=lambda share: share["tag"])
+
+    def test_an_invoice_is_divided_among_records(self):
+        line = {"rate": "20", "taxable": self.money("100.08"), "amount": self.money("20.02")}
+        taxed = {"subtotal": self.money("100.08"), "taxes": [line]}
+        for kind in ("invoice", "credit_note"):
+            # The second one has amounts that the rounded percentages would not give.
+            for changes in ({}, {"totals": ("20.00", "100.10"), "percents": ("16.65", "83.35")}, taxed):
+                with self.subTest(kind=kind, changes=changes):
+                    draft = self.divided(kind=kind, **changes)
+                    for share, tax in zip(draft["shares"], ("12.01", "8.01")):
+                        share["taxes"] = [self.money(tax) for _ in draft["taxes"]]
+                    key = new("key")
+                    sent = self.ok("upsert_divided_invoice", body=draft, key=key)
+                    self.assertEqual(self.ok("upsert_divided_invoice", body=draft, key=key), sent)
+                    sent = sent["invoice"]
+                    found = self.read(sent["id"])
+                    self.assertEqual(set(found), SNAPSHOT | {"shares"})
+                    self.assertEqual((found["kind"], found["revision"], found["total"]), (kind, sent["revision"], draft["total"]))
+                    self.assertEqual(sorted(found["tags"]), sorted([SETTINGS["tag"], SETTINGS["other_tag"]]))
+                    self.assertEqual(found["shares"], self.parts(draft))
+                    if draft["taxes"]:
+                        self.assertEqual((found["subtotal"], found["taxes"]), (draft["subtotal"], draft["taxes"]))
+                    self.accountant("post", sent["id"])
+                    posted = self.read(sent["id"])
+                    self.assertEqual((posted["state"], posted["shares"]), ("posted", self.parts(draft)))
+
+    def test_the_shares_of_a_draft_can_change(self):
+        draft = self.divided()
+        sent = self.ok("upsert_divided_invoice", body=draft, key=new("key"))["invoice"]
+        changed = self.divided(("20.00", "100.10"), ("16.65", "83.35"), **{
+            name: draft[name] for name in ("document", "invoice_number")}, expected=sent)
+        sent = self.ok("upsert_divided_invoice", body=changed, key=new("key"))["invoice"]
+        self.assertEqual(self.read(sent["id"])["shares"], self.parts(changed))
+        # Without shares, one record has the whole invoice again.
+        plain = {**self.draft(), "document": draft["document"], "expected": sent}
+        sent = self.ok("upsert_invoice", body=plain, key=new("key"))["invoice"]
+        found = self.read(sent["id"])
+        self.assertEqual((set(found), found["tags"], found["total"]), (SNAPSHOT, plain["tags"], plain["total"]))
+        again = {**changed, "expected": sent}
+        sent = self.ok("upsert_divided_invoice", body=again, key=new("key"))["invoice"]
+        self.assertEqual(self.read(sent["id"])["shares"], self.parts(changed))
+        # Several tags can have the same record.
+        for share in again["shares"]:
+            share["tag"] = SETTINGS["tag"]
+        sent = self.ok("upsert_divided_invoice", body={**again, "expected": sent}, key=new("key"))["invoice"]
+        found = self.read(sent["id"])
+        self.assertEqual((found["tags"], found["shares"]),
+                         ([SETTINGS["tag"]], [{"tag": SETTINGS["tag"], "total": draft["total"]}]))
+
+    def test_invalid_shares_leave_nothing(self):
+        for changes in [{"totals": ("72.06", "48.05")}, {"shares": []}, {"shares": None}, {"kind": "other"},
+                        {"shares": [{"tag": "no-such-tag", "percent": "100", "total": self.money("120.10"), "taxes": []}]},
+                        {"tags": [SETTINGS["tag"]]}]:
+            with self.subTest(changes=changes):
+                draft = self.divided(**changes)
+                self.refused({400}, "upsert_divided_invoice", body=draft, key=new("key"))
+                self.assertEqual(self.find(draft), [])
+        self.refused({403}, "upsert_divided_invoice", body=self.divided(), key=new("key"),
+                     authorization=SETTINGS["readonly_authorization"])
+
     def test_both_kinds_are_found_by_number(self):
         number = new("R")
         _, invoice = self.create(invoice_number=number)

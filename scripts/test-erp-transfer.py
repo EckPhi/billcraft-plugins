@@ -456,6 +456,24 @@ def run(transfer):
     check("posted credit note", transfer.check_link(credit, "posted", "edited")["state"], "posted")
     print("credit note: passed", flush=True)
 
+    # One invoice for two houses.
+    group = transfer.call("POST", "/api/tag-groups", {"name": "Building"})["id"]
+    first_part, second_part = (transfer.call("POST", "/api/tags", {"name": name, "group_id": group})["id"] for name in ("North", "South"))
+    for part, target in ((first_part, "tag"), (second_part, "other_tag")):
+        transfer.map("tag", part, "House", settings[target])
+    fourth = erp_server.new("D")
+    divided, digest = transfer.add_invoice(fourth)
+    transfer.call("POST", f"/api/documents/{divided}/shares", {"basis": "percent", "parts": [
+        {"tag": first_part, "share": "66.67"}, {"tag": second_part, "share": "33.33"}]})
+    view = transfer.send(divided)
+    stored = transfer.in_erp(divided, fourth)
+    expected = {settings["tag"]: "80.07", settings["other_tag"]: "40.03"}
+    check("parts in the ERP", {share["tag"]: share["total"]["amount"] for share in stored["shares"]}, expected)
+    check("PDF of the divided invoice", [file["sha256"] for file in stored["attachments"]], [digest])
+    transfer.accountant("invoice_post_command", stored["id"])
+    check("posted divided invoice", transfer.check_link(divided, "posted")["state"], "posted")
+    print("divided invoice: passed", flush=True)
+
     transfer.assign_credit(credit, found["id"], other, posted_record, {**total, "amount": "30.00"})
     print("assignment of the credit note and its undoing: passed", flush=True)
 

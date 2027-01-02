@@ -1,5 +1,6 @@
 """Draft purchase invoices, and what ERPNext currently holds for them."""
 
+import functools
 import hashlib
 import json
 import re
@@ -35,7 +36,10 @@ def digest(value):
 
 
 def save_draft(company, draft, kind=INVOICE_KIND):
-    """Create or update the invoice or credit note of a draft request. Returns its ID and revision."""
+    """Create or update the invoice or credit note of a draft request. Returns its ID and revision.
+
+    `shares` is empty, or divides the invoice among cost centers.
+    """
     document = text(draft, "document")
     if draft["expected"] is None:
         # Not limited to the invoices that the account may see.
@@ -83,16 +87,14 @@ def fill(invoice, current, company, draft):
     if not isinstance(draft["tags"], list) or not all(isinstance(tag, str) for tag in draft["tags"]):
         raise Refused(400, "tags must be a list of strings.")
     tags = sorted(set(draft["tags"]))
-    if len(tags) > 1:
+    if len(tags) > (0 if draft["shares"] else 1):
         raise Refused(400, "ERPNext can assign the invoice to one cost center only.")
-    cost_center = name_of(company, "tag_target", tags[0]) if tags else automatic_cost_center(invoice)
-    if cost_center is None:
-        raise Refused(400, "The cost center does not exist.")
+    # A person has not split the lines further.
+    own_lines = len(invoice.items) in (1, len(kept(invoice).get("shares") or []))
 
     same_supplier = supplier == invoice.supplier
     if not same_supplier:
-        if len(invoice.items) == 1:
-            [line] = invoice.items
+        for line in invoice.items if own_lines else []:
             # Another account is the choice of a person.
             if line.expense_account in (chosen(company, invoice.supplier, invoice.is_return), default(company)):
                 line.expense_account = account_for(company, supplier, invoice.is_return)
@@ -142,6 +144,18 @@ def fill(invoice, current, company, draft):
         }
     )
     reviewed = amounts(invoice, draft)
+    if draft["shares"]:
+        parts = divided(company, draft, invoice, reviewed)
+        # Other percentages can give the same totals, but other taxes.
+        same_centers = current and current.get("shares") == totals(parts) and taxes_of(kept(invoice)["shares"]) == taxes_of(parts)
+    else:
+        cost_center = name_of(company, "tag_target", tags[0]) if tags else automatic_cost_center(invoice)
+        if cost_center is None:
+            raise Refused(400, "The cost center does not exist.")
+        parts = [{"cost_center": cost_center, "total": reviewed["total"], "taxes": [t["amount"] for t in reviewed["taxes"]]}]
+        same_centers = current and (
+            current["tags"] == tags or (cost_center and cost_centers(invoice) == {cost_center})
+        )
     same_due_date = bool(current) and same_supplier and same_due_date
     if not same_due_date or current["total"] != reviewed["total"]:
         if len(invoice.payment_schedule) > 1:
@@ -152,13 +166,85 @@ def fill(invoice, current, company, draft):
         if due_date:
             # Payment terms of the supplier would replace the reviewed date.
             invoice.payment_terms_template = ""
-    same_center = current and (current["tags"] == tags or (cost_center and cost_centers(invoice) == {cost_center}))
-    if same_center and all(current[name] == reviewed[name] for name in reviewed):
+    if same_centers and all(current[name] == reviewed[name] for name in reviewed):
         # Keep what an accountant has already entered on the lines.
         return
-    if len(invoice.items) > 1:
+    if invoice.items and not own_lines:
         raise Refused(409, "The invoice was split into several lines in ERPNext.")
-    set_lines(invoice, reviewed, cost_center)
+    set_lines(invoice, reviewed, parts)
+
+
+def divided(company, draft, invoice, reviewed):
+    """The cost center, total and taxes of each part. Tags with the same cost center make one part."""
+    if not isinstance(draft["shares"], list) or not all(isinstance(share, dict) for share in draft["shares"]):
+        raise Refused(400, "shares must be a list of objects.")
+    parts = {}
+    for share in draft["shares"]:
+        id = text(share, "tag")
+        cost_center = name_of(company, "tag_target", id)
+        if not cost_center:
+            raise Refused(400, "The cost center does not exist.")
+        total, taxes = exact(invoice, share, "total", reviewed["total"]["currency"]), share.get("taxes")
+        if not isinstance(taxes, list) or len(taxes) != len(reviewed["taxes"]):
+            raise Refused(400, "A share needs an amount for each tax.")
+        taxes = [exact(invoice, {"tax": tax}, "tax", reviewed["total"]["currency"]) for tax in taxes]
+        part = parts.setdefault(cost_center, {"id": id, "cost_center": cost_center, "total": None, "taxes": [None] * len(taxes)})
+        part["total"] = added(part["total"], total)
+        part["taxes"] = [added(*pair) for pair in zip(part["taxes"], taxes)]
+    parts = list(parts.values())
+    whole = [reviewed["total"], *(tax["amount"] for tax in reviewed["taxes"])]
+    for amount, shares in zip(whole, zip(*([part["total"], *part["taxes"]] for part in parts))):
+        if functools.reduce(added, shares, None) != amount:
+            raise Refused(400, "The shares do not add up to the invoice.")
+    return parts
+
+
+def added(one, other):
+    """The sum of two amounts of the protocol. None is no amount."""
+    if not one or not other:
+        return one or other
+    return {**one, "amount": str(Decimal(one["amount"]) + Decimal(other["amount"]))}
+
+
+def totals(parts):
+    """The parts as they are in a reply."""
+    return sorted(({"tag": part["id"], "total": part["total"]} for part in parts), key=lambda share: share["tag"])
+
+
+def stored(parts):
+    """The parts as the invoice keeps them, without the names of cost centers, which can change."""
+    return sorted(({name: part[name] for name in ("id", "total", "taxes")} for part in parts), key=lambda part: part["id"])
+
+
+def taxes_of(parts):
+    return {part["id"]: part["taxes"] for part in parts}
+
+
+def current_shares(invoice, parts):
+    """What ERPNext holds for each cost center, with the taxes on it."""
+    found = {}
+    for row in invoice.items:
+        found.setdefault(row.cost_center, []).append(Decimal(str(row.net_amount or 0)))
+    # An accountant can enter a tax that BillCraft could not. It often gets another cost center, because it is no
+    # cost. Each part is the same as long as its net amount and the total are.
+    net = {record_id("Cost Center", name): billed(invoice, sum(values))["amount"] for name, values in found.items() if name}
+    reviewed = {
+        part["id"]: str(Decimal(part["total"]["amount"]) - sum(Decimal(tax["amount"]) for tax in part["taxes"] if tax))
+        for part in parts
+    }
+    total = functools.reduce(added, (part["total"] for part in parts))
+    if net == reviewed and billed(invoice, invoice.rounded_total or invoice.grand_total) == total:
+        return totals(parts)
+    for row in invoice.taxes:
+        if row.category != "Valuation":
+            amount = Decimal(str(row.tax_amount_after_discount_amount or 0))
+            found.setdefault(row.cost_center, []).append(-amount if row.add_deduct_tax == "Deduct" else amount)
+    shares = [
+        {"tag": record_id("Cost Center", name), "total": billed(invoice, sum(values))}
+        for name, values in found.items()
+        if name
+    ]
+    return sorted(shares, key=lambda share: share["tag"])
 
 
 def automatic_cost_center(invoice):
@@ -250,60 +336,86 @@ def refer_to(invoice, credited, currency, posting_date):
     invoice.conversion_rate, invoice.credit_to = credited.conversion_rate, credited.credit_to
 
 
-def set_lines(invoice, reviewed, cost_center):
-    """Write the amounts to one line, with separate taxes if their accounts are certain."""
+def set_lines(invoice, reviewed, parts):
+    """Write one line for each part, with separate taxes if their accounts are certain."""
     rows = tax_rows(invoice, reviewed)
-    net = Decimal(reviewed["total"]["amount"]) - sum(amount for _, amount, _ in rows)
     # ERPNext has credit notes with a negative quantity, and so with negative amounts.
     sign = -1 if invoice.is_return else 1
-    if not invoice.items:
-        invoice.append(
-            "items",
+    free, lines = list(invoice.items), []
+    automatic = {chosen(invoice.company, invoice.supplier, invoice.is_return), default(invoice.company)}
+    # The choice of a person on all lines also holds for another one.
+    accounts = {line.expense_account for line in free}
+    common = accounts.pop() if len(accounts) == 1 else None
+    account = common or account_for(invoice.company, invoice.supplier, invoice.is_return)
+    for part in parts:
+        # A line keeps the account that a person has chosen for its cost center.
+        line = next((line for line in free if line.cost_center == part["cost_center"]), None)
+        if line:
+            free.remove(line)
+        lines.append(line)
+    if any(line.expense_account not in {common, *automatic} for line in free):
+        raise Refused(409, "A person has chosen an account for a cost center that the invoice no longer has.")
+    for index, part in enumerate(parts):
+        line = lines[index]
+        if not line and free:
+            line = free.pop(0)
+            line.expense_account = account
+        if not line:
+            line = invoice.append(
+                "items",
+                {
+                    "item_name": "Supplier invoice",
+                    "uom": frappe.db.get_single_value("Stock Settings", "stock_uom") or "Nos",
+                    "conversion_factor": 1,
+                    "expense_account": account,
+                },
+            )
+        net = Decimal(part["total"]["amount"]) - sum(Decimal(part["taxes"][tax]["amount"]) for tax, _, _ in rows)
+        line.update(
             {
-                "item_name": "Supplier invoice",
-                "uom": frappe.db.get_single_value("Stock Settings", "stock_uom") or "Nos",
-                "conversion_factor": 1,
-                "expense_account": account_for(invoice.company, invoice.supplier, invoice.is_return),
-            },
+                "qty": sign,
+                "rate": float(net),
+                "price_list_rate": 0,
+                "discount_percentage": 0,
+                "discount_amount": 0,
+                # An empty string stops ERPNext from choosing the default one of several cost centers.
+                "cost_center": part["cost_center"],
+            }
         )
-    invoice.items[0].update(
-        {
-            "qty": sign,
-            "rate": float(net),
-            "price_list_rate": 0,
-            "discount_percentage": 0,
-            "discount_amount": 0,
-            # An empty string stops ERPNext from choosing the default one of several cost centers.
-            "cost_center": cost_center,
-        }
-    )
+        lines[index] = line
+    invoice.set("items", lines)
     invoice.set("taxes", [])
-    for account, amount, rate in rows:
-        invoice.append(
-            "taxes",
-            {
-                "category": "Total",
-                "add_deduct_tax": "Add",
-                "charge_type": "Actual",
-                "account_head": account,
-                "description": f"Tax {rate}%" if rate else "Tax",
-                "tax_amount": float(sign * amount),
-                "cost_center": cost_center,
-            },
-        )
+    for tax, account, rate in rows:
+        for part in parts:
+            amount = Decimal(part["taxes"][tax]["amount"])
+            if len(parts) > 1 and not amount:
+                continue
+            invoice.append(
+                "taxes",
+                {
+                    "category": "Total",
+                    "add_deduct_tax": "Add",
+                    "charge_type": "Actual",
+                    "account_head": account,
+                    "description": f"Tax {rate}%" if rate else "Tax",
+                    "tax_amount": float(sign * amount),
+                    "cost_center": part["cost_center"],
+                },
+            )
 
 
 def tax_rows(invoice, reviewed):
-    """Account, amount and rate of each tax. Empty if an account or an amount is not certain."""
-    charged = [tax for tax in reviewed["taxes"] if not tax["amount"] or Decimal(tax["amount"]["amount"])]
-    if not all(tax["amount"] for tax in charged):
+    """Index, account and rate of each tax. Empty if an account or an amount is not certain."""
+    taxes = enumerate(reviewed["taxes"])
+    charged = [(index, tax) for index, tax in taxes if not tax["amount"] or Decimal(tax["amount"]["amount"])]
+    if not all(tax["amount"] for _, tax in charged):
         return []
-    total, tax_total = Decimal(reviewed["total"]["amount"]), sum(Decimal(t["amount"]["amount"]) for t in charged)
+    total, tax_total = Decimal(reviewed["total"]["amount"]), sum(Decimal(t["amount"]["amount"]) for _, t in charged)
     if reviewed["subtotal"] and Decimal(reviewed["subtotal"]["amount"]) + tax_total != total:
         return []
     accounts = tax_accounts(invoice.company)
     rows = []
-    for tax in charged:
+    for index, tax in charged:
         # An account without a rate takes any rate.
         fitting = [
             account.name
@@ -312,7 +424,7 @@ def tax_rows(invoice, reviewed):
         ]
         if len(fitting) != 1:
             return []
-        rows.append((fitting[0], Decimal(tax["amount"]["amount"]), tax["rate"]))
+        rows.append((index, fitting[0], tax["rate"]))
     return rows
 
 
@@ -363,9 +475,12 @@ def keep_reviewed(invoice, draft):
         "subtotal": reviewed["subtotal"],
         "taxes": reviewed["taxes"],
         # The reviewed subtotal and taxes hold for a draft with this vendor and these amounts.
-        "applies_to": erp_amounts(invoice),
+        "applies_to": erp_amounts(invoice, bool(draft["shares"])),
     }
-    if not draft["tags"] and len(used := cost_centers(invoice)) == 1:
+    if draft["shares"]:
+        # Also tells that the lines of the invoice come from BillCraft.
+        values["shares"] = stored(divided(invoice.company, draft, invoice, reviewed))
+    if not draft["tags"] and not draft["shares"] and len(used := cost_centers(invoice)) == 1:
         [cost_center] = used
         if cost_center in (automatic_cost_center(invoice), earlier_cost_center(invoice)):
             values["automatic_cost_center"] = record_id("Cost Center", cost_center)
@@ -388,9 +503,9 @@ def kept(invoice):
     return json.loads(invoice.billcraft_reviewed or "{}")
 
 
-def erp_amounts(invoice):
+def erp_amounts(invoice, divided):
     """The total, subtotal and taxes that ERPNext holds. Those of a credit note are positive."""
-    taxes = []
+    taxes, rows = [], {}
     for row in invoice.taxes:
         if row.category == "Valuation":
             continue
@@ -402,7 +517,13 @@ def erp_amounts(invoice):
         # Only a tax that ERPNext calculates from a rate has a basis.
         calculated = row.charge_type in ("On Net Total", "On Previous Row Amount", "On Previous Row Total")
         taxable = billed(invoice, row.net_amount) if calculated and row.get("net_amount") else None
-        taxes.append({"rate": rate, "taxable": taxable, "amount": amount})
+        # A divided invoice has the same tax once for each cost center.
+        key = (row.account_head, row.description) if row.charge_type == "Actual" else row.name or row.idx
+        if key in rows and divided:
+            rows[key]["amount"] = added(rows[key]["amount"], amount)
+            continue
+        rows[key] = {"rate": rate, "taxable": taxable, "amount": amount}
+        taxes.append(rows[key])
     # An accountant can enable rounding. ERPNext then expects payment of the rounded total.
     total = invoice.rounded_total or invoice.grand_total
     return {"total": billed(invoice, total), "subtotal": billed(invoice, invoice.net_total), "taxes": taxes}
@@ -426,7 +547,8 @@ def snapshot(invoice, credit_notes=False):
 
 def content(invoice):
     """The values of the invoice with their revision. Unlike the attachments, they need no files."""
-    reviewed, current = kept(invoice), erp_amounts(invoice)
+    reviewed = kept(invoice)
+    current = erp_amounts(invoice, bool(reviewed.get("shares")))
     vendor = record_id("Supplier", invoice.supplier)
     if invoice.docstatus == 0 and reviewed.get("vendor") == vendor and reviewed.get("applies_to") == current:
         current.update(subtotal=reviewed["subtotal"], taxes=reviewed["taxes"])
@@ -450,6 +572,10 @@ def content(invoice):
         "payment": reviewed.get("payment"),
         **current,
     }
+    if reviewed.get("shares"):
+        # Left out otherwise, so that all other invoices keep their revision.
+        values["shares"] = current_shares(invoice, reviewed["shares"])
+        values["tags"] = [share["tag"] for share in values["shares"]]
     kind = {"kind": INVOICE_KIND, "credited_invoice": None}
     if invoice.is_return:
         kind = {"kind": CREDIT_NOTE, "credited_invoice": credited_by(invoice, reviewed.get("credited_invoice"))}
@@ -568,23 +694,7 @@ def attachments(invoice):
 
 def amounts(invoice, draft):
     """The reviewed amounts with the digits of the currency."""
-    currency, digits = mapping(draft, "total").get("currency"), invoice.precision("grand_total")
-
-    def exact(owner, name):
-        value = owner.get(name)
-        if value is None and name != "total":
-            return None
-        value = mapping(owner, name)
-        given = value.get("amount")
-        if not isinstance(given, str) or not re.fullmatch(r"-?\d{1,12}(\.\d+)?", given, re.ASCII):
-            raise Refused(400, f"{name} is not a decimal amount.")
-        if value.get("currency") != currency:
-            raise Refused(400, "All amounts must have the same currency.")
-        amount = Decimal(given)
-        if amount != round(amount, digits):
-            raise Refused(400, f"{name} has more digits than the currency.")
-        return {"amount": f"{amount:.{digits}f}", "currency": currency, "scale": digits}
-
+    currency = mapping(draft, "total").get("currency")
     if not isinstance(draft["taxes"], list) or not all(isinstance(tax, dict) for tax in draft["taxes"]):
         raise Refused(400, "taxes must be a list of objects.")
     taxes = []
@@ -592,11 +702,27 @@ def amounts(invoice, draft):
         rate = tax.get("rate")
         if rate is not None and not (isinstance(rate, str) and re.fullmatch(r"\d{1,3}(\.\d+)?", rate, re.ASCII)):
             raise Refused(400, "A tax rate is not a decimal number.")
-        taxes.append({"rate": rate, "taxable": exact(tax, "taxable"), "amount": exact(tax, "amount")})
-    total = exact(draft, "total")
+        taxes.append({"rate": rate, "taxable": exact(invoice, tax, "taxable", currency), "amount": exact(invoice, tax, "amount", currency)})
+    total = exact(invoice, draft, "total", currency)
     if invoice.is_return and Decimal(total["amount"]) < 0:
         raise Refused(400, "The total of a credit note must not be negative.")
-    return {"total": total, "subtotal": exact(draft, "subtotal"), "taxes": taxes}
+    return {"total": total, "subtotal": exact(invoice, draft, "subtotal", currency), "taxes": taxes}
+
+
+def exact(invoice, owner, name, currency):
+    """An amount of a request with the digits of the currency. Only a total is always there."""
+    if owner.get(name) is None and name != "total":
+        return None
+    value, digits = mapping(owner, name), invoice.precision("grand_total")
+    given = value.get("amount")
+    if not isinstance(given, str) or not re.fullmatch(r"-?\d{1,12}(\.\d+)?", given, re.ASCII):
+        raise Refused(400, f"{name} is not a decimal amount.")
+    if value.get("currency") != currency:
+        raise Refused(400, "All amounts must have the same currency.")
+    amount = Decimal(given)
+    if amount != round(amount, digits):
+        raise Refused(400, f"{name} has more digits than the currency.")
+    return {"amount": f"{amount:.{digits}f}", "currency": currency, "scale": digits}
 
 
 def money(invoice, value):

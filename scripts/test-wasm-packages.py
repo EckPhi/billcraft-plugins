@@ -149,23 +149,31 @@ def form(content_type, body):
 class Session:
     """The API calls that the scenarios need, for one package and its test service."""
 
-    def __init__(self, client, service, plugin, entry_id, document):
+    def __init__(self, client, service, plugin, entry_id, document, install):
         self.client = client
         self.service = service
         self.plugin = plugin
         self.entry_id = entry_id
         self.document = document
+        self.install = install
 
     def call(self, method, path, body=None):
         return call(self.client, method, path, body)
 
     def new_organization(self):
         """Return a session for a new organization, which has its own activation and lookup allowance."""
-        organization = self.call("POST", "/api/orgs", {"name": "Second organization"})["id"]
-        client = self.client.for_organization(organization)
+        client = self.with_plugin("Second organization")
         document = add_document(client)
         call(client, "POST", "/api/documents/status", {"ids": [document], "status": "pending"})
-        return Session(client, self.service, self.plugin, self.entry_id, document)
+        return Session(client, self.service, self.plugin, self.entry_id, document, self.install)
+
+    def with_plugin(self, name):
+        """Create an organization that has the plugin. Before 2.18.0, all organizations share their plugins."""
+        organization = self.call("POST", "/api/orgs", {"name": name})["id"]
+        client = self.client.for_organization(organization)
+        if not any(entry["id"] == self.entry_id for entry in call(client, "GET", "/api/plugins")):
+            check("plugin ID", self.install(client)["id"], self.entry_id)
+        return client
 
     def destination(self, fields):
         """Every delivery gets its own destination, so an earlier result cannot affect it."""
@@ -638,6 +646,8 @@ def test_vies(session):
 
 def test_erp(session):
     """Connect an ERP adapter and send a draft with its PDF. All adapters use the same server protocol."""
+    # Each ERP needs its own organization, because an organization connects only one.
+    session = session.new_organization()
     adapter = next(entry for entry in session.call("GET", "/api/erp-connection")["adapters"]
                    if entry["id"] == session.entry_id)
     paths = {endpoint["name"]: f"{endpoint['method']} {endpoint['path']}" for endpoint in adapter["endpoints"]}
@@ -649,11 +659,9 @@ def test_erp(session):
     def revision():
         return session.call("GET", "/api/erp-connection")["connection"]["revision"]
 
-    # Each ERP needs its own organization, because an organization connects only one.
-    session = session.new_organization()
     [document] = session.call("GET", "/api/documents")
     vendor = document["vendor_id"]
-    session.call("POST", "/api/documents/status", {"ids": [session.document], "status": "accepted"})
+    session.call("POST", "/api/documents/status", {"ids": [session.document], "status": "accepted", "incomplete": True})
 
     session.call("PUT", "/api/erp-connection", {
         "revision": None, "package": session.entry_id, "origin": erp_origin(session.plugin), "company": "Company 1"})
@@ -750,8 +758,7 @@ SLIP_LINES = ["Zahlungsanweisung", *(label + value for label, value, _ in SLIP.v
 
 def recognize(session, what, address, values, replies, requests, model=None, error=None, pdf=OCR_PDF):
     """Analyze a PDF in a new organization. It ends with the values on the slip, or with `error`."""
-    organization = session.call("POST", "/api/orgs", {"name": what})["id"]
-    client = session.client.for_organization(organization)
+    client = session.with_plugin(what)
     document = add_document(client, pdf)
     settings = {"enabled": True, "plugin": session.plugin, "values": values, "address": address,
                 "key_env": OCR_KEYS[session.plugin][0]}
@@ -1035,12 +1042,17 @@ def test_package(client, source, path, manifest, service, document, require_term
     if entry is None:
         raise CheckFailed("BillCraft does not list the package")
     check("compatibility", entry["incompatibility"], None)
-    plugin = install(client, source, path.name, manifest, require_terms_review)
+
+    def install_for(client):
+        return install(client, source, path.name, manifest, require_terms_review)
+
+    plugin = install_for(client)
     check("installed version", plugin["version"], manifest["version"])
     # Lookups are only offered for invoices that are still under review.
     status = "pending" if manifest["kind"] == "supplier-data-provider" else "accepted"
-    call(client, "POST", "/api/documents/status", {"ids": [document], "status": status})
-    SCENARIOS[manifest["id"]](Session(client, service, manifest["id"], plugin["id"], document))
+    # Since 2.18.0, an invoice without its payment method is only accepted on purpose.
+    call(client, "POST", "/api/documents/status", {"ids": [document], "status": status, "incomplete": True})
+    SCENARIOS[manifest["id"]](Session(client, service, manifest["id"], plugin["id"], document, install_for))
 
 
 def test_packages(binary, folder, packages, services):
@@ -1056,6 +1068,8 @@ def test_packages(binary, folder, packages, services):
             require_terms_review = requires_terms_review(call(client, "GET", "/api/state")["version"])
             source = call(client, "POST", "/api/plugin-sources", {
                 "name": "Built packages", "source_type": "local", "location": str(folder)})["id"]
+            # Since 2.18.0, a plugin is installed for the chosen organization.
+            client = client.for_organization(organization)
             document = add_document(client)
             for path, manifest in packages.items():
                 try:

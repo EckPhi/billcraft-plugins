@@ -64,7 +64,7 @@ Odoo's external API, where it could change every field of a contact. Keep it as 
 | --- | --- |
 | Company | The company with this ID |
 | Vendor | A contact that is a company or a person. Contacts and addresses below a company are not listed, and a bill for one of them counts as a bill of the company |
-| Tags | Analytic accounts, with 100% of the line each |
+| Tags | Analytic accounts, with 100% of the line each, or with their shares if the bill is divided |
 | Document ID, service period, payment details | Tab **BillCraft** on the bill |
 | Invoice number | Bill reference |
 | Invoice date | Bill date |
@@ -81,6 +81,12 @@ Odoo's external API, where it could change every field of a contact. Keep it as 
 - **Tags:** Accounts of different analytic plans can be combined. Two accounts of the same plan are refused
   with 400, because Odoo would need a percentage for each and nobody reviewed one. Subplans count as their
   main plan. Odoo's analytic distribution models are not applied.
+- **Divided bills:** A bill that BillCraft divides, for example among two houses, gets one line with the percentages as its
+  analytic distribution (BillCraft 2.18.0 and version 0.13.0 of the plugin). The accounts must belong to one plan. Odoo only
+  keeps two decimal places of a percentage, so the module writes the reviewed amounts to the analytic items when somebody posts
+  the bill. All parts together are then exactly the bill. After a person has changed the distribution, the lines or the
+  total, Odoo calculates the items as usual. BillCraft then shows the other shares, and replaces them only if somebody
+  decides so there.
 - **Currencies:** The currency must be active and have an exchange rate on or before the invoice date.
   Amounts can have at most 15 digits before the decimal point.
 - **Updates:** BillCraft can only update a draft that has not changed since it last read it. It keeps
