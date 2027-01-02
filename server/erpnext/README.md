@@ -221,10 +221,11 @@ changed requests once.
 An invoice that is only entered in ERPNext never appears in BillCraft, so it is missing from its review, tags
 and exports. This optional setting prevents that. It applies to one company and is off by default.
 
-1. In BillCraft, click your name at the bottom of the sidebar, and choose **New key**. Choose the organization of
-   this company, and allow only **Add PDFs** (the scope `upload`). BillCraft downloads the key as a file. Its
-   content is the credential. The key belongs to you and stops working when your access ends. Before BillCraft
-   2.17.0, create it under **Settings → Server → Automation credentials**.
+1. In BillCraft, an editor or administrator clicks their name at the bottom of the sidebar, and chooses **New key**.
+   Choose the organization of this company, and allow only **Add PDFs** (the scope `upload`). BillCraft downloads
+   the key as a file. Its content is the credential. The key belongs to this person and stops working when they
+   lose their access or role. Before BillCraft 2.17.0, create it under **Settings → Server → Automation
+   credentials**.
 2. In ERPNext, open **BillCraft Routing** as a System Manager and add the company, BillCraft's address and the
    credential. The address must use HTTPS. HTTP only works for a server on the same computer.
 3. Save, select **Check Connection**, and then turn the setting on.
@@ -471,8 +472,9 @@ routing above.
 
 1. In BillCraft, an administrator clicks their name at the bottom of the sidebar, and chooses **New key**. Choose
    the organization of this company, and allow **Notices from the ERP** (the scope `notify`). If you also route
-   supplier invoices, allow **Add PDFs** (`upload`) as well and use the same key for both. Before BillCraft 2.17.0,
-   create it under **Settings → Server → Automation credentials**.
+   supplier invoices, allow **Add PDFs** (`upload`) as well and use the same key for both. The key stops working
+   when this person is no longer an administrator. Before BillCraft 2.17.0, create it under **Settings → Server →
+   Automation credentials**.
 2. In ERPNext, open **BillCraft Routing** as a System Manager, and enter the company, BillCraft's address and
    the credential.
 3. Save, select **Check Connection**, and then turn on **Notify BillCraft About Changes**.
