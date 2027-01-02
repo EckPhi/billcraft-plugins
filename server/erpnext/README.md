@@ -84,7 +84,7 @@ as a password.
 
 - **Cost centers:** a line has only one. An invoice that BillCraft divides, for example among two houses, gets one line and
   its own tax rows for each cost center, with the reviewed amounts (BillCraft 2.18.0 and version 0.13.0 of the plugin). If you
-  choose another account on one of the lines, an update keeps it for this cost center. The app never divides an invoice
+  choose another account on one of the lines, an update keeps it for this cost center, or is refused if the cost center is no longer part of the invoice. The app never divides an invoice
   itself, so a draft with several cost centers and no shares is refused. Without a tag, the app uses the company's cost center if there is only one that is enabled and not a
   group. BillCraft does not show it as a tag. If there are several, the cost center stays empty, and someone must
   choose it before submitting.

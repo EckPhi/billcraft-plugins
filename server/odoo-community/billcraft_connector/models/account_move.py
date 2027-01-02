@@ -440,12 +440,14 @@ class AccountMove(models.Model):
         if shares or self.billcraft_shares:
             same_tags = (same_tags and shares and self.billcraft_shares
                          and [{"tag": part["tag"], "total": part["total"]} for part in shares["parts"]]
-                         == self._billcraft_current_shares())
+                         == self._billcraft_current_shares()
+                         # Other percentages can give the same totals, but not the same net amounts.
+                         and (len(lines) > 1 or lines.analytic_distribution == shares["distribution"]))
         if len(lines) > 1 and not (same_amounts and same_tags):
             raise Conflict("A person has split the bill into several lines.")
         values = {}
         if not same_tags:
-            # A divided bill has shares that BillCraft has set.
+            # BillCraft shows other shares of a divided bill, and only replaces them if a person decides so.
             if not self.billcraft_shares and any(share != 100 for share in (lines.analytic_distribution or {}).values()):
                 raise Conflict("A person has distributed the bill among analytic accounts.")
             # Always set, so that Odoo adds no tag that nobody reviewed. The same applies to the tax below.

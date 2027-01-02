@@ -84,6 +84,15 @@ class TestShares(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(self.analytic(bill), {a: -50.04, b: -50.04})
         self.assertEqual(self.totals(bill), {a: "60.05", b: "60.05"})
 
+    def test_other_percentages_with_the_same_totals_are_written(self):
+        a, b = self.house_a.id, self.house_b.id
+        draft, bill = self.divide((self.house_a, "40", "2.02", "0.34"), (self.house_b, "60", "3.04", "0.50"),
+                                  **self.taxed(net="4.22", amount="0.84", total="5.06"))
+        self.update(draft, bill, (self.house_a, "39.92", "2.02", "0.34"), (self.house_b, "60.08", "3.04", "0.50"))
+        self.assertEqual(bill.invoice_line_ids.analytic_distribution, {str(a): 39.92, str(b): 60.08})
+        bill.action_post()
+        self.assertEqual(self.analytic(bill), {a: -1.68, b: -2.54})
+
     def test_a_foreign_bill_is_divided_in_both_currencies(self):
         eur = self.env.ref("base.EUR")
         eur.active = True

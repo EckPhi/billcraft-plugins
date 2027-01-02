@@ -206,6 +206,55 @@ class NativeTests(unittest.TestCase):
         draft, sent = self.divide(draft, (a, "70.10"), (b, "50.00"), expected=expected, due_date="2026-12-20")
         self.assertEqual(len(self.doc(sent).items), 3)
 
+    def test_a_tax_of_an_accountant_stays_on_a_divided_invoice(self):
+        a, b = SETTINGS["tag"], SETTINGS["other_tag"]
+        values = {"total": money("120.00"), "subtotal": money("100.00"), "taxes": [tax("20.00", "100.00", "20")]}
+        draft, sent = self.divide(self.draft(**values), (a, "72.00", "12.00"), (b, "48.00", "8.00"))
+        invoice = self.doc(sent)
+        invoice.items[0].rate, invoice.items[1].rate = 60, 40
+        account = frappe.db.get_value("Account", {"company": draft["company"], "account_type": "Tax", "is_group": 0})
+        # The tax is no cost, so ERPNext puts it on the default cost center.
+        invoice.set("taxes", [{"charge_type": "On Net Total", "account_head": account, "description": "VAT", "rate": 20,
+                               "cost_center": frappe.db.get_value("Company", draft["company"], "cost_center")}])  # fmt: skip
+        invoice.save()
+        self.commit()
+        found = self.read(sent)
+        self.assertEqual({share["tag"]: share["total"]["amount"] for share in found["shares"]}, {a: "72.00", b: "48.00"})
+        self.assertEqual(sorted(found["tags"]), sorted([a, b]))
+        expected = {"id": sent["id"], "revision": found["revision"]}
+        draft, sent = self.divide(draft, (a, "72.00", "12.00"), (b, "48.00", "8.00"), expected=expected, due_date="2026-12-20")
+        self.assertEqual([(row.charge_type, row.tax_amount) for row in self.doc(sent).taxes], [("On Net Total", 20.0)])
+
+    def test_a_chosen_account_never_moves_to_another_cost_center(self):
+        a, b = SETTINGS["tag"], SETTINGS["other_tag"]
+        parent = frappe.db.get_value("Cost Center", {"company": SETTINGS["company"], "is_group": 1})
+        c = admin.insert("Cost Center", cost_center_name=new("House"), parent_cost_center=parent, company=SETTINGS["company"]).billcraft_id
+        self.commit()
+        draft, sent = self.divide(self.draft(), (a, "60.10"), (b, "60.00"))
+        invoice = self.doc(sent)
+        automatic = invoice.items[0].expense_account
+        account = frappe.db.get_value("Account", {"company": draft["company"], "root_type": "Expense", "is_group": 0,
+                                                  "name": ["!=", automatic], "account_type": ["in", ["", "Expense Account"]]})  # fmt: skip
+        invoice.items[0].expense_account = account
+        invoice.save()
+        self.commit()
+        expected = {"id": sent["id"], "revision": self.read(sent)["revision"]}
+        # The line with the account would be gone.
+        self.refused(409, self.update(draft, expected, tags=[b]))
+        draft, sent = self.divide(draft, (a, "60.10"), (c, "60.00"), expected=expected)
+        self.assertEqual([line.expense_account for line in self.doc(sent).items], [account, automatic])
+
+    def test_other_taxes_of_the_same_parts_are_written(self):
+        a, b = SETTINGS["tag"], SETTINGS["other_tag"]
+        values = {"total": money("5.05"), "subtotal": money("4.21"), "taxes": [tax("0.84", "4.21", "20")]}
+        draft, sent = self.divide(self.draft(**values), (a, "0.63", "0.11"), (b, "4.42", "0.73"))
+        draft, sent = self.divide(draft, (a, "0.63", "0.10"), (b, "4.42", "0.74"), expected=sent)
+        rows = self.doc(sent).taxes
+        if rows:
+            self.assertEqual([row.tax_amount for row in rows], [0.10, 0.74])
+        kept = json.loads(self.doc(sent).billcraft_reviewed)["shares"]
+        self.assertEqual({part["id"]: part["taxes"][0]["amount"] for part in kept}, {a: "0.10", b: "0.74"})
+
     def test_bookings_are_paged_within_the_account_and_date(self):
         company = SETTINGS["company"]
         primary = admin.create_bank_account(company, new("Bank"))

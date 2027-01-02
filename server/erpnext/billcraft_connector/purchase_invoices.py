@@ -146,7 +146,8 @@ def fill(invoice, current, company, draft):
     reviewed = amounts(invoice, draft)
     if draft["shares"]:
         parts = divided(company, draft, invoice, reviewed)
-        same_centers = current and current.get("shares") == totals(parts)
+        # Other percentages can give the same totals, but other taxes.
+        same_centers = current and current.get("shares") == totals(parts) and taxes_of(kept(invoice)["shares"]) == taxes_of(parts)
     else:
         cost_center = name_of(company, "tag_target", tags[0]) if tags else automatic_cost_center(invoice)
         if cost_center is None:
@@ -210,11 +211,30 @@ def totals(parts):
     return sorted(({"tag": part["id"], "total": part["total"]} for part in parts), key=lambda share: share["tag"])
 
 
-def current_shares(invoice):
+def stored(parts):
+    """The parts as the invoice keeps them, without the names of cost centers, which can change."""
+    return sorted(({name: part[name] for name in ("id", "total", "taxes")} for part in parts), key=lambda part: part["id"])
+
+
+def taxes_of(parts):
+    return {part["id"]: part["taxes"] for part in parts}
+
+
+def current_shares(invoice, parts):
     """What ERPNext holds for each cost center, with the taxes on it."""
     found = {}
     for row in invoice.items:
         found.setdefault(row.cost_center, []).append(Decimal(str(row.net_amount or 0)))
+    # An accountant can enter a tax that BillCraft could not. It often gets another cost center, because it is no
+    # cost. Each part is the same as long as its net amount and the total are.
+    net = {record_id("Cost Center", name): billed(invoice, sum(values))["amount"] for name, values in found.items() if name}
+    reviewed = {
+        part["id"]: str(Decimal(part["total"]["amount"]) - sum(Decimal(tax["amount"]) for tax in part["taxes"] if tax))
+        for part in parts
+    }
+    total = functools.reduce(added, (part["total"] for part in parts))
+    if net == reviewed and billed(invoice, invoice.rounded_total or invoice.grand_total) == total:
+        return totals(parts)
     for row in invoice.taxes:
         if row.category != "Valuation":
             amount = Decimal(str(row.tax_amount_after_discount_amount or 0))
@@ -322,17 +342,24 @@ def set_lines(invoice, reviewed, parts):
     # ERPNext has credit notes with a negative quantity, and so with negative amounts.
     sign = -1 if invoice.is_return else 1
     free, lines = list(invoice.items), []
+    automatic = {chosen(invoice.company, invoice.supplier, invoice.is_return), default(invoice.company)}
     # The choice of a person on all lines also holds for another one.
     accounts = {line.expense_account for line in free}
-    account = accounts.pop() if len(accounts) == 1 else account_for(invoice.company, invoice.supplier, invoice.is_return)
+    common = accounts.pop() if len(accounts) == 1 else None
+    account = common or account_for(invoice.company, invoice.supplier, invoice.is_return)
     for part in parts:
         # A line keeps the account that a person has chosen for its cost center.
         line = next((line for line in free if line.cost_center == part["cost_center"]), None)
         if line:
             free.remove(line)
         lines.append(line)
+    if any(line.expense_account not in {common, *automatic} for line in free):
+        raise Refused(409, "A person has chosen an account for a cost center that the invoice no longer has.")
     for index, part in enumerate(parts):
-        line = lines[index] or (free.pop(0) if free else None)
+        line = lines[index]
+        if not line and free:
+            line = free.pop(0)
+            line.expense_account = account
         if not line:
             line = invoice.append(
                 "items",
@@ -452,7 +479,7 @@ def keep_reviewed(invoice, draft):
     }
     if draft["shares"]:
         # Also tells that the lines of the invoice come from BillCraft.
-        values["shares"] = totals(divided(invoice.company, draft, invoice, reviewed))
+        values["shares"] = stored(divided(invoice.company, draft, invoice, reviewed))
     if not draft["tags"] and not draft["shares"] and len(used := cost_centers(invoice)) == 1:
         [cost_center] = used
         if cost_center in (automatic_cost_center(invoice), earlier_cost_center(invoice)):
@@ -547,7 +574,8 @@ def content(invoice):
     }
     if reviewed.get("shares"):
         # Left out otherwise, so that all other invoices keep their revision.
-        values["shares"] = current_shares(invoice)
+        values["shares"] = current_shares(invoice, reviewed["shares"])
+        values["tags"] = [share["tag"] for share in values["shares"]]
     kind = {"kind": INVOICE_KIND, "credited_invoice": None}
     if invoice.is_return:
         kind = {"kind": CREDIT_NOTE, "credited_invoice": credited_by(invoice, reviewed.get("credited_invoice"))}

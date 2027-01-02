@@ -85,7 +85,8 @@ Odoo's external API, where it could change every field of a contact. Keep it as 
   analytic distribution (BillCraft 2.18.0 and version 0.13.0 of the plugin). The accounts must belong to one plan. Odoo only
   keeps two decimal places of a percentage, so the module writes the reviewed amounts to the analytic items when somebody posts
   the bill. All parts together are then exactly the bill. After a person has changed the distribution, the lines or the
-  total, Odoo calculates the items as usual.
+  total, Odoo calculates the items as usual. BillCraft then shows the other shares, and replaces them only if somebody
+  decides so there.
 - **Currencies:** The currency must be active and have an exchange rate on or before the invoice date.
   Amounts can have at most 15 digits before the decimal point.
 - **Updates:** BillCraft can only update a draft that has not changed since it last read it. It keeps
