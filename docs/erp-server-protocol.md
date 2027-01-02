@@ -41,6 +41,7 @@ The manifests assign a path to each operation.
 | `list_companies` | GET | nothing | `{"companies": [{"id", "name"}]}`, up to 500 that the account can use |
 | `upsert_invoice` | POST | `Idempotency-Key` header and a [draft](#drafts) | `{"invoice": {"id", "revision"}}` |
 | `upsert_credit_note` | POST | `Idempotency-Key` header and a [credit note](#credit-notes) | `{"invoice": {"id", "revision"}}` |
+| `upsert_divided_invoice` | POST | `Idempotency-Key` header and a [divided invoice](#divided-invoices) | `{"invoice": {"id", "revision"}}` |
 | `lookup_invoice_write` | GET | `Idempotency-Key` header, query `company`, `document` | `{"invoice": {"id", "revision"}}` or `{"invoice": null}` |
 | `attach_original` | POST | `Idempotency-Key` and `Content-Digest` headers, query `company`, `document`, `invoice`, `file_name`, and the PDF as the body | `{"attachment": {"id", "sha256"}}` |
 | `read_invoice` | GET | query `company`, `id` | `{"invoice": <snapshot>}` or `{"invoice": null}` |
@@ -98,6 +99,36 @@ null. All rules for drafts, keys and originals apply, and also:
   to the accountant. Never assign a credit note to an invoice.
 - `lookup_invoice_write` and `attach_original` serve both kinds.
 
+### Divided invoices
+
+An invoice or credit note that is divided among several records, such as the cost centers of two houses, has its own
+operation, so a module without it refuses the request and nothing lands on a wrong record. The request is a draft with
+three more keys:
+
+```json
+{
+  "kind": "invoice", "credited_invoice": null,
+  "shares": [
+    {"tag": "3", "percent": "60", "total": {"amount": "72.06", "currency": "EUR", "scale": 2},
+     "taxes": [{"amount": "12.01", "currency": "EUR", "scale": 2}]},
+    {"tag": "4", "percent": "40", "total": {"amount": "48.04", "currency": "EUR", "scale": 2},
+     "taxes": [{"amount": "8.01", "currency": "EUR", "scale": 2}]}
+  ]
+}
+```
+
+- `kind` is `invoice` or `credit_note`. All rules for drafts, credit notes and keys apply.
+- `tags` has only the records that hold for the whole invoice. Refuse them with 400 if the ERP cannot store them next to
+  the shares.
+- `taxes` of a share has an entry for each line of `taxes` of the draft, or null if that line has no amount. The net amount
+  of a share is its `total` without them. The shares add up exactly to the draft, and the percentages to 100. Otherwise
+  reply 400.
+- Book the amounts as they are, and do not calculate them from the percentages again. Percentages have at most two
+  decimal places, so they can give other cents.
+- Two shares can have the same record. Add them up.
+- The same draft can be divided, changed and made undivided again by an update, with `upsert_invoice` or
+  `upsert_credit_note` for the last one. Keep what a person has chosen on the lines, such as an account, or reply 409.
+
 ### Keys
 
 - Save the key with the company, the operation, a digest of the request and the reply, in the same
@@ -123,6 +154,10 @@ A snapshot has `id`, `revision`, `state` (`draft`, `posted`, `cancelled`), `docu
 `credited_invoice`. Send null for a value that the ERP does
 not have, and an empty list for lists. A tax rate is never negative: for a withholding tax, send null and the signed
 amount. A service period never ends before it starts. BillCraft refuses the whole reply for one invalid invoice.
+
+Only a record that was last written with shares also has `shares`, a list of `{"tag", "total"}` sorted by `tag`, with what the
+ERP now has on each record including taxes. `tags` names these records too. Without an edit, they are the reviewed
+amounts, also after posting. Leave `shares` out for all others, because BillCraft before 2.18.0 refuses it.
 
 The amounts of a credit note are positive, also if a person has created it in the ERP. Its `credited_invoice` is the
 number of the invoice that the ERP links, or else the reviewed number. It is null for an invoice. BillCraft takes a record

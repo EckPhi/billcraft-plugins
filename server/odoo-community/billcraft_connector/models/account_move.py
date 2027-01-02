@@ -47,6 +47,9 @@ class AccountMove(models.Model):
     billcraft_tax_summary = fields.Json("Reviewed Tax Summary", readonly=True, copy=False)
     # Only a number. Odoo would reconcile a linked bill as soon as someone posts the credit note.
     billcraft_credited_invoice = fields.Char("Credited Bill", copy=False)
+    # Only set if the bill is divided among analytic accounts: {"distribution", "total", "parts"}. Odoo rounds
+    # the percentages, so the amounts of the parts are kept too.
+    billcraft_shares = fields.Json("Reviewed Shares", readonly=True, copy=False)
     billcraft_reviewed = fields.Text("Reviewed Values", compute="_compute_billcraft_reviewed")
 
     _billcraft_document_unique = models.Constraint(
@@ -229,6 +232,9 @@ class AccountMove(models.Model):
             **self._billcraft_amounts(),
             "payment": self.billcraft_payment or None,
         }
+        if self.billcraft_shares:
+            # Left out otherwise, so that all other bills keep their revision.
+            values["shares"] = self._billcraft_current_shares()
         kind = self._billcraft_kind()
         # Bills keep the revision that they had before the module supported credit notes.
         content = values if kind["kind"] == "invoice" else {**values, **kind}
@@ -268,6 +274,64 @@ class AccountMove(models.Model):
                 rate = f"{Decimal(str(tax.amount)).normalize():f}"
             result.append({"rate": rate, "taxable": None if base is None else _money(base, currency),
                            "amount": _money(amount, currency)})
+        return result
+
+    def _billcraft_undivided_line(self):
+        """The only line of a divided bill, if nobody has changed the distribution or the total since."""
+        self.ensure_one()
+        reviewed = self.billcraft_shares
+        lines = self.invoice_line_ids.filtered(lambda line: line.display_type == "product")
+        if (reviewed and len(lines) == 1 and lines.analytic_distribution == reviewed["distribution"]
+                and reviewed["total"] == _money(self.amount_total, self.currency_id)):
+            return lines
+        return lines.browse()
+
+    def _billcraft_current_shares(self):
+        """What falls on each analytic account, with the taxes: the reviewed amounts until a person changes them."""
+        self.ensure_one()
+        reviewed = self.billcraft_shares
+        if self._billcraft_undivided_line():
+            return [{"tag": part["tag"], "total": part["total"]} for part in reviewed["parts"]]
+        plan = self.env["account.analytic.account"].browse(
+            [int(part["tag"]) for part in reviewed["parts"]]).exists().root_plan_id
+        amounts = {}
+        for line in self.invoice_line_ids:
+            for key, percent in (line.analytic_distribution or {}).items():
+                for account in self.env["account.analytic.account"].browse(map(int, key.split(","))).exists():
+                    if account.root_plan_id in plan:
+                        share = Decimal(str(line.price_total)) * Decimal(str(percent)) / 100
+                        amounts[account.id] = amounts.get(account.id, 0) + share
+        # Rounded up to each part, so that all parts together are the total.
+        result, before, done = [], Decimal(0), Decimal(0)
+        for account, amount in sorted(amounts.items()):
+            before += amount
+            rounded = _exact(self.currency_id.round(float(before)), self.currency_id)
+            result.append({"tag": str(account), "total": _money(rounded - done, self.currency_id)})
+            done = rounded
+        return result
+
+    def _billcraft_analytic_amounts(self, line):
+        """The balance of the line on each part of a divided bill, or None if Odoo has to calculate it."""
+        undivided = self and self._billcraft_undivided_line()
+        if not undivided or line.analytic_distribution != undivided.analytic_distribution:
+            return None
+        # The line has the net amounts if Odoo knows the tax, and otherwise the whole ones. The line of a tax
+        # that is a part of the costs has the same distribution.
+        names = ["tax"] if line.tax_line_id else ["net", "gross"] if line == undivided else []
+        for name in names:
+            weights = {part["key"]: Decimal(part[name]) for part in self.billcraft_shares["parts"]}
+            whole = sum(weights.values())
+            if whole and abs(whole) == abs(_exact(line.amount_currency, self.currency_id)):
+                break
+        else:
+            return None
+        currency, balance = self.company_currency_id, _exact(line.balance, self.company_currency_id)
+        result, before, done = {}, Decimal(0), Decimal(0)
+        for key, weight in weights.items():
+            before += weight
+            rounded = _exact(currency.round(float(balance * before / whole)), currency)
+            result[key] = float(rounded - done)
+            done = rounded
         return result
 
     # Writing
@@ -359,7 +423,8 @@ class AccountMove(models.Model):
 
     def _billcraft_lines(self, draft, vendor, currency, refund):
         """One line with the reviewed amounts and tags. What a person entered is kept, or this fails."""
-        distribution = self._billcraft_distribution(draft["tags"])
+        shares = self._billcraft_shares(draft, currency)
+        distribution = shares["distribution"] if shares else self._billcraft_distribution(draft["tags"])
         summary = self._billcraft_summary(draft, vendor, currency)
         lines = self.invoice_line_ids.filtered(lambda line: line.display_type == "product")
         same_amounts = lines and self._billcraft_has_amounts(summary)
@@ -370,12 +435,18 @@ class AccountMove(models.Model):
             if lines.tax_ids not in (tax, self._billcraft_tax(draft, old_vendor, currency, refund)):
                 raise Conflict("A person has chosen a tax.")
             same_amounts = lines.tax_ids == tax
-        same_tags = lines and {str(tag) for tag in lines.distribution_analytic_account_ids.ids} == draft["tags"]
+        tags = {str(tag) for tag in lines.distribution_analytic_account_ids.ids}
+        same_tags = lines and tags == draft["tags"] | {share["tag"] for share in draft["shares"]}
+        if shares or self.billcraft_shares:
+            same_tags = (same_tags and shares and self.billcraft_shares
+                         and [{"tag": part["tag"], "total": part["total"]} for part in shares["parts"]]
+                         == self._billcraft_current_shares())
         if len(lines) > 1 and not (same_amounts and same_tags):
             raise Conflict("A person has split the bill into several lines.")
         values = {}
         if not same_tags:
-            if any(share != 100 for share in (lines.analytic_distribution or {}).values()):
+            # A divided bill has shares that BillCraft has set.
+            if not self.billcraft_shares and any(share != 100 for share in (lines.analytic_distribution or {}).values()):
                 raise Conflict("A person has distributed the bill among analytic accounts.")
             # Always set, so that Odoo adds no tag that nobody reviewed. The same applies to the tax below.
             values["analytic_distribution"] = distribution
@@ -393,6 +464,8 @@ class AccountMove(models.Model):
                 # Together with the tax, because Odoo would otherwise add the default one of the account.
                 values.update(account_id=account.id, tax_ids=[Command.set(lines.tax_ids.ids)])
         result = {"billcraft_tax_summary": self.billcraft_tax_summary and summary}
+        if shares or self.billcraft_shares:
+            result["billcraft_shares"] = shares
         if not same_amounts:
             if self.billcraft_tax_summary and lines.tax_ids:
                 raise Conflict("A person has chosen a tax.")
@@ -438,6 +511,8 @@ class AccountMove(models.Model):
         amounts = [draft["total"], draft["subtotal"]]
         for tax in draft["taxes"]:
             amounts += [tax["taxable"], tax["amount"]]
+        for share in draft["shares"]:
+            amounts += [share["total"], *share["taxes"]]
         if any(amount is not None and amount != _exact(amount, currency) for amount in amounts):
             raise BadRequest("An amount has more decimal places than the currency.")
         return currency
@@ -487,6 +562,29 @@ class AccountMove(models.Model):
             raise BadRequest("Two tags belong to the same analytic plan, and no split between them was reviewed.")
         return {",".join(str(account) for account in sorted(accounts.ids)): 100} if accounts else False
 
+    def _billcraft_shares(self, draft, currency):
+        """The distribution of a divided bill, and the amounts of its parts. False for other bills."""
+        if not draft["shares"]:
+            return False
+        others = records.find(self.env, "tag_target", draft["tags"])
+        accounts = records.find(self.env, "tag_target", {share["tag"] for share in draft["shares"]})
+        if len(others) != len(draft["tags"]) or len(accounts) != len({share["tag"] for share in draft["shares"]}):
+            raise BadRequest("Unknown tag.")
+        # Each plan distributes the whole amount. Only the shares divide one.
+        if len(accounts.root_plan_id) != 1 or len((others | accounts).root_plan_id) != len(others) + 1:
+            raise BadRequest("The shares need analytic accounts of one plan, which no other tag uses.")
+        distribution, parts = {}, []
+        for account in accounts.sorted("id"):
+            # Several tags can have the same account.
+            shares = [share for share in draft["shares"] if records.number(share["tag"]) == account.id]
+            total = sum(share["total"] for share in shares)
+            taxes = sum(tax or 0 for share in shares for tax in share["taxes"])
+            key = ",".join(str(id) for id in sorted((others | account).ids))
+            distribution[key] = float(sum(share["percent"] for share in shares))
+            parts.append({"tag": str(account.id), "key": key, "total": _money(total, currency),
+                          "gross": str(total), "net": str(total - taxes), "tax": str(taxes)})
+        return {"distribution": distribution, "total": _money(draft["total"], currency), "parts": parts}
+
     def _billcraft_attach(self, file_name, content, sha256):
         """Creates the attachment directly. Posting it as a message could start an import into the bill."""
         self.ensure_one()
@@ -519,6 +617,14 @@ class AccountMoveLine(models.Model):
         changes = self.env["billcraft.change"]
         if changes._billcraft_companies():
             changes._billcraft_note(bills=self.sudo().move_id)
+
+    def _prepare_analytic_lines(self):
+        """The reviewed amounts of a divided bill. Percentages with two digits would give others."""
+        amounts = self.move_id._billcraft_analytic_amounts(self)
+        if amounts is None:
+            return super()._prepare_analytic_lines()
+        return [{**self._prepare_analytic_distribution_line(self.analytic_distribution[key], key, {}), "amount": -amount}
+                for key, amount in amounts.items() if not self.company_currency_id.is_zero(amount)]
 
     def write(self, vals):
         # The access rules only check the bill that the line belongs to before.

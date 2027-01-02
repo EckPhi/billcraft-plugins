@@ -19,7 +19,7 @@ def text(value, name, limit=MAX_ID):
     return value
 
 
-def parse(data, kind="invoice"):
+def parse(data, kind="invoice", shares=()):
     currency = text(data["total"]["currency"], "currency", 3)
 
     def amount(value):
@@ -37,6 +37,16 @@ def parse(data, kind="invoice"):
     period = optional(_period, data["service_period"])
     if period and period["from"] > period["through"]:
         raise BadRequest("service_period ends before it starts.")
+    taxes = [{"rate": optional(_rate, tax["rate"]), "taxable": optional(amount, tax["taxable"]),
+              "amount": optional(amount, tax["amount"])} for tax in data["taxes"]]
+    shares = [{"tag": text(share["tag"], "tag"), "percent": Decimal(_rate(share["percent"])),
+               "total": amount(share["total"]), "taxes": [optional(amount, tax) for tax in share["taxes"]]}
+              for share in shares]
+    if shares:
+        parts = zip(*([share["percent"], share["total"], *share["taxes"]] for share in shares), strict=True)
+        whole = [Decimal(100), total, *(tax["amount"] for tax in taxes)]
+        if [None if None in part else sum(part) for part in parts] != whole:
+            raise BadRequest("The shares do not add up to the invoice.")
     return {
         "document": text(data["document"], "document"),
         "expected": optional(
@@ -51,8 +61,8 @@ def parse(data, kind="invoice"):
         "currency": currency,
         "total": total,
         "subtotal": optional(amount, data["subtotal"]),
-        "taxes": [{"rate": optional(_rate, tax["rate"]), "taxable": optional(amount, tax["taxable"]),
-                   "amount": optional(amount, tax["amount"])} for tax in data["taxes"]],
+        "taxes": taxes,
+        "shares": shares,
         "payment": optional(_payment, data["payment"]),
         "credited_invoice": None if kind == "invoice" else optional(
             lambda number: text(number, "credited_invoice"), data["credited_invoice"]),

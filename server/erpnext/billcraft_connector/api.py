@@ -157,6 +157,12 @@ def credit_note():
     return save(purchase_invoices.CREDIT_NOTE, (*DRAFT, "credited_invoice"))
 
 
+@endpoint("POST")
+def divided_invoice():
+    """An invoice or a credit note that is divided among cost centers."""
+    return save(None, (*DRAFT, "credited_invoice", "kind", "shares"))
+
+
 def save(kind, fields):
     request = body()
     company = allowed_company(request.get("company"))
@@ -164,8 +170,17 @@ def save(kind, fields):
     if missing := [name for name in fields if name not in request]:
         raise Refused(400, f"{missing[0]} is missing.")
     document = purchase_invoices.text(request, "document")
-    # The key belongs to the kind too. Requests for invoices keep the digest that older versions have stored.
-    keyed = request if kind == purchase_invoices.INVOICE_KIND else [kind, request]
+    # The key belongs to the operation too. Requests for invoices keep the digest that older versions have stored.
+    keyed = request if kind == purchase_invoices.INVOICE_KIND else [kind or "divided", request]
+    if kind is None:
+        kind = request["kind"]
+        if kind not in (purchase_invoices.INVOICE_KIND, purchase_invoices.CREDIT_NOTE):
+            raise Refused(400, "kind is invalid.")
+        if not request["shares"]:
+            raise Refused(400, "shares is empty.")
+    else:
+        # Only its own endpoint divides an invoice.
+        request = {**request, "shares": []}
     return once(
         company, "draft", document, keyed, lambda: {"invoice": purchase_invoices.save_draft(company, request, kind)}
     )

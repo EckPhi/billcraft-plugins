@@ -15,10 +15,11 @@ use serde_json::{json, Map, Value};
 pub type Exchanged = Result<String, String>;
 
 /// The endpoint names that a plugin's manifest declares.
-const OPERATIONS: [&str; 21] = [
+const OPERATIONS: [&str; 22] = [
     "health",
     "upsert_invoice",
     "upsert_credit_note",
+    "upsert_divided_invoice",
     "lookup_invoice_write",
     "attach_original",
     "find_invoices",
@@ -112,7 +113,7 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
                 .map(|company| Ok(json!({"id": company["id"], "label": one_line(&company["name"])})))
                 .collect()
         }
-        "upsert_invoice" | "upsert_credit_note" => {
+        "upsert_invoice" | "upsert_credit_note" | "upsert_divided_invoice" => {
             let mut body = pick(
                 input,
                 &[
@@ -143,6 +144,22 @@ fn answer(invocation: &Value, mut call: impl FnMut(&Value) -> Exchanged) -> Resu
             };
             if operation == "upsert_credit_note" {
                 body["credited_invoice"] = input["credited_invoice"].clone();
+            }
+            if operation == "upsert_divided_invoice" {
+                // BillCraft leaves the kind of an invoice out.
+                body["kind"] = match &input["kind"] {
+                    Value::Null => "invoice".into(),
+                    kind => kind.clone(),
+                };
+                body["credited_invoice"] = input["credited_invoice"].clone();
+                body["shares"] = list(&input["shares"])?
+                    .iter()
+                    .map(|share| {
+                        let mut part = pick(share, &["percent", "total", "taxes"]);
+                        part["tag"] = share["tag"]["target"]["id"].clone();
+                        part
+                    })
+                    .collect();
             }
             let found = exchange(&mut call, operation, None, Some(body))?;
             records.version(&found["invoice"])
@@ -503,6 +520,18 @@ impl Records<'_> {
             content["kind"] = kind.clone();
             content["credited_invoice"] = plain(&found["credited_invoice"]);
         }
+        // Only for an invoice that was sent with shares.
+        if let Some(shares) = found.get("shares").filter(|value| !value.is_null()) {
+            content["shares"] = list(shares)?
+                .iter()
+                .map(|share| {
+                    Ok(json!({
+                        "target": self.id(&json!("tag_target"), &share["tag"])?,
+                        "total": share["total"],
+                    }))
+                })
+                .collect::<Result<_, _>>()?;
+        }
         let mut snapshot = pick(found, &["state", "document", "url"]);
         snapshot["version"] = self.version(found)?;
         snapshot["attachments"] = list(&found["attachments"])?
@@ -724,6 +753,45 @@ mod tests {
                 "total": {"amount": "120.10", "currency": "EUR", "scale": 2}, "subtotal": null,
                 "taxes": [], "payment": null})
         );
+    }
+
+    #[test]
+    fn divided_invoices_send_and_return_their_parts() {
+        let money = |amount: &str| json!({"amount": amount, "currency": "EUR", "scale": 2});
+        let share = |id: &str, percent: &str, total: &str| {
+            json!({"tag": {"tag": id, "group": "g", "target": record("tag_target", id)},
+                "percent": percent, "total": money(total), "taxes": [null]})
+        };
+        let input = json!({"document": "d1", "document_sha256": "ab", "idempotency_key": "key",
+            "expected": null, "vendor": record("vendor", "v1"), "tags": [], "invoice_number": "R-1",
+            "invoice_date": "2026-12-01", "posting_date": null, "due_date": null, "service_period": null,
+            "total": money("100.01"), "subtotal": null, "payment": null,
+            "taxes": [{"rate": null, "taxable": null, "amount": null}],
+            "shares": [share("t1", "60", "60.01"), share("t2", "40", "40.00")]});
+        let (_, sent) = ask(
+            json!({"operation": "upsert_divided_invoice", "input": input}),
+            Value::Null,
+            &[ok(json!({"invoice": {"id": "i1", "revision": "r1"}}))],
+        );
+        let body: Value = serde_json::from_str(sent[0]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(sent[0]["endpoint"], "upsert_divided_invoice");
+        assert_eq!(body["kind"], "invoice");
+        assert_eq!(body["credited_invoice"], Value::Null);
+        assert_eq!(
+            body["shares"][0],
+            json!({"tag": "t1", "percent": "60", "total": money("60.01"), "taxes": [null]})
+        );
+
+        let (mut found, mut expected) = (snapshot(), contract_snapshot());
+        found["shares"] = json!([{"tag": "t1", "total": money("120.00")}]);
+        expected["content"]["shares"] =
+            json!([{"target": record("tag_target", "t1"), "total": money("120.00")}]);
+        let (reply, _) = ask(
+            json!({"operation": "read_invoice", "input": {"invoice": record("invoice", "i1")}}),
+            Value::Null,
+            &[ok(json!({"invoice": found}))],
+        );
+        assert_eq!(reply, data("read_invoice", expected));
     }
 
     #[test]
