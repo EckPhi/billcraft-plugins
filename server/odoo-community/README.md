@@ -207,8 +207,11 @@ A bill that is only entered in Odoo never appears in BillCraft, so it is missing
 exports. This optional setting prevents that. It applies to one company and is off by default. Branches have
 their own setting.
 
-1. In BillCraft, open **Settings → Server → Automation credentials**. Create a credential for the
-   organization of this company with only the scope `upload`.
+1. In BillCraft, an editor or administrator clicks their name at the bottom of the sidebar, and chooses **New key**.
+   Choose the organization of this company, and allow only **Add PDFs** (the scope `upload`). BillCraft downloads
+   the key as a file. Its content is the credential. The key belongs to this person and stops working when they
+   lose their access or role. Before BillCraft 2.17.0, create it under **Settings → Server → Automation
+   credentials**.
 2. In Odoo, open **BillCraft → Configuration → Routing**. You
    need the rights for the settings. Add the company, BillCraft's address and the
    credential. The address must use HTTPS. HTTP only works for a server on the same computer.
@@ -219,7 +222,7 @@ app, leave the address and the credential empty. BillCraft then fetches the uplo
 [live connection](#live-connection) as soon as it runs. The person who uploaded a file gets a message with the result.
 Allow this first in BillCraft, on the page of the Odoo plugin, with **Accept PDFs uploaded in the ERP**.
 
-To replace a credential, enter the new one and revoke the old one in BillCraft. BillCraft's portable backups contain
+To replace a credential, enter the new one and remove the old one in BillCraft. BillCraft's portable backups contain
 no credentials, so a restored server needs a new one.
 
 ### Uploads
@@ -435,9 +438,11 @@ months, and up to a week for old ones. With this optional setting, Odoo tells Bi
 BillCraft reads it right away. It applies to one company, is off by default, and does not depend on the routing
 above.
 
-1. In BillCraft, open **Settings → Server → Automation credentials**, and create a credential for the
-   organization of this company with the scope `notify`. If you also route vendor bills, choose `upload` and
-   `notify` for the same credential.
+1. In BillCraft, an administrator clicks their name at the bottom of the sidebar, and chooses **New key**. Choose
+   the organization of this company, and allow **Notices from the ERP** (the scope `notify`). If you also route
+   vendor bills, allow **Add PDFs** (`upload`) as well and use the same key for both. The key stops working
+   when this person is no longer an administrator. Before BillCraft 2.17.0, create it under **Settings → Server →
+   Automation credentials**.
 2. In Odoo, open **BillCraft → Configuration → Routing**, and enter the company, BillCraft's address
    and the credential.
 3. Save, select **Check Connection**, and then turn on **Notify BillCraft about changes**.
